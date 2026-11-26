@@ -2511,3 +2511,57 @@ test('Kart Clash: boost pads lie on the road, following its camber, hills and ra
     }
   }
 });
+
+test('Kart Clash: bots take off for a ramp before a bend from the inside, keep their mushroom, and land on the road', async () => {
+  // Canyon Driftway's first ramp leads into the bend where bots kept flying off (the flaky
+  // "hold the road" test). Neon Starway's first and Volcano Inferno's second ramp bend away even
+  // harder: a bot lines up for them too, but can still end up partly off the road there.
+  const { KART_TRACKS, getTrackBoundsAt, sampleTrackAtProgress } = await import('./kart-tracks');
+  const { buildKartRacers, createKartSimulation, stepKartSimulation, stopKartSimulation } = await import('./kart-physics');
+  // Ramps where flying straight on from the middle at catch-up speed lands past the road edge
+  const cases = [['canyon-driftway', 0]] as const;
+  for (const [id, rampIdx] of cases) {
+    const t = KART_TRACKS[id];
+    const ramp = t.ramps[rampIdx];
+    const room = `BOT_RAMP_${id}`;
+    const sim = createKartSimulation({ roomCode: room, raceId: 'r', trackId: id, racers: buildKartRacers([], true, 1), itemsMode: 'pure' });
+    sim.countdownMs = 0;
+    stepKartSimulation(sim, 1 / 30);
+    const bot = Object.values(sim.karts)[0];
+    // 230 units before the ramp, in the middle, at catch-up speed
+    const start = (ramp.progress - 230 / t.totalLength + 1) % 1;
+    const s = sampleTrackAtProgress(t, start);
+    Object.assign(bot, {
+      x: s.x, z: s.z, angle: s.angle, velAngle: s.angle, speed: 76, progress: start,
+      sampleIdx: Math.floor(start * t.samples.length), lastRampLap: {}, heldItem: null, boostTimer: 0,
+    });
+    let gaveMushroom = false;
+    let tookOff: { lateral: number; held: string | null; speed: number; boosted: boolean } | null = null;
+    let heldAtLanding: string | null = null;
+    let landedOffRoad = 0;
+    for (let i = 0; i < 30 * 5; i++) {
+      const wasAir = bot.airTimer > 0;
+      // A mushroom it's free to use, handed over 150 units before the ramp
+      if (!gaveMushroom && forwardOf(ramp.progress, bot.progress, t.totalLength) < 150) {
+        Object.assign(bot, { heldItem: 'mushroom', itemHeldFor: 10, aiUseItemDelay: 0 });
+        gaveMushroom = true;
+      }
+      stepKartSimulation(sim, 1 / 30);
+      if (!wasAir && bot.airTimer > 0 && !tookOff) tookOff = { lateral: bot.lateralOffset, held: bot.heldItem, speed: bot.speed, boosted: bot.boostTimer > 0 };
+      if (tookOff && wasAir && bot.airTimer <= 0) heldAtLanding = bot.heldItem;
+      if (tookOff && bot.airTimer <= 0 && bot.offRoad && bot.spinOutTimer <= 0) landedOffRoad++;
+      if (tookOff && bot.airTimer <= 0 && forwardOf(bot.progress, ramp.progress, t.totalLength) > 200) break;
+    }
+    assert.ok(tookOff, `${id}: the bot reaches the ramp`);
+    const half = getTrackBoundsAt(t, ramp.progress).halfRoad;
+    assert.ok(Math.abs(tookOff!.lateral) > half * 0.3, `${id}: takes off toward the inside (lateral ${tookOff!.lateral.toFixed(1)} of ${half.toFixed(1)})`);
+    assert.equal(tookOff!.held, 'mushroom', `${id}: keeps the mushroom for the take-off`);
+    assert.equal(heldAtLanding, 'mushroom', `${id}: and through the flight`);
+    assert.ok(landedOffRoad < 8, `${id}: lands on the road (${landedOffRoad} frames off it, took off at ${tookOff!.speed.toFixed(0)}${tookOff!.boosted ? ' boosted' : ''} from ${tookOff!.lateral.toFixed(1)})`);
+    stopKartSimulation(room);
+  }
+});
+
+function forwardOf(from: number, to: number, length: number) {
+  return ((((from - to) % 1) + 1) % 1) * length;
+}

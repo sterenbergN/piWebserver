@@ -3,6 +3,7 @@ import { BOT_LEVELS, KART_STYLES, KartBotLevel, KartItemType, KartItemsMode, Kar
 import {
   KART_TRACKS,
   KartTrack,
+  RampDef,
   TrackId,
   HIDDEN_RAMP_LAUNCH_T,
   getMovingHazardPosition,
@@ -124,6 +125,8 @@ export interface KartState {
   aiPhase: number;
   aiUseItemDelay: number;
   aiCurvAhead: number;
+  /** Lining up for a ramp that would land it off the road from the middle (computeBotInput). */
+  aiRampLineUp: boolean;
   // Telemetry event text for HUD
   statusText: string | null;
   statusUntil: number;
@@ -354,6 +357,15 @@ const DRIFT_BOOSTS = [0.9, 1.5, 2.2] as const;
 const HIT_IMMUNITY_S = 1.4;
 const SPIN_SPEED_FLOOR = 14;
 const BOT_CORNER_YAW = 1.55; // radians per second a bot is willing to corner at
+const BOOSTED_AIR_SPEED = 1.15; // a boosted kart holds at least this share of its top speed in the air
+// Bots line up for a ramp when a take-off from the middle would land past this share of the
+// half-road, taking off at most this far toward the inside
+const RAMP_LANDING_SAFE = 0.35;
+const RAMP_TAKEOFF_LANE = 0.65;
+const BOT_BOOST_BEND = 0.009; // bends tighter than this a bot never boosts into
+const RAMP_SPEED_SLACK = 4; // speed over its normal top a bot lined up for a ramp brakes off
+const RAMP_LINE_UP_SECONDS = 2.6; // how far ahead, in seconds at its speed, a bot starts lining up
+const RAMP_PAD_CLEARANCE = 10; // how wide of a boost pad's middle a bot lining up for a ramp aims (the road assist holds it a few units short)
 
 function normalizeAngle(a: number): number {
   let res = a % (Math.PI * 2);
@@ -599,6 +611,7 @@ export function createKartSimulation(opts: {
       aiPhase: Math.random() * Math.PI * 2,
       aiUseItemDelay: 1.5,
       aiCurvAhead: 0,
+      aiRampLineUp: false,
       statusText: null,
       statusUntil: 0,
     };
@@ -1068,6 +1081,33 @@ function forwardGap(track: KartTrack, a: number, b: number): number {
   return ((((b - a) % 1) + 1) % 1) * track.totalLength;
 }
 
+/** Seconds in the air off a road ramp at this take-off speed (the launch in stepKart uses it). */
+export const rampAirtime = (speed: number) => clamp(0.55 + (speed / 60) * 0.5, 0.6, 1.25);
+
+const rampLandings = new WeakMap<KartTrack, Map<string, number>>();
+
+/**
+ * Where a kart taking off from the middle of a ramp lands, as an offset from the road's middle.
+ * In the air a kart's travel direction doesn't change, so it flies dead straight while the road
+ * may bend away under it. Cached per track, ramp and flight length (to 2 units).
+ */
+export function rampLandingLateral(track: KartTrack, ramp: RampDef, flight: number): number {
+  let cache = rampLandings.get(track);
+  if (!cache) {
+    cache = new Map();
+    rampLandings.set(track, cache);
+  }
+  const d = Math.max(0, Math.round(flight / 2) * 2);
+  const key = `${ramp.id}:${d}`;
+  const known = cache.get(key);
+  if (known !== undefined) return known;
+  const m = track.samples.length;
+  const hint = Math.round(((ramp.progress + d / track.totalLength) % 1) * m) % m;
+  const landing = projectOntoTrack(track, ramp.x + Math.sin(ramp.angle) * d, ramp.z + Math.cos(ramp.angle) * d, hint);
+  cache.set(key, landing.lateralOffset);
+  return landing.lateralOffset;
+}
+
 function botWantsItem(sim: KartRaceSim, k: KartState, curvAhead: number): boolean {
   if (k.itemHeldFor < k.aiUseItemDelay) return false;
   const others = Object.values(sim.karts).filter((o) => o.id !== k.id && !o.finished);
@@ -1088,7 +1128,8 @@ function botWantsItem(sim: KartRaceSim, k: KartState, curvAhead: number): boolea
       return true;
     case 'mushroom':
     case 'golden_mushroom':
-      return Math.abs(curvAhead) < 0.0055 || k.offRoad || patience;
+      // Even an impatient bot waits out a tight bend: boosting into one throws it wide
+      return Math.abs(curvAhead) < 0.0055 || k.offRoad || (patience && Math.abs(curvAhead) < BOT_BOOST_BEND);
     case 'star':
       return incoming || k.rank > 2 || patience;
     case 'super_horn':
@@ -1117,6 +1158,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   }
   curvAhead /= lookSamples - 1;
   k.aiCurvAhead = curvAhead;
+  k.aiRampLineUp = false;
 
   let useItem = false;
   if (!k.finished && k.heldItem && botWantsItem(sim, k, curvAhead)) {
@@ -1193,6 +1235,36 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
       }
     }
 
+    // Take off for a ramp from the inside of the bend after it. A kart flies dead straight in the
+    // air, so from the middle it can land past the outside edge (a boost holds it fast up there).
+    // Landing on the road beats lining up a boost pad.
+    const style = KART_STYLES[k.kartStyle] || KART_STYLES.classic;
+    const airSpeed = Math.max(k.speed, SPEED_CLASSES[sim.speedClass].maxSpeed * style.topSpeed * BOOSTED_AIR_SPEED);
+    let rampLineUp = false;
+    for (const ramp of track.ramps) {
+      if (k.lastRampLap[ramp.id] === k.lap || activeSplit) continue;
+      const rampGap = forwardGap(track, k.progress, ramp.progress);
+      // Early enough to be across the road (and round any boost pad) before take-off
+      if (rampGap > Math.max(80, k.speed * RAMP_LINE_UP_SECONDS)) continue;
+      const landing = rampLandingLateral(track, ramp, airSpeed * rampAirtime(k.speed));
+      if (Math.abs(landing) > halfRoad * RAMP_LANDING_SAFE) {
+        laneTarget = clamp(-landing, -halfRoad * RAMP_TAKEOFF_LANE, halfRoad * RAMP_TAKEOFF_LANE);
+        rampLineUp = true;
+        // Go round a boost pad on the way: taking off boosted is what flies furthest
+        for (const pad of track.boostPads) {
+          if (forwardGap(track, k.progress, pad.progress) >= rampGap) continue;
+          const padLat = pad.lateral * halfRoad;
+          if (Math.abs(laneTarget - padLat) < RAMP_PAD_CLEARANCE) {
+            laneTarget = padLat + (Math.sign(laneTarget - padLat) || -Math.sign(padLat) || 1) * RAMP_PAD_CLEARANCE;
+          }
+        }
+      }
+      break;
+    }
+    // Save a boost for after the landing: it would only stretch the flight
+    if ((rampLineUp || k.airTimer > 0) && useItem && (k.heldItem === 'mushroom' || k.heldItem === 'golden_mushroom' || k.heldItem === 'star')) useItem = false;
+    k.aiRampLineUp = rampLineUp;
+
     // Some bots take a nearby hidden shortcut. Boost gates and hidden ramps pay for themselves;
     // an off-road cut only pays with a boost in hand.
     const wantsShortcut =
@@ -1245,7 +1317,8 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
       }
     }
     for (const o of Object.values(sim.karts)) {
-      if (o.id === k.id || o.finished) continue;
+      // Lined up for a ramp, a bump beats swerving out and flying off the road
+      if (rampLineUp || o.id === k.id || o.finished) continue;
       const gap = forwardGap(track, k.progress, o.progress);
       if (gap > 1 && gap < 18 && Math.abs(o.lateralOffset - laneTarget) < 4.5 && o.speed < k.speed + 2) {
         laneTarget = o.lateralOffset + (o.lateralOffset > 0 ? -6 : 6);
@@ -1271,7 +1344,12 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
 
   const sharpCorner = Math.abs(curvAhead) > 0.0095;
   const cornerSteer = -Math.sign(curvAhead);
-  const wantsDrift = !k.finished && k.speed > 34 && k.airTimer <= 0 && sharpCorner;
+  // No drift while lined up for a ramp: leaving the ramp mid-drift cashes in a mini-turbo
+  const wantsDrift = !k.finished && k.speed > 34 && k.airTimer <= 0 && sharpCorner && !k.aiRampLineUp;
+  // Lined up for a ramp with speed to spare (a boost that just ran out): brake it off, easing
+  // off alone is too slow to land on the road
+  const style = KART_STYLES[k.kartStyle] || KART_STYLES.classic;
+  const brake = k.aiRampLineUp && k.airTimer <= 0 && k.speed > SPEED_CLASSES[sim.speedClass].maxSpeed * style.topSpeed + RAMP_SPEED_SLACK;
   if (k.drifting) {
     // While sliding, keep pointing at the line rather than fighting the drift direction
     steer = clamp(steer + k.driftDir * 0.15, -1, 1);
@@ -1280,7 +1358,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   return {
     steer,
     drift: wantsDrift && (k.drifting || steer * cornerSteer > 0.05),
-    brake: false,
+    brake,
     useItem,
     updatedAt: Date.now(),
   };
@@ -1412,7 +1490,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
   if (k.airTimer > 0) {
     k.airTimer = Math.max(0, k.airTimer - dt);
     if (k.boostTimer > 0 || k.starTimer > 0) {
-      k.speed = Math.max(k.speed, cls.maxSpeed * style.topSpeed * 1.15);
+      k.speed = Math.max(k.speed, cls.maxSpeed * style.topSpeed * BOOSTED_AIR_SPEED);
     }
     if (!k.trickDone && inp.drift && !k.isBot) {
       k.trickDone = true;
@@ -1516,8 +1594,6 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
     if (k.isBot) {
       const level = BOT_LEVELS[sim.botLevel];
       top *= k.aiSkill * level.skill;
-      // Lift for corners too tight to take flat out
-      top = Math.min(top, BOT_CORNER_YAW / Math.max(0.001, Math.abs(k.aiCurvAhead)));
       if (bestHumanProgress !== null) {
         // Keep the pack around the humans, a close race beats a fair one
         const gap = k.totalProgress - bestHumanProgress;
@@ -1537,6 +1613,13 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
     else if (k.boostTimer > 0) top *= BOOST_SPEED_MUL;
     const ignoreOffRoad = k.boostTimer > 0 || k.starTimer > 0;
     if (k.offRoad && !ignoreOffRoad) top *= OFFROAD_SPEED_MUL;
+    // Bots lift for bends last, so catch-up, coins, slipstream and boosts can't carry them
+    // faster than they're willing to corner
+    if (k.isBot && !k.finished) {
+      top = Math.min(top, BOT_CORNER_YAW / Math.max(0.001, Math.abs(k.aiCurvAhead)));
+      // Lined up for a risky ramp: no catch-up or coin speed, so the flight isn't any longer
+      if (k.aiRampLineUp && k.boostTimer <= 0 && k.starTimer <= 0) top = Math.min(top, cls.maxSpeed * style.topSpeed);
+    }
 
     if (inp.brake && !k.finished) {
       k.speed = Math.max(-16, k.speed - (k.speed > 0 ? 75 : 30) * dt);
@@ -1790,7 +1873,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
       const gap = forwardGap(track, ramp.progress, k.progress);
       if (gap < 7 && k.speed > 22 && k.lastRampLap[ramp.id] !== k.lap && Math.abs(k.lateralOffset) < projBounds.halfRoad) {
         k.lastRampLap[ramp.id] = k.lap;
-        k.airDuration = clamp(0.55 + (k.speed / 60) * 0.5, 0.6, 1.25);
+        k.airDuration = rampAirtime(k.speed);
         k.airTimer = k.airDuration;
         k.trickDone = false;
         if (k.drifting) {
