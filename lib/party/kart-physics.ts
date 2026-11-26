@@ -127,6 +127,8 @@ export interface KartState {
   aiCurvAhead: number;
   /** Lining up for a ramp that would land it off the road from the middle (computeBotInput). */
   aiRampLineUp: boolean;
+  /** The take-off speed that ramp allows (rampTakeoffSpeed); only meaningful while lined up. */
+  aiRampSpeed: number;
   // Telemetry event text for HUD
   statusText: string | null;
   statusUntil: number;
@@ -361,7 +363,16 @@ const BOOSTED_AIR_SPEED = 1.15; // a boosted kart holds at least this share of i
 // Bots line up for a ramp when a take-off from the middle would land past this share of the
 // half-road, taking off at most this far toward the inside
 const RAMP_LANDING_SAFE = 0.35;
-const RAMP_TAKEOFF_LANE = 0.65;
+const RAMP_TAKEOFF_LANE = 0.8;
+// While lined up a bot may aim this close to the edge (normally 0.82): the road assist holds it
+// a couple of units short of its aim
+const RAMP_LINE_UP_LIMIT = 0.95;
+// A ramp's take-off speed for bots: flying straight on from the middle lands within this share
+// of the half-road. With the take-off from the inside that lands near the middle, pointing
+// along the road enough to stay on it.
+const RAMP_TAKEOFF_LANDING = 0.75;
+const RAMP_TAKEOFF_MIN = 40;
+const RAMP_TAKEOFF_MAX = 120;
 const BOT_BOOST_BEND = 0.009; // bends tighter than this a bot never boosts into
 const RAMP_SPEED_SLACK = 4; // speed over its normal top a bot lined up for a ramp brakes off
 const RAMP_LINE_UP_SECONDS = 2.6; // how far ahead, in seconds at its speed, a bot starts lining up
@@ -612,6 +623,7 @@ export function createKartSimulation(opts: {
       aiUseItemDelay: 1.5,
       aiCurvAhead: 0,
       aiRampLineUp: false,
+      aiRampSpeed: 0,
       statusText: null,
       statusUntil: 0,
     };
@@ -1108,6 +1120,30 @@ export function rampLandingLateral(track: KartTrack, ramp: RampDef, flight: numb
   return landing.lateralOffset;
 }
 
+const rampTakeoffSpeeds = new WeakMap<KartTrack, Map<string, number>>();
+
+/**
+ * The fastest a bot should leave a ramp, unboosted: past it the flight is long enough for the
+ * road to bend away too far (see RAMP_TAKEOFF_LANDING). Worked out once per track.
+ */
+export function rampTakeoffSpeed(track: KartTrack, ramp: RampDef): number {
+  let cache = rampTakeoffSpeeds.get(track);
+  if (!cache) {
+    cache = new Map();
+    rampTakeoffSpeeds.set(track, cache);
+  }
+  const known = cache.get(ramp.id);
+  if (known !== undefined) return known;
+  const limit = getTrackBoundsAt(track, ramp.progress).halfRoad * RAMP_TAKEOFF_LANDING;
+  let speed = RAMP_TAKEOFF_MIN;
+  for (let v = RAMP_TAKEOFF_MIN; v <= RAMP_TAKEOFF_MAX; v++) {
+    if (Math.abs(rampLandingLateral(track, ramp, v * rampAirtime(v))) > limit) break;
+    speed = v;
+  }
+  cache.set(ramp.id, speed);
+  return speed;
+}
+
 function botWantsItem(sim: KartRaceSim, k: KartState, curvAhead: number): boolean {
   if (k.itemHeldFor < k.aiUseItemDelay) return false;
   const others = Object.values(sim.karts).filter((o) => o.id !== k.id && !o.finished);
@@ -1250,6 +1286,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
       if (Math.abs(landing) > halfRoad * RAMP_LANDING_SAFE) {
         laneTarget = clamp(-landing, -halfRoad * RAMP_TAKEOFF_LANE, halfRoad * RAMP_TAKEOFF_LANE);
         rampLineUp = true;
+        k.aiRampSpeed = rampTakeoffSpeed(track, ramp);
         // Go round a boost pad on the way: taking off boosted is what flies furthest
         for (const pad of track.boostPads) {
           if (forwardGap(track, k.progress, pad.progress) >= rampGap) continue;
@@ -1330,7 +1367,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   if (bounds.dividerHalf > 0.5 && Math.abs(laneTarget) < bounds.dividerHalf + 2.5) {
     laneTarget = (Math.sign(laneTarget) || splitSide || 1) * (bounds.dividerHalf + 3.0);
   }
-  const laneLimit = shortcutLane || halfRoad * (nearOpening ? 1.15 : 0.82);
+  const laneLimit = shortcutLane || halfRoad * (nearOpening ? 1.15 : k.aiRampLineUp ? RAMP_LINE_UP_LIMIT : 0.82);
   laneTarget = clamp(laneTarget, -laneLimit, laneLimit);
   k.aiLane += (laneTarget - k.aiLane) * Math.min(1, dt * 2.4);
 
@@ -1349,7 +1386,8 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   // Lined up for a ramp with speed to spare (a boost that just ran out): brake it off, easing
   // off alone is too slow to land on the road
   const style = KART_STYLES[k.kartStyle] || KART_STYLES.classic;
-  const brake = k.aiRampLineUp && k.airTimer <= 0 && k.speed > SPEED_CLASSES[sim.speedClass].maxSpeed * style.topSpeed + RAMP_SPEED_SLACK;
+  const brake = k.aiRampLineUp && k.airTimer <= 0 &&
+    k.speed > Math.min(k.aiRampSpeed, SPEED_CLASSES[sim.speedClass].maxSpeed * style.topSpeed) + RAMP_SPEED_SLACK;
   if (k.drifting) {
     // While sliding, keep pointing at the line rather than fighting the drift direction
     steer = clamp(steer + k.driftDir * 0.15, -1, 1);
@@ -1617,8 +1655,8 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
     // faster than they're willing to corner
     if (k.isBot && !k.finished) {
       top = Math.min(top, BOT_CORNER_YAW / Math.max(0.001, Math.abs(k.aiCurvAhead)));
-      // Lined up for a risky ramp: no catch-up or coin speed, so the flight isn't any longer
-      if (k.aiRampLineUp && k.boostTimer <= 0 && k.starTimer <= 0) top = Math.min(top, cls.maxSpeed * style.topSpeed);
+      // Lined up for a risky ramp: no catch-up or coin speed, and no faster than the ramp allows
+      if (k.aiRampLineUp && k.boostTimer <= 0 && k.starTimer <= 0) top = Math.min(top, cls.maxSpeed * style.topSpeed, k.aiRampSpeed);
     }
 
     if (inp.brake && !k.finished) {

@@ -2514,16 +2514,17 @@ test('Kart Clash: boost pads lie on the road, following its camber, hills and ra
 
 test('Kart Clash: bots take off for a ramp before a bend from the inside, keep their mushroom, and land on the road', async () => {
   // Canyon Driftway's first ramp leads into the bend where bots kept flying off (the flaky
-  // "hold the road" test). Neon Starway's first and Volcano Inferno's second ramp bend away even
-  // harder: a bot lines up for them too, but can still end up partly off the road there.
+  // "hold the road" test). Neon Starway's first and Volcano Inferno's second bend away harder
+  // still, and Neon's has a boost pad on the way in.
   const { KART_TRACKS, getTrackBoundsAt, sampleTrackAtProgress } = await import('./kart-tracks');
   const { buildKartRacers, createKartSimulation, stepKartSimulation, stopKartSimulation } = await import('./kart-physics');
   // Ramps where flying straight on from the middle at catch-up speed lands past the road edge
-  const cases = [['canyon-driftway', 0]] as const;
-  for (const [id, rampIdx] of cases) {
+  const cases = [['canyon-driftway', 0], ['neon-starway', 0], ['volcano-inferno', 1]] as const;
+  // Bots have random streaks, so each ramp gets a few tries
+  for (const [id, rampIdx] of cases) for (let attempt = 0; attempt < 4; attempt++) {
     const t = KART_TRACKS[id];
     const ramp = t.ramps[rampIdx];
-    const room = `BOT_RAMP_${id}`;
+    const room = `BOT_RAMP_${id}_${attempt}`;
     const sim = createKartSimulation({ roomCode: room, raceId: 'r', trackId: id, racers: buildKartRacers([], true, 1), itemsMode: 'pure' });
     sim.countdownMs = 0;
     stepKartSimulation(sim, 1 / 30);
