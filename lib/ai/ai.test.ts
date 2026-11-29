@@ -151,6 +151,24 @@ test('a reply that takes too long is stopped', async () => {
   assert.equal(job.errorKind, 'timeout');
 });
 
+// Pressing Cancel (or, before, leaving the page) aborted the job, the provider called the abort a
+// timeout, and the site filed it as an AI failure ("AI meal-plan failed (timeout)").
+test('a job stopped on purpose is cancelled, not a failure worth a ticket', async () => {
+  const failures: string[] = [];
+  const jobs = createAiJobs({
+    loadSettings: async () => ready,
+    onFailure: ({ kind }) => failures.push(kind),
+    providerFor: () => fakeProvider(({ signal }) => new Promise((_, reject) => {
+      signal?.addEventListener('abort', () => reject(new AiError('timeout', 'It took too long to answer.')));
+    })),
+  });
+  const { id } = await jobs.start('user:a', 'hi', as('a'));
+  jobs.cancel('user:a', id);
+  const job = await settle(jobs, 'user:a', id);
+  assert.equal(job.errorKind, 'cancelled');
+  assert.deepEqual(failures, [], 'nothing reported');
+});
+
 test('one at a time per account, a cap per hour, and nobody sees another’s job', async () => {
   let release = () => {};
   const jobs = createAiJobs({

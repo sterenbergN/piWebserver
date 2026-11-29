@@ -41,7 +41,7 @@ type Options = {
 };
 
 export function createAiJobs({ loadSettings, providerFor, pickModel = async (conn, task) => modelForTask(conn, null, task).id, timeoutMs = 5 * 60_000, perHour = 30, keepMs = 15 * 60_000, now = Date.now, onFailure }: Options) {
-  const jobs = new Map<string, AiJob & { controller: AbortController }>();
+  const jobs = new Map<string, AiJob & { controller: AbortController; cancelled: boolean }>();
   const limiter = createLimiter({ max: perHour, windowMs: 60 * 60_000 });
 
   const prune = () => {
@@ -84,7 +84,7 @@ export function createAiJobs({ loadSettings, providerFor, pickModel = async (con
 
       const model = await pickModel(conn, task);
       const controller = new AbortController();
-      const job = { id: crypto.randomUUID(), owner, status: 'running' as AiJob['status'], startedAt: now(), controller };
+      const job = { id: crypto.randomUUID(), owner, status: 'running' as AiJob['status'], startedAt: now(), controller, cancelled: false };
       jobs.set(job.id, job);
       const timer = setTimeout(() => controller.abort(), timeoutMs);
       const finish = (patch: Partial<AiJob>) => {
@@ -96,6 +96,8 @@ export function createAiJobs({ loadSettings, providerFor, pickModel = async (con
         .generate({ apiKey: conn.apiKey, model, prompt, attachments, signal: controller.signal, timeoutMs })
         .then((text) => finish({ status: 'done', text }))
         .catch((error) => {
+          // Stopped on purpose (Cancel): the provider reports the abort as a timeout, but nothing went wrong.
+          if (job.cancelled) return finish({ status: 'error', error: 'Stopped.', errorKind: 'cancelled' });
           const e = error instanceof AiError ? error : new AiError('unknown', 'Something went wrong talking to the AI.');
           // The kind only: never the prompt, the reply or anything with the key in it.
           console.warn(`AI reply failed (${e.kind})`);
@@ -112,10 +114,13 @@ export function createAiJobs({ loadSettings, providerFor, pickModel = async (con
       return job && job.owner === owner ? view(job) : null;
     },
 
-    /** Stop a running job (the page was closed or Cancel pressed). */
+    /** Stop a running job (Cancel pressed). Leaving the page doesn't: the reply is kept to pick up later. */
     cancel(owner: string, id: string) {
       const job = jobs.get(id);
-      if (job && job.owner === owner && job.status === 'running') job.controller.abort();
+      if (job && job.owner === owner && job.status === 'running') {
+        job.cancelled = true;
+        job.controller.abort();
+      }
     },
   };
 }
