@@ -53,6 +53,12 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
     format: 'Phrase',
     examples: ['Aliens abducting the wrong cow', 'A T-Rex trying to make a bed'],
   },
+  clueCrewWords: {
+    game: 'Clue Crew: two teams share a 5x5 board of words. Each team’s clue-giver says one word that links several of their team’s secret words, and the team guesses which words were meant.',
+    entry: 'a single everyday word (a noun is best), ideally with more than one meaning or lots of associations, so one clue can link it to others. No phrases, names of real people or brands',
+    format: 'Word',
+    examples: ['Anchor', 'Bat', 'Crown', 'Spring'],
+  },
   spyfallLocations: {
     game: 'Spyfall: everyone but the spy is told the same location and a role there; players question each other to find the spy, who tries to guess the location.',
     entry: 'a recognizable location with an emoji and 5 to 8 distinct roles of people found there',

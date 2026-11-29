@@ -4,7 +4,7 @@ import { buildImportPrompt, checkImport, clampCount, describeExisting, IMPORT_SP
 import type { PromptLists } from './prompts';
 
 const lists: PromptLists = {
-  quipClash: ['A bad name for a pet dog'], theFaker: [], bracketBattles: [], herdMentality: [], emojiTelephone: [],
+  quipClash: ['A bad name for a pet dog'], theFaker: [], bracketBattles: [], herdMentality: [], emojiTelephone: [], clueCrewWords: [],
   triviaQuestions: [{ question: 'What is 2+2?', choices: ['3', '4', '5', '6'], answer: 1 }],
   spyfallLocations: [{ emoji: '🚒', name: 'Fire Station', roles: ['Chief'] }],
   wavelengthSpectrums: [{ left: 'Hot', right: 'Cold' }],

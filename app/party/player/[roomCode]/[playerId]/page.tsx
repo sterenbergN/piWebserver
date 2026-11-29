@@ -8,6 +8,7 @@ import { shareResultsCard } from '@/components/party/resultsCard';
 import { useImmersive } from '@/components/party/HostShow';
 import { ReactionBar, PhoneSessionControls, HowToPlayModal, ShareInviteButton, safetyQuip, useTurnBuzz } from '@/components/party/PhoneExtras';
 import { DebateDuelPhone } from '@/components/party/DebateDuelViews';
+import { ClueCrewPhone } from '@/components/party/ClueCrewViews';
 import KartClashPhoneController from '@/components/party/KartClashPhoneController';
 import { KART_STAT_BARS, KART_STYLES } from '@/lib/party/kart-shared';
 import { GameSwitcher } from '@/components/party/GamePicker';
@@ -151,6 +152,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     'PROMPTING', 'VOTING', 'QUESTION', 'FINAL_ESCAPE', 'PREDICTION', 'MATCHUP',
     'TIEBREAKER', 'RACING', 'TASK_DELIVERY', 'DISCUSSION', 'CLUE_GIVING',
     'DIALING', 'BLUFFING', 'TRANSLATE', 'GUESS', 'TRACK_VOTE', 'HEAT_SETUP', 'TOPIC', 'SWITCH', 'VERDICT',
+    'CLUE', 'GUESSING',
   ];
   useTurnBuzz(
     state ? `${state.phase}|${state.data?.phase}|${state.data?.prompt || state.data?.question || state.data?.clue || ''}|${state.data?.isOnFloor ? 'floor' : ''}` : null,
@@ -308,6 +310,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     'wavelength': 'wavelengthSpectrums',
     'bluff-clash': 'bluffFacts',
     'emoji-telephone': 'emojiTelephone',
+    'clue-crew': 'clueCrewWords',
   };
   const activePacks: string[] = state?.settings?.packs?.length ? state.settings.packs : ['classic'];
   const togglePack = (id: string) => {
@@ -1011,6 +1014,21 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
             meId={me.id}
             secondsLeft={secondsLeft}
             sendAction={sendAction}
+          />
+        )}
+
+        {/* ===== CLUE CREW ===== */}
+        {state.gameType === 'clue-crew' && ['TEAMS', 'CLUE', 'GUESSING', 'TURN_RESULT', 'GAME_OVER'].includes(state.phase) && (
+          <ClueCrewPhone
+            key={`${state.phase}-${hd?.turn ?? ''}`}
+            phase={state.phase}
+            pd={pd}
+            hd={hd}
+            players={state.players}
+            meId={me.id}
+            isVip={isVip}
+            sendAction={sendAction}
+            sendHostAction={sendHostAction}
           />
         )}
 

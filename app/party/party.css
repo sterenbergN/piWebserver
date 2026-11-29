@@ -2404,3 +2404,131 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .debate-heckle-feed { display: flex; flex-direction: column; gap: 0.5rem; width: 100%; align-items: center; }
 .debate-heckle.small { font-size: 0.95rem; max-width: 90%; }
 @media (max-width: 720px) { .debate-floor { height: 120px; } .debate-floor-avatar { width: 30px; height: 30px; font-size: 1rem; } }
+
+/* ------ Clue Crew ------ */
+.cc-stage { width: 100%; max-width: 1400px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 1rem; }
+.cc-play { display: grid; grid-template-columns: minmax(150px, 210px) 1fr minmax(150px, 210px); gap: 1.25rem; align-items: start; text-align: left; }
+.cc-center { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; }
+.cc-timer { display: flex; align-items: center; gap: 0.75rem; width: 100%; max-width: 520px; margin: 0 auto; font-family: monospace; font-weight: 900; font-size: 1.4rem; }
+.cc-face { display: inline-flex; align-items: center; justify-content: center; width: 1.6em; height: 1.6em; border-radius: 50%; font-size: 1em; line-height: 1; flex-shrink: 0; box-shadow: 0 0 0 2px rgba(0,0,0,0.35); }
+.cc-team-chip { display: inline-block; padding: 0.15em 0.6em; border-radius: 999px; background: var(--cc-team); color: #12091f; font-weight: 900; font-family: var(--party-font-display); white-space: nowrap; }
+
+/* Team panels */
+.cc-team-panel { background: rgba(255,255,255,0.05); border: 2px solid var(--party-border); border-top: 6px solid var(--cc-team); border-radius: 16px; padding: 0.75rem 0.9rem; text-align: left; }
+.cc-team-panel.active { border-color: var(--cc-team); box-shadow: 0 0 28px color-mix(in srgb, var(--cc-team) 45%, transparent); }
+.cc-team-panel ul { list-style: none; margin: 0.4rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+.cc-team-panel li { display: flex; align-items: center; gap: 0.4rem; font-weight: 700; min-width: 0; overflow-wrap: anywhere; }
+.cc-team-name { font-family: var(--party-font-display); font-weight: 900; font-size: 1.35rem; color: var(--cc-team); }
+.cc-team-left { color: var(--party-text-muted); font-weight: 700; }
+.cc-team-left strong { color: var(--cc-team); font-size: 2.2rem; font-family: var(--party-font-display); margin-right: 0.2rem; }
+.cc-giver-tag { margin-left: auto; font-size: 0.75em; font-weight: 900; color: var(--cc-team); white-space: nowrap; }
+.cc-teams-setup { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; width: 100%; max-width: 900px; }
+.cc-team-panel.big { padding: 1.1rem 1.4rem; font-size: 1.2rem; }
+.cc-name-btn, .cc-key-btn { background: transparent; border: 1px solid transparent; color: inherit; font: inherit; display: inline-flex; align-items: center; gap: 0.4rem; padding: 0.15rem 0.35rem; border-radius: 10px; cursor: pointer; text-align: left; min-height: 2.25rem; }
+.cc-name-btn:hover, .cc-key-btn:hover, .cc-name-btn:focus-visible, .cc-key-btn:focus-visible { border-color: var(--cc-team); background: rgba(255,255,255,0.06); }
+.cc-key-btn { margin-left: auto; opacity: 0.55; }
+
+/* Status line over the board */
+.cc-status { display: flex; flex-direction: column; gap: 0.5rem; align-items: center; text-align: center; }
+.cc-status-text { display: flex; align-items: center; justify-content: center; gap: 0.75rem; flex-wrap: wrap; font-size: 1.4rem; font-weight: 800; }
+.cc-clue { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(2rem, 4.2vw, 3.4rem); letter-spacing: 0.04em; line-height: 1; color: #fff; }
+.cc-clue-count { display: inline-flex; align-items: center; justify-content: center; min-width: 1.3em; height: 1.3em; margin-left: 0.15em; border-radius: 12px; background: var(--cc-team); color: #12091f; font-size: 0.8em; }
+.cc-guesses { color: var(--party-text-muted); font-weight: 800; }
+.cc-winner { font-family: var(--party-font-display); font-size: 2.2rem; color: var(--cc-team); }
+.cc-winner .cc-outcome { font-size: 1.1rem; color: var(--party-text); font-family: var(--party-font-body); }
+.cc-outcome { font-weight: 800; color: var(--party-text); }
+
+/* Board */
+.cc-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.55rem; width: 100%; }
+.cc-card {
+  position: relative; display: flex; align-items: center; justify-content: center; min-width: 0;
+  height: clamp(54px, 10.5vh, 104px); padding: 0.25rem 0.35rem; border-radius: 12px;
+  background: #f4ecdb; color: #1a0a2e; border: 3px solid transparent;
+  font-family: var(--party-font-display); font-weight: 900; text-transform: uppercase; letter-spacing: 0.02em;
+  font-size: clamp(0.95rem, 1.55vw, 1.55rem); line-height: 1.05; text-align: center;
+  box-shadow: 0 4px 0 rgba(0,0,0,0.35); transition: transform 0.15s, background 0.3s, box-shadow 0.15s;
+}
+.cc-card.long { font-size: clamp(0.8rem, 1.3vw, 1.3rem); }
+.cc-card.xl { font-size: clamp(0.7rem, 1.1vw, 1.1rem); }
+.cc-word { overflow-wrap: anywhere; hyphens: auto; }
+.cc-card:disabled { cursor: default; opacity: 1; }
+.cc-card.tappable { cursor: pointer; }
+.cc-card.tappable:active { transform: scale(0.96); }
+/* Face down, but the clue-giver (or the end of the game) knows whose it is */
+.cc-card.keyed.team0 { background: #c8f2f9; border-color: var(--party-cyan); }
+.cc-card.keyed.team1 { background: #fde7b3; border-color: var(--party-yellow); }
+.cc-card.keyed.blank { background: #ddd6e6; border-color: #9d93ad; }
+.cc-card.keyed.trap { background: #2a1d2e; color: #fca5a5; border-color: var(--party-red); }
+/* Turned over */
+.cc-card.revealed { box-shadow: inset 0 0 0 2px rgba(0,0,0,0.2); }
+.cc-card.revealed.fresh { animation: cc-flip 0.45s ease-out; }
+.cc-card.revealed.team0 { background: var(--party-cyan); color: #04232b; }
+.cc-card.revealed.team1 { background: var(--party-yellow); color: #2b1700; }
+.cc-card.revealed.blank { background: #5b5268; color: rgba(240,232,255,0.75); }
+.cc-card.revealed.trap { background: #0b0610; color: var(--party-red); border-color: var(--party-red); }
+.cc-card.selected { outline: 3px solid #fff; outline-offset: 2px; transform: translateY(-2px); }
+.cc-card.mine { outline: 3px dashed var(--cc-team, #fff); outline-offset: 2px; }
+.cc-mark { position: absolute; top: 2px; right: 4px; font-size: 0.75em; }
+.cc-pointing { position: absolute; bottom: -0.45em; left: 50%; transform: translateX(-50%); display: flex; gap: 2px; font-size: 0.6em; text-transform: none; }
+@keyframes cc-flip { from { transform: rotateX(90deg); } to { transform: rotateX(0); } }
+@media (prefers-reduced-motion: reduce) { .cc-card.revealed.fresh { animation: none; } }
+
+/* Turn summary, AI line, history */
+.cc-summary { background: rgba(0,0,0,0.35); border: 2px solid var(--cc-team); border-radius: 16px; padding: 0.5rem 1rem; display: flex; flex-direction: column; gap: 0.3rem; align-items: center; text-align: center; width: 100%; }
+.cc-summary-head { font-size: 1.3rem; font-weight: 700; }
+.cc-picks { display: flex; gap: 0.35rem; flex-wrap: wrap; justify-content: center; align-items: center; }
+.cc-picks .cc-outcome { margin-left: 0.35rem; }
+/* The turn's summary takes room above the board: shorter cards keep all five rows on a 720p TV. */
+.cc-play.result .cc-card { height: clamp(46px, 8.4vh, 92px); }
+.cc-pick { padding: 0.1rem 0.55rem; border-radius: 8px; font-weight: 900; text-transform: uppercase; font-size: 0.9rem; background: #f4ecdb; color: #1a0a2e; }
+.cc-pick.team0 { background: var(--party-cyan); color: #04232b; }
+.cc-pick.team1 { background: var(--party-yellow); color: #2b1700; }
+.cc-pick.blank { background: #5b5268; color: #f0e8ff; }
+.cc-pick.trap { background: #0b0610; color: var(--party-red); }
+.cc-ai { font-size: 1.1rem; color: var(--party-text); background: rgba(168,85,247,0.18); border: 1px solid rgba(168,85,247,0.45); border-radius: 12px; padding: 0.25rem 0.8rem; }
+.cc-ai strong { font-family: var(--party-font-display); letter-spacing: 0.04em; }
+.cc-ai.pending { color: var(--party-text-muted); font-style: italic; }
+.cc-ai-words { color: var(--party-text-muted); text-transform: uppercase; font-size: 0.85em; }
+.cc-over-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 1.25rem; width: 100%; align-items: start; text-align: left; }
+.cc-over-grid .cc-card { height: clamp(44px, 8.5vh, 84px); font-size: clamp(0.8rem, 1.25vw, 1.25rem); }
+.cc-over-grid .cc-card.long { font-size: clamp(0.7rem, 1.05vw, 1.05rem); }
+.cc-over-grid .cc-card.xl { font-size: clamp(0.62rem, 0.92vw, 0.92rem); }
+.cc-history { width: 100%; background: rgba(0,0,0,0.3); border-radius: 14px; padding: 0.6rem 0.9rem; }
+.cc-history-title { font-weight: 900; text-transform: uppercase; letter-spacing: 0.1em; font-size: 0.8rem; color: var(--party-text-muted); margin-bottom: 0.3rem; }
+.cc-history table { width: 100%; border-collapse: collapse; font-size: 1.2rem; }
+.cc-history th { text-align: left; font-size: 0.75rem; color: var(--party-text-muted); font-weight: 800; padding: 0.15rem 0.4rem; }
+.cc-history td { padding: 0.2rem 0.4rem; border-top: 1px solid var(--party-border); vertical-align: top; }
+.cc-history-team { color: var(--cc-team); font-weight: 800; white-space: nowrap; }
+
+/* Phone */
+.cc-phone { display: flex; flex-direction: column; gap: 0.7rem; }
+.cc-phone-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; font-size: 0.85rem; }
+.cc-role { font-weight: 900; color: var(--cc-team); }
+.cc-score { margin-left: auto; color: var(--party-text-muted); font-weight: 800; }
+.cc-phone-note { text-align: center; font-weight: 700; font-size: 0.92rem; color: var(--party-text); margin: 0; }
+.cc-phone-note.strong { font-weight: 800; }
+.cc-phone-clock { font-family: monospace; color: var(--party-yellow); font-weight: 900; margin-left: 0.25rem; }
+.cc-phone-clue { display: flex; flex-direction: column; align-items: center; gap: 0.25rem; background: rgba(0,0,0,0.3); border: 2px solid var(--cc-team); border-radius: 14px; padding: 0.55rem; }
+.cc-phone-clue .cc-clue { font-size: 2rem; }
+.cc-phone-teams { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.cc-phone-teams .cc-team-panel { padding: 0.55rem 0.6rem; font-size: 0.85rem; }
+.cc-phone-teams .cc-team-name { font-size: 1.05rem; }
+.cc-board.compact { gap: 4px; }
+.cc-board.compact .cc-card { height: auto; min-height: 50px; padding: 3px 2px; border-radius: 8px; border-width: 2px; font-size: 0.7rem; box-shadow: 0 3px 0 rgba(0,0,0,0.35); }
+.cc-board.compact .cc-card.long { font-size: 0.6rem; }
+.cc-board.compact .cc-card.xl { font-size: 0.54rem; }
+.cc-board.compact .cc-pointing { font-size: 0.75rem; bottom: -0.55em; }
+.cc-guess-actions { display: flex; gap: 0.5rem; }
+.cc-guess-actions .party-btn { flex: 1; }
+.cc-guess-actions .party-btn-primary { flex: 2; }
+.cc-clue-form { display: flex; flex-direction: column; gap: 0.55rem; }
+.cc-clue-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.cc-clue-row .player-input { flex: 1; min-width: 0; text-transform: uppercase; font-weight: 900; letter-spacing: 0.05em; }
+.cc-stepper { display: flex; align-items: center; background: rgba(255,255,255,0.06); border: 2px solid var(--party-border); border-radius: 14px; }
+.cc-stepper button { background: transparent; border: none; color: #fff; font-size: 1.4rem; font-weight: 900; width: 2.4rem; height: 100%; min-height: 2.75rem; cursor: pointer; }
+.cc-stepper span { min-width: 1.6rem; text-align: center; font-size: 1.5rem; font-weight: 900; font-family: var(--party-font-display); }
+.cc-error { color: var(--party-red); font-weight: 800; font-size: 0.88rem; text-align: center; }
+.cc-summary.compact { padding: 0.55rem 0.6rem; }
+.cc-summary.compact .cc-summary-head { font-size: 0.95rem; }
+.cc-ai.compact { font-size: 0.9rem; }
+.cc-history.compact table { font-size: 0.82rem; }

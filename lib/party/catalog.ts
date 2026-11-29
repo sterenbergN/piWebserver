@@ -38,6 +38,7 @@ export const GAME_CATALOG: GameInfo[] = [
   { id: 'bluff-clash', name: 'Bluff Clash', emoji: '🤥', color: 'yellow', category: 'deception', blurb: 'Write believable fakes for bizarre facts and fool friends.', minPlayers: 3, maxPlayers: 16 },
   { id: 'trivia-death', name: 'Trivia Death', emoji: '💀', color: 'purple-lt', category: 'minds', blurb: 'Answer right or face the Killing Floor. Die, become a ghost.', minPlayers: 3, maxPlayers: 8 },
   { id: 'wavelength', name: 'Wavelength', emoji: '📡', color: 'cyan', category: 'minds', blurb: 'One clue on a wild spectrum. Dial in the bullseye.', minPlayers: 2, maxPlayers: 16 },
+  { id: 'clue-crew', name: 'Clue Crew', emoji: '🧩', color: 'cyan', category: 'minds', blurb: 'Two teams, one board. One-word clues link your words, and the AI shows what it would have said.', minPlayers: 4, maxPlayers: 16 },
   { id: 'herd-mentality', name: 'Herd Mentality', emoji: '🐄', color: 'purple-lt', category: 'minds', blurb: 'Think like the crowd, or get stuck with the Pink Cow.', minPlayers: 3, maxPlayers: 16 },
 ];
 

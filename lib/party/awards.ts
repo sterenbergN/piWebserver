@@ -79,6 +79,12 @@ const AWARDS: Record<GameType, AwardDef[]> = {
     { stat: 'cracked', emoji: '🔗', title: 'Emoji Poet', detail: (n) => `clues cracked ${plural(n, 'time')}`, atLeast: 2 },
     { stat: 'exact', emoji: '🎯', title: 'Codebreaker', detail: (n) => `${plural(n, 'phrase')} decoded word for word`, atLeast: 1 },
   ],
+  'clue-crew': [
+    { stat: 'cracked', emoji: '🔎', title: 'Word Detective', detail: (n) => `found ${plural(n, 'word')} for the team`, atLeast: 1 },
+    { stat: 'clueHits', emoji: '🧩', title: 'Master Linker', detail: (n) => `${plural(n, 'word')} found from their clues`, atLeast: 2 },
+    { stat: 'beatAi', emoji: '🤖', title: 'Beat the Machine', detail: (n) => `matched the AI's clue ${plural(n, 'time')}`, atLeast: 1 },
+    { stat: 'trap', emoji: '💣', title: 'Trap Springer', detail: () => 'found the trap the hard way', atLeast: 1 },
+  ],
   'debate-duel': [
     { stat: 'votes', emoji: '🎤', title: 'Silver Tongue', detail: (n) => `won over ${n} ${n === 1 ? 'person' : 'people'}`, atLeast: 1 },
     { stat: 'debatesWon', emoji: '🏛️', title: 'Undisputed', detail: (n) => `won ${plural(n, 'debate')}`, atLeast: 2 },

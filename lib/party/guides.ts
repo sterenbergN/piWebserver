@@ -174,6 +174,26 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     ],
     tip: 'Psychics: don’t use numbers or percentages in your clue!',
   },
+  'clue-crew': {
+    id: 'clue-crew',
+    name: 'Clue Crew',
+    emoji: '🧩',
+    tagline: 'One-word clues, two teams, one trap',
+    players: '4–16 Players · two teams',
+    rounds: 'One board (~15 min)',
+    goal: 'Be the first team to find all of your words on the board, without ever touching the trap.',
+    steps: [
+      'Split into two crews. Each crew’s clue-giver sees on their phone which of the 25 words are their team’s, which are the other team’s, which are blank, and which one is the trap.',
+      'The clue-giver types ONE word and a number, like “OCEAN 3”, to link that many of their team’s words. It can’t be a word on the board or part of one.',
+      'The team taps the words they think it means. Most of the team agreeing locks a guess in. Your own word: keep going (up to the number plus one). Anything else ends the turn, and the trap loses the game.',
+    ],
+    scoring: [
+      '+100 pts to everyone on a team for each of its words it finds',
+      '+500 pts to everyone on the winning team',
+      '🤖 After each clue, see the clue the AI would have given (when the site has an AI connected)',
+    ],
+    tip: 'Clue-givers: keep a straight face. Guessers: talk it over out loud before you tap!',
+  },
   'bluff-clash': {
     id: 'bluff-clash',
     name: 'Bluff Clash',

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useWakeLock } from '@/components/useWakeLock';
 import { line, loadPrefs, partyAudio, type Mood, type SoundPrefs } from './audio';
+import { TEAMS } from '@/lib/party/clue-words';
 
 // Presentation layer for the TV: music, sound effects, a narrator, round title
 // cards, flying reactions and a live scoreboard. It only watches game state;
@@ -32,6 +33,7 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'wavelength': { title: 'Wavelength', tagline: 'Read your friends’ minds on the spectrum.', color: 'var(--party-cyan)' },
   'bluff-clash': { title: 'Bluff Clash', tagline: 'Fake the truth. Spot the liars.', color: 'var(--party-yellow)' },
   'emoji-telephone': { title: 'Emoji Telephone', tagline: 'Words to emojis to total chaos.', color: 'var(--party-green)' },
+  'clue-crew': { title: 'Clue Crew', tagline: 'One word. Many links. Don’t touch the trap.', color: 'var(--party-cyan)' },
   'debate-duel': { title: 'Debate Duel', tagline: 'You don’t pick the side. You just have to win.', color: 'var(--party-red)' },
 };
 
@@ -184,6 +186,20 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       return { sfx: 'slam', say: h.authorName ? `Clue ${h.round || ''} is from ${h.authorName}. Everyone else, what is it?` : 'Decode the emojis!' };
     case 'emoji-telephone:REVEAL':
       return { sfx: 'ding', say: h.reveal ? `It was… ${h.reveal.phrase}!` : '' };
+    case 'clue-crew:TEAMS':
+      return { card: intro, sfx: 'whoosh', say: 'Two crews, one board. Check your phone to see your team, and who’s giving the clues.' };
+    case 'clue-crew:CLUE': {
+      const team = TEAMS[h.turnTeam as 0 | 1]?.name || 'Next team';
+      return { card: { title: `${team}’ turn`, subtitle: `${h.giverName || 'The clue-giver'} is thinking…` }, sfx: 'whoosh', say: `${team}, you’re up. ${h.giverName || 'Your clue-giver'}, give us one word.` };
+    }
+    case 'clue-crew:GUESSING':
+      return { sfx: 'slam', say: `The clue is ${String(h.clue || '').toLowerCase()}, for ${h.count}. Talk it over, then tap your guesses.` };
+    case 'clue-crew:TURN_RESULT': {
+      const r = h.result || {};
+      return { sfx: r.correct ? 'ding' : 'buzzer', say: r.correct ? `${r.correct} found. ${r.outcome || ''}` : r.outcome || 'Turn over.' };
+    }
+    case 'clue-crew:GAME_OVER':
+      return { sfx: 'fanfare', say: `${h.reason || ''} ${TEAMS[h.winner as 0 | 1]?.name || 'They'} win!` };
     case 'debate-duel:TOPIC':
       return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Write a hot take' }, sfx: 'whoosh',
         say: h.again ? 'Nobody wrote one! I need your hot takes, people.' : line(['Write a hot take. Something goofy enough to argue about.', 'Hot takes, please! Somebody is going to have to defend them.']) };
