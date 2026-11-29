@@ -629,6 +629,28 @@ export function isPantryFood(name: string): boolean {
   return aisleFor(clean) !== 'Other';
 }
 
+/** Where a typed shopping-list item goes: its aisle, Household for things that aren't food, or Other. */
+export function listItemAisle(text: string): string {
+  return NON_FOOD_RE.test(text) ? 'Household' : aisleFor(text);
+}
+
+/** Every aisle a list can show, in the order you'd walk the store. */
+const LIST_AISLES = [...AISLES.slice(0, -1), 'Household', 'Other'];
+
+/**
+ * The list's aisles with the things you typed in filed among the recipe ingredients, so
+ * "paper towels" and "bananas" land where you'd pick them up instead of in a pile at the end.
+ */
+export function shoppingSections<T extends { text: string }>(groups: ShoppingList['groups'], extras: T[]) {
+  return LIST_AISLES
+    .map((aisle) => ({
+      aisle,
+      items: groups.find((g) => g.aisle === aisle)?.items ?? [],
+      extras: extras.filter((e) => listItemAisle(e.text) === aisle),
+    }))
+    .filter((s) => s.items.length || s.extras.length);
+}
+
 // ─── Shopping list ────────────────────────────────────────────────────────────
 
 export type ShoppingItem = BomItem & {
