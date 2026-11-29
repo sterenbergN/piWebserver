@@ -181,11 +181,9 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     case 'emoji-telephone:TRANSLATE':
       return { card: intro, sfx: 'whoosh', say: 'Translate your secret prompt into emojis only!' };
     case 'emoji-telephone:GUESS':
-      return { sfx: 'slam', say: 'Now decode those emojis back into English!' };
-    case 'emoji-telephone:SHOWCASE':
-      return { sfx: 'ding', say: h.chain ? `${h.chain.originPrompt}… became… ${h.chain.guess}!` : '' };
-    case 'emoji-telephone:VOTING':
-      return { sfx: 'whoosh', say: 'Vote for the funniest chain!' };
+      return { sfx: 'slam', say: h.authorName ? `Clue ${h.round || ''} is from ${h.authorName}. Everyone else, what is it?` : 'Decode the emojis!' };
+    case 'emoji-telephone:REVEAL':
+      return { sfx: 'ding', say: h.reveal ? `It was… ${h.reveal.phrase}!` : '' };
     case 'debate-duel:TOPIC':
       return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Write a hot take' }, sfx: 'whoosh',
         say: h.again ? 'Nobody wrote one! I need your hot takes, people.' : line(['Write a hot take. Something goofy enough to argue about.', 'Hot takes, please! Somebody is going to have to defend them.']) };

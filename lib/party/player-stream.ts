@@ -54,7 +54,6 @@ export function computeWaitingOnNames(state: GameState): string[] {
         return true;
       case 'emoji-telephone':
         if (state.phase === 'TRANSLATE' || state.phase === 'GUESS') return Boolean(pd?.submitted);
-        if (state.phase === 'VOTING') return Boolean(pd?.voted);
         return true;
       case 'debate-duel':
         if (state.phase === 'TOPIC') return Boolean(pd?.topic);
@@ -175,9 +174,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'emoji-telephone':
-      if (phase === 'SHOWCASE' || phase === 'VOTING' || phase === 'ROUND_RESULTS') {
-        out.chain = hd.chain;
-      }
+      if (phase === 'GUESS') out.emojis = hd.emojis;
+      if (phase === 'REVEAL') out.reveal = hd.reveal;
       break;
     case 'debate-duel':
       for (const k of [

@@ -76,7 +76,8 @@ const AWARDS: Record<GameType, AwardDef[]> = {
     { stat: 'correct', emoji: '🎯', title: 'Truth Seeker', detail: (n) => `spotted the truth ${plural(n, 'time')}`, atLeast: 1 },
   ],
   'emoji-telephone': [
-    { stat: 'votes', emoji: '🔗', title: 'Emoji Poet', detail: (n) => `${plural(n, 'vote')} for funniest chain`, atLeast: 1 },
+    { stat: 'cracked', emoji: '🔗', title: 'Emoji Poet', detail: (n) => `clues cracked ${plural(n, 'time')}`, atLeast: 2 },
+    { stat: 'exact', emoji: '🎯', title: 'Codebreaker', detail: (n) => `${plural(n, 'phrase')} decoded word for word`, atLeast: 1 },
   ],
   'debate-duel': [
     { stat: 'votes', emoji: '🎤', title: 'Silver Tongue', detail: (n) => `won over ${n} ${n === 1 ? 'person' : 'people'}`, atLeast: 1 },

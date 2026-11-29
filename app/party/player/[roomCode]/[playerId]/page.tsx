@@ -19,13 +19,17 @@ const GAME_NAMES = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g.name])) a
 
 const ALL_GAMES = GAME_CATALOG.map((g) => ({ id: g.id as string, label: gameLabel(g), minPlayers: g.minPlayers }));
 
-const QUICK_EMOJIS = [
-  '😂','😭','😱','😡','🥳','🤯','🤠','🤡','👻','💀','👽','🤖','🎃','👀','🧠','👑',
-  '🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐸','🐵','🐔','🐧','🦖','🐙','🦈','🐝',
-  '🍔','🍕','🌮','🍣','🍦','🍩','🍪','🎂','🍿','☕','🍺','🍷','🍾','🌶️','🍌','🥑',
-  '🚗','✈️','🚀','🛸','⛵','🚓','🚑','🚒','🏠','🏰','🏝️','🌋','⛺','🏥','🏫','🏦',
-  '⚽','🏀','🏈','⚾','🎾','🎮','🎲','🎸','🎺','🎬','🎤','🎧','📸','📱','💻','💣',
-  '🔥','💧','⚡','🌈','☀️','🌙','⭐','❄️','💸','💎','🔑','🎁','🎈','🎉','❤️','💔',
+/** The emoji picker's tabs. A phone's own emoji keyboard works too. */
+const EMOJI_GROUPS: { label: string; icon: string; emojis: string[] }[] = [
+  { label: 'Faces', icon: '😀', emojis: ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤓','🧐','🤔','🤨','😐','🙄','😏','😴','🤤','😷','🤒','🤢','🤮','🥵','🥶','🥴','😵','🤯','🤠','🥳','😕','😟','😮','😲','😳','🥺','😢','😭','😱','😤','😡','🤬','😈','💀','☠️','💩','🤡','👹','👻','👽','🤖','🎃','😺','🙈','🙉','🙊'] },
+  { label: 'People', icon: '🧑', emojis: ['👶','🧒','👦','👧','🧑','👨','👩','🧓','👴','👵','👮','🕵️','💂','👷','🤴','👸','👰','🤵','🎅','🦸','🦹','🧙','🧚','🧛','🧜','🧞','🧟','👨‍🍳','👩‍⚕️','👨‍🚀','👩‍🚒','👨‍🎤','👩‍🏫','👨‍🌾','💃','🕺','🏃','🚶','🧘','🏋️','🤸','🏊','🚴','👫','👪','💑','🙋','🤷','🙏','👋','👍','👎','👏','🙌','💪','🦵','👀','👂','👃','👄','🧠','🦷'] },
+  { label: 'Animals', icon: '🐶', emojis: ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦅','🦉','🦇','🐺','🐗','🐴','🦄','🐝','🐛','🦋','🐌','🐞','🐜','🕷️','🦂','🐢','🐍','🦎','🦖','🦕','🐙','🦑','🦐','🦀','🐡','🐠','🐟','🐬','🐳','🦈','🐊','🐅','🦓','🦍','🐘','🦛','🦒','🐪','🦘','🐑','🐐','🦌','🐕','🐈','🐓','🦃','🦚','🦜','🦢','🐁','🐿️','🦔'] },
+  { label: 'Nature', icon: '🌳', emojis: ['🌵','🎄','🌲','🌳','🌴','🌱','🌿','☘️','🍀','🍁','🍂','🍄','🌷','🌹','🥀','🌺','🌸','🌼','🌻','🌞','🌝','🌚','🌙','⭐','🌟','✨','⚡','☄️','💥','🔥','🌪️','🌈','☀️','⛅','☁️','🌧️','⛈️','🌩️','❄️','☃️','⛄','🌬️','💨','💧','💦','🌊','🌍','🪐','🌋','🏔️','🏝️','🏜️'] },
+  { label: 'Food', icon: '🍔', emojis: ['🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥕','🌽','🌶️','🥒','🥔','🧅','🧄','🥐','🥖','🍞','🥨','🧀','🥚','🍳','🥞','🧇','🥓','🍗','🍖','🌭','🍔','🍟','🍕','🥪','🌮','🌯','🥗','🍝','🍜','🍲','🍣','🍤','🍙','🍚','🥟','🍦','🍩','🍪','🎂','🍰','🧁','🍫','🍬','🍭','🍿','☕','🍵','🥤','🍺','🍷','🍸','🍾','🥛','🧂'] },
+  { label: 'Places', icon: '🚗', emojis: ['🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚚','🚜','🛵','🏍️','🚲','🛴','🚂','🚆','🚇','🚁','✈️','🛩️','🚀','🛸','⛵','🚤','🛳️','⚓','🚦','🗺️','🗽','🗼','🏰','🏯','🏟️','🎡','🎢','🎠','⛲','⛺','🏠','🏡','🏢','🏥','🏦','🏨','🏫','⛪','🕌','🏛️','🌆','🌃','🌉','🏖️','🏕️','🛤️','🗻'] },
+  { label: 'Fun', icon: '⚽', emojis: ['⚽','🏀','🏈','⚾','🎾','🏐','🏉','🎱','🏓','🏸','🏒','⛳','🏹','🎣','🥊','🥋','⛸️','🎿','🛷','🏂','🏆','🥇','🎖️','🎪','🎭','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🎷','🎺','🎸','🎻','🎲','♟️','🎯','🎳','🎮','🕹️','🧩','🎰','🎁','🎈','🎉','🎊','🎀','🎆','🎇','🧨','🎟️'] },
+  { label: 'Things', icon: '💡', emojis: ['⌚','📱','💻','⌨️','🖥️','🖨️','💾','📷','📸','📹','🎥','📺','📻','⏰','⌛','📡','🔋','🔌','💡','🔦','🕯️','💸','💵','💰','💳','💎','⚖️','🔧','🔨','🛠️','⛏️','🔩','⚙️','🧲','🔫','💣','🔪','🗡️','⚔️','🛡️','🔮','💊','💉','🩹','🧬','🔬','🔭','🧹','🧻','🚽','🛁','🧼','🔑','🗝️','🚪','🛏️','🛋️','🪑','🧸','🖼️','🛒','👓','🕶️','👔','👕','👖','🧣','🧤','🧥','👗','👙','👠','👟','👑','🎩','🎓','💄','💍','💼','🎒','☂️','📚','📖','✏️','✂️','📌','📎','🔒','📦','✉️','📝','🗑️'] },
+  { label: 'Symbols', icon: '❤️', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','❣️','💕','💯','💢','💬','💭','💤','🔔','🎵','➕','➖','✖️','➗','❓','❗','‼️','⁉️','⚠️','🚫','⛔','❌','⭕','✅','✔️','♻️','⚛️','☮️','☯️','🆗','🆒','🆕','🆘','🔝','🔙','🔜','🔄','➡️','⬅️','⬆️','⬇️','↩️','🔀','🔁','▶️','⏸️','⏩','⏪','🔊','🔇','💲','🏁','🚩','🏳️','🏴','🏳️‍🌈','🏴‍☠️'] },
 ];
 
 /** Trim to `max` user-visible characters without splitting multi-codepoint emoji. */
@@ -84,6 +88,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const [voted, setVoted] = useState(false);
   const [kfAnswer, setKfAnswer] = useState('');
   const [inputValue, setInputValue] = useState('');
+  const [emojiTab, setEmojiTab] = useState(0);
   const [dialValue, setDialValue] = useState(50);
   const [hideSpyRole, setHideSpyRole] = useState(false);
   const [showSpyLocations, setShowSpyLocations] = useState(false);
@@ -1988,16 +1993,17 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         )}
 
         {/* ===== EMOJI TELEPHONE ===== */}
-        {state.gameType === 'emoji-telephone' && pd?.phase === 'TRANSLATE' && (
+        {state.gameType === 'emoji-telephone' && pd?.phase === 'TRANSLATE' && !pd.watching && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', flex: 1 }}>
             <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
-              🔗 Translate this Phrase into Emojis ONLY!
+              🔗 Turn this phrase into emojis only
             </div>
-            <div className="player-prompt-box">"{pd.prompt}"</div>
+            <div className="player-prompt-box">&ldquo;{pd.prompt}&rdquo;</div>
             {pd.submitted || voted ? (
               <div className="player-waiting">
                 <div style={{ fontSize: '2.5rem' }}>{pd.submitted || inputValue}</div>
                 <div className="player-waiting-title">Emojis Sent!</div>
+                <div className="player-waiting-sub">Everyone else will try to decode it.</div>
               </div>
             ) : (
               <>
@@ -2005,23 +2011,39 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                   <input
                     type="text"
                     value={inputValue}
-                    onChange={(e) => setInputValue(capGraphemes(e.target.value.replace(/[a-zA-Z0-9]/g, ''), 16))}
+                    onChange={(e) => setInputValue(capGraphemes(e.target.value.replace(/[a-zA-Z0-9]/g, ''), 20))}
                     placeholder="Tap or type emojis…"
                     aria-label="Your emoji clue"
                     style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.6rem', width: '100%', minWidth: 0, outline: 'none' }}
                   />
                   {inputValue && (
-                    <button type="button" onClick={() => setInputValue('')} className="party-btn party-btn-outline party-btn-inline" style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>
-                      Clear
+                    <button type="button" onClick={() => setInputValue((prev) => { const parts = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(prev), (g) => g.segment); return parts.slice(0, -1).join(''); })} aria-label="Delete the last emoji" className="party-btn party-btn-outline party-btn-inline" style={{ padding: '0.3rem 0.6rem', fontSize: '0.9rem' }}>
+                      ⌫
                     </button>
                   )}
                 </div>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: '0.25rem', maxHeight: '190px', overflowY: 'auto', overflowX: 'hidden', padding: '0.4rem', background: 'rgba(0,0,0,0.25)', borderRadius: '12px' }}>
-                  {QUICK_EMOJIS.map((em) => (
+                <div role="tablist" aria-label="Emoji groups" style={{ display: 'flex', gap: '0.25rem', overflowX: 'auto' }}>
+                  {EMOJI_GROUPS.map((g, i) => (
+                    <button
+                      key={g.label}
+                      type="button"
+                      role="tab"
+                      aria-selected={emojiTab === i}
+                      aria-label={g.label}
+                      title={g.label}
+                      onClick={() => setEmojiTab(i)}
+                      style={{ flex: '1 0 auto', fontSize: '1.2rem', padding: '0.3rem 0.45rem', borderRadius: '10px', border: `1px solid ${emojiTab === i ? 'var(--party-yellow)' : 'var(--party-border)'}`, background: emojiTab === i ? 'rgba(250, 204, 21, 0.2)' : 'rgba(255,255,255,0.04)', cursor: 'pointer' }}
+                    >
+                      {g.icon}
+                    </button>
+                  ))}
+                </div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: '0.25rem', maxHeight: '230px', overflowY: 'auto', overflowX: 'hidden', padding: '0.4rem', background: 'rgba(0,0,0,0.25)', borderRadius: '12px' }}>
+                  {(EMOJI_GROUPS[emojiTab] ?? EMOJI_GROUPS[0]).emojis.map((em) => (
                     <button
                       key={em}
                       type="button"
-                      onClick={() => setInputValue((prev) => capGraphemes(prev + em, 16))}
+                      onClick={() => setInputValue((prev) => capGraphemes(prev + em, 20))}
                       aria-label={`Add ${em}`}
                       style={{ fontSize: '1.3rem', lineHeight: 1.2, background: 'rgba(255,255,255,0.05)', border: 'none', borderRadius: '8px', padding: '0.3rem 0', cursor: 'pointer', minWidth: 0 }}
                     >
@@ -2045,15 +2067,20 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {state.gameType === 'emoji-telephone' && pd?.phase === 'GUESS' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, justifyContent: 'center' }}>
             <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-cyan)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
-              🕵️ Decode {pd.translatorName ? `${pd.translatorName}'s ` : ''}Emojis back into English!
+              {pd.isAuthor ? `🤫 Clue ${pd.round} of ${pd.totalRounds}: yours!` : `🕵️ Clue ${pd.round} of ${pd.totalRounds}: ${pd.authorName}’s`}
             </div>
-            <div className="party-card" style={{ padding: '1.5rem', textAlign: 'center', fontSize: '2.8rem', letterSpacing: '0.1em' }}>
+            <div className="party-card" style={{ padding: '1.5rem', textAlign: 'center', fontSize: '2.8rem', letterSpacing: '0.1em', overflowWrap: 'anywhere' }}>
               {pd.emojis}
             </div>
-            {pd.submitted || voted ? (
+            {pd.isAuthor ? (
               <div className="player-waiting">
-                <div className="player-waiting-title">Decoded!</div>
-                <div className="player-waiting-sub">"{pd.submitted || inputValue}"</div>
+                <div className="player-waiting-title">Everyone’s decoding your clue</div>
+                <div className="player-waiting-sub">You score for each person who gets at least half of it.</div>
+              </div>
+            ) : pd.submitted || voted ? (
+              <div className="player-waiting">
+                <div className="player-waiting-title">Guess in!</div>
+                <div className="player-waiting-sub">&ldquo;{pd.submitted || inputValue}&rdquo;</div>
               </div>
             ) : (
               <form
@@ -2077,64 +2104,35 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                 <button type="submit" disabled={!inputValue.trim()} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
                   Submit Guess 🔗
                 </button>
+                <div style={{ textAlign: 'center', fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>The exact phrase scores 1,000; part of it scores too.</div>
               </form>
             )}
           </div>
         )}
-        {state.gameType === 'emoji-telephone' && pd?.phase === 'SHOWCASE' && (pd.chain || hd.chain) && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            {(() => {
-              const chain = pd.chain || hd.chain;
-              return (
-                <>
-                  <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
-                    🔗 Chain {pd.round || hd.round || 1} of {pd.totalRounds || hd.totalRounds}
-                  </div>
-                  <div className="party-card" style={{ padding: '1rem' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--party-text-muted)', fontWeight: 800, textTransform: 'uppercase' }}>1. Original Prompt</div>
-                    <div style={{ fontSize: '1.15rem', fontWeight: 900, marginTop: '0.2rem' }}>"{chain.originPrompt}"</div>
-                  </div>
-                  <div className="party-card" style={{ padding: '1rem', textAlign: 'center' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--party-cyan)', fontWeight: 800, textTransform: 'uppercase' }}>
-                      2. Translated by {chain.translatorName}
-                    </div>
-                    <div style={{ fontSize: '2.4rem', marginTop: '0.35rem' }}>{chain.emojis}</div>
-                  </div>
-                  <div className="party-card" style={{ padding: '1rem', border: '2px solid var(--party-yellow)' }}>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--party-yellow)', fontWeight: 800, textTransform: 'uppercase' }}>
-                      3. Decoded by {chain.guesserName}
-                    </div>
-                    <div style={{ fontSize: '1.25rem', fontWeight: 900, marginTop: '0.25rem' }}>"{chain.guess}"</div>
-                  </div>
-                </>
-              );
-            })()}
-          </div>
-        )}
-        {state.gameType === 'emoji-telephone' && pd?.phase === 'VOTING' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-            <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '1.05rem' }}>
-              🏆 Vote for the Funniest Chain!
+        {state.gameType === 'emoji-telephone' && pd?.phase === 'REVEAL' && (pd.reveal || hd.reveal) && (() => {
+          const r = pd.reveal || hd.reveal;
+          return (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+              <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
+                🔗 Clue {pd.round} of {pd.totalRounds}
+              </div>
+              <div className="party-card" style={{ padding: '1rem', textAlign: 'center' }}>
+                <div style={{ fontSize: '2.2rem', overflowWrap: 'anywhere' }}>{r.emojis}</div>
+                <div style={{ fontSize: '0.75rem', color: 'var(--party-text-muted)', fontWeight: 800, textTransform: 'uppercase', marginTop: '0.35rem' }}>{r.authorName}’s phrase was</div>
+                <div style={{ fontSize: '1.2rem', fontWeight: 900, marginTop: '0.2rem' }}>&ldquo;{r.phrase}&rdquo;</div>
+              </div>
+              <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.3rem', color: pd.myPoints ? 'var(--party-green)' : 'var(--party-text-muted)' }}>
+                {pd.isAuthor ? (pd.myPoints ? `+${pd.myPoints}: ${r.cracked} cracked your clue` : 'Nobody cracked your clue') : `+${pd.myPoints || 0}`}
+              </div>
+              {r.guesses.map((g: any) => (
+                <div key={g.playerId} className="party-card" style={{ padding: '0.6rem 0.85rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline' }}>
+                  <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}><strong>{g.name}</strong> <span style={{ color: 'var(--party-text-muted)' }}>&ldquo;{g.guess}&rdquo;</span></span>
+                  <span style={{ fontWeight: 900, whiteSpace: 'nowrap', color: g.exact ? 'var(--party-green)' : 'var(--party-yellow)' }}>{g.exact ? '🎯 ' : ''}+{g.points}</span>
+                </div>
+              ))}
             </div>
-            {voted ? (
-              <div className="player-waiting"><div className="player-waiting-title">Vote Submitted!</div></div>
-            ) : (
-              pd.chains?.map((c: any) => (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => submitOnce({ type: 'SUBMIT_VOTE', chainId: c.id })}
-                  className="party-card"
-                  style={{ padding: '0.9rem', textAlign: 'left', cursor: 'pointer', border: '2px solid var(--party-border)', color: '#fff' }}
-                >
-                  <div style={{ fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>"{c.originPrompt}"</div>
-                  <div style={{ fontSize: '1.5rem', margin: '0.25rem 0' }}>{c.emojis}</div>
-                  <div style={{ fontWeight: 900, color: 'var(--party-yellow)' }}>➡️ "{c.guess}"</div>
-                </button>
-              ))
-            )}
-          </div>
-        )}
+          );
+        })()}
 
         {/* ===== KART CLASH ===== */}
         {state.gameType === 'kart-clash' && (state.phase === 'HEAT_SETUP' || state.phase === 'TRACK_VOTE' || state.phase === 'RACING' || state.phase === 'RACE_RESULTS') && (

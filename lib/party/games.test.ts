@@ -463,66 +463,79 @@ test('Bluff Clash: blocks real truth, scores bluffs and truth votes', async () =
   assert.equal(state.players[id1].score, 1550);
 });
 
-test('Emoji Telephone: translate, decode, showcase, and vote', async () => {
+// Emoji Telephone used to give each clue a single guesser and end on a vote: too short, and most
+// of the room watched. Now every clue goes up in turn and everyone but its author guesses.
+test('Emoji Telephone: everyone guesses every clue, and close guesses score', async () => {
+  await savePrompts(normalizePrompts({ emojiTelephone: ['Snakes on a plane', 'Jurassic Park', 'Ghost in the machine'] }));
   const { roomCode, hostId } = await engine.createRoom('emoji-telephone');
-  const p1 = (await engine.joinRoom(roomCode, 'Alice')) as { playerId: string };
-  const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
-  const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
+  const keys: string[] = [];
+  for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
 
   await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'TRANSLATE');
+  const pidOf = (key: string) => engine.resolvePlayerKey(state, key)!;
 
-  // ASCII letters get stripped from emoji submissions
-  await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_EMOJIS', emojis: '🐍✈️abc' });
-  await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_EMOJIS', emojis: '🦖🏞️' });
-  await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_EMOJIS', emojis: '👻🔫' });
-
+  // Dev never sends a clue; ASCII letters are stripped from the rest.
+  for (const key of keys.slice(0, 3)) await engine.processAction(roomCode, key, { type: 'SUBMIT_EMOJIS', emojis: '🐍✈️abc' });
+  state = (await engine.getGameState(roomCode))!;
+  assert.equal(state.phase, 'TRANSLATE', 'still waiting on Dev');
+  await engine.processAction(roomCode, hostId, { type: 'FORCE_GUESS_PHASE' });
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'GUESS');
+  assert.equal(state.gameData.order.length, 3, 'a clue nobody wrote is skipped');
+  const startScores = Object.fromEntries(Object.values(state.players).map((p) => [p.id, p.score]));
 
-  await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_GUESS', guess: 'Ghostbusters' });
-  await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_GUESS', guess: 'Snakes on a plane' });
-  await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_GUESS', guess: 'Jurassic Park' });
+  for (let n = 0; n < 3; n++) {
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'GUESS');
+    const clue = state.gameData.clues[state.gameData.order[n]];
+    assert.equal(state.playerData[clue.authorId].isAuthor, true);
+    const guessers = keys.filter((k) => pidOf(k) !== clue.authorId);
+    assert.equal(guessers.length, 3, 'everyone else guesses, including Dev');
+    // The author can't guess their own clue.
+    const authorKey = keys.find((k) => pidOf(k) === clue.authorId)!;
+    await engine.processAction(roomCode, authorKey, { type: 'SUBMIT_GUESS', guess: clue.phrase });
+    await engine.processAction(roomCode, guessers[0], { type: 'SUBMIT_GUESS', guess: clue.phrase.toUpperCase() + '!' });
+    await engine.processAction(roomCode, guessers[1], { type: 'SUBMIT_GUESS', guess: 'no clue' });
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'GUESS', 'waits for every guesser');
+    await engine.processAction(roomCode, guessers[2], { type: 'SUBMIT_GUESS', guess: clue.phrase.split(' ')[0] });
 
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'SHOWCASE');
-
-  // Advance through chains to VOTING
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING');
-
-  // With 3 players each phone may only vote for the one chain it had no hand in.
-  const keys = [p1.playerId, p2.playerId, p3.playerId];
-  for (const key of keys) {
-    const pid = engine.resolvePlayerKey(state, key)!;
-    const own = state.gameData.chains.find((c: any) => c.translatorId === pid);
-    assert.ok(state.playerData[pid].chains.every((c: any) => c.id !== own.id), 'own chain hidden from the ballot');
-    await engine.processAction(roomCode, key, { type: 'SUBMIT_VOTE', chainId: own.id });
-  }
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING', 'self-votes are ignored');
-  assert.deepEqual(state.gameData.favoriteVotes, {});
-
-  for (const key of keys) {
-    const pid = engine.resolvePlayerKey(state, key)!;
-    const [allowed] = state.playerData[pid].chains;
-    await engine.processAction(roomCode, key, { type: 'SUBMIT_VOTE', chainId: allowed.id });
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'REVEAL');
+    const { reveal } = state.hostData;
+    assert.equal(reveal.phrase, clue.phrase);
+    assert.equal(reveal.guesses.length, 3);
+    assert.equal(reveal.guesses[0].points, 1000, 'the exact phrase, whatever the case and punctuation');
+    assert.equal(reveal.guesses[0].playerId, pidOf(guessers[0]));
+    assert.equal(reveal.guesses.find((g: any) => g.playerId === pidOf(guessers[1])).points, 0);
+    assert.ok(reveal.authorPoints >= 250, 'the author scores for a clue that was cracked');
+    await engine.processAction(roomCode, hostId, { type: 'NEXT_CLUE' });
   }
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'FINAL_RESULTS');
-  // Each player: 400 + 400 for submitting, 800 for the chain they translated and 600 for the one they decoded.
-  assert.ok(Object.values(state.players).every((p) => p.score === 2200));
+  const nobodyLost = Object.values(state.players).every((p) => p.score >= startScores[p.id]);
+  assert.ok(nobodyLost, 'points are only ever added');
+});
+
+test('Emoji Telephone: a guess scores by how much of the phrase it gets', async () => {
+  const { guessCloseness, guessPoints } = await import('./games/emoji-telephone');
+  assert.equal(guessCloseness('snakes on a plane', 'Snakes on a Plane'), 1);
+  assert.equal(guessCloseness('snake plane', 'Snakes on a Plane'), 1, 'small words and plurals don’t matter');
+  assert.equal(guessCloseness('a plane', 'Snakes on a Plane'), 0.5);
+  assert.equal(guessCloseness('jurassic world', 'Jurassic Park'), 0.5);
+  assert.equal(guessCloseness('banana', 'Jurassic Park'), 0);
+  assert.equal(guessPoints(1), 1000);
+  assert.equal(guessPoints(0.5), 300);
+  assert.equal(guessPoints(0), 0);
 });
 
 test('Emoji Telephone: clues keep only emoji and never split one in half', () => {
   assert.equal(sanitizeEmojiClue('🐍 snake ✈️ 42'), '🐍 ✈️');
   const family = '👨‍👩‍👧‍👦';
-  const capped = sanitizeEmojiClue(family.repeat(20));
-  assert.equal(capped, family.repeat(16));
+  const capped = sanitizeEmojiClue(family.repeat(30));
+  assert.equal(capped, family.repeat(20));
 });
 
 test('Bluff Clash: near-copies of the truth are rejected and merged with it', async () => {
@@ -698,7 +711,7 @@ test('prompt store: new games\' content is validated, back-filled into older fil
     ['bluff-clash', (s: GameState) => assert.equal(s.hostData.prompt, 'A group of crows is a _____.')],
     ['herd-mentality', (s: GameState) => assert.equal(s.hostData.prompt, 'Only herd prompt')],
     ['wavelength', (s: GameState) => assert.deepEqual(s.hostData.spectrum, ['Cold', 'Hot'])],
-    ['emoji-telephone', (s: GameState) => assert.ok(s.gameData.chains.every((c: any) => c.originPrompt === 'Only phrase'))],
+    ['emoji-telephone', (s: GameState) => assert.ok(s.gameData.clues.every((c: any) => c.phrase === 'Only phrase'))],
   ] as const) {
     const { roomCode, hostId } = await engine.createRoom(game);
     for (const name of ['Alice', 'Bob', 'Cara']) await engine.joinRoom(roomCode, name);
