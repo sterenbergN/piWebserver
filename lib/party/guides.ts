@@ -123,9 +123,9 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     rounds: '3 Rounds',
     goal: 'Detectives unmask The Spy; The Spy figures out the secret location.',
     steps: [
-      'Check your secret card: Detectives see the Location & Role; The Spy sees nothing.',
-      'Take turns asking each other questions out loud ("Is it loud here?").',
-      'Call a vote anytime — or if you’re The Spy, guess the location to steal the win!',
+      'Check your phone: everyone sees the secret place and a role, except The Spy, who sees nothing.',
+      'Ask anyone a question about the place out loud ("Is it loud here?"); whoever answers asks next.',
+      'Call a vote when you know who The Spy is (8 minutes a round). The Spy can guess the place instead to win.',
     ],
     scoring: [
       '+800 pts for voting out The Spy (+250 bonus to whoever called the vote)',

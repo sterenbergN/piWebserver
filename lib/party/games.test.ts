@@ -2562,3 +2562,14 @@ test('spyfall picks a secret place the party has not had in an earlier game', as
   }
   assert.equal(new Set(secrets).size, 6, 'two games of three rounds use all six places once');
 });
+
+// Two minutes of questions rushed Spyfall; rounds now run about as long as the tabletop game.
+test('a spyfall round gives the table eight minutes before the vote', async () => {
+  const { spyfallLogic, DISCUSSION_TIME } = await import('./games/spyfall');
+  await savePrompts(normalizePrompts({ spyfallLocations: [{ name: 'Beach', emoji: '🏖️', roles: ['Lifeguard'] }] }));
+  const state = makeState('spyfall', 3);
+  await spyfallLogic.onStart(state);
+  assert.equal(DISCUSSION_TIME, 480);
+  assert.equal(state.hostData.timerDuration, 480);
+  assert.ok(state.hostData.autoAdvanceAt - Date.now() > 7 * 60_000);
+});

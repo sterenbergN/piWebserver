@@ -1240,7 +1240,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
             {secondsLeft !== null && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '600px', width: '100%', margin: '0 auto 1rem' }}>
                 <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-red)' }} /></div>
-                <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
+                <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.floor(Math.ceil(secondsLeft) / 60)}:{String(Math.ceil(secondsLeft) % 60).padStart(2, '0')}</div>
               </div>
             )}
             {/* Compact so all 16 locations fit above the score ticker on a 720p TV. */}

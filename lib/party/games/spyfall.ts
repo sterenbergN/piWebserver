@@ -5,7 +5,8 @@ import { bumpStat } from '../awards';
 import { getGameContent, markSeen, seenBefore, type SpyfallLocation } from '../prompts';
 
 const TOTAL_ROUNDS = 3;
-const DISCUSSION_TIME = 120;
+/** Long enough for everyone to ask a few questions; anyone can call a vote sooner. Two minutes rushed it. */
+export const DISCUSSION_TIME = 8 * 60;
 const VOTING_TIME = 30;
 /** Locations in play for one game (drawn from the chosen packs); 16 fit the TV and phone grids. */
 const LOCATIONS_PER_GAME = 16;
@@ -140,7 +141,7 @@ function startSpyfallRound(state: GameState) {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
     message: 'Interrogate Each Other!',
-    subMessage: `${state.players[firstAsker]?.name || 'Someone'} asks the first question! e.g. "${samplePrompt}"`,
+    subMessage: `${state.players[firstAsker]?.name || 'Someone'} asks anyone a question about the place, e.g. "${samplePrompt}" Whoever answers asks the next one. Everyone knows the place except The Spy.`,
     locations: allLocations,
     timerStart: Date.now(),
     timerDuration: DISCUSSION_TIME,

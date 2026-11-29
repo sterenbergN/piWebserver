@@ -1466,7 +1466,10 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                     YOU ARE THE SPY!
                   </div>
                   <p style={{ fontSize: '0.88rem', color: 'var(--party-text-muted)', marginTop: '0.35rem' }}>
-                    Blend in! Listen carefully to everyone's questions and figure out the secret location.
+                    Everyone else knows the secret place; you don’t. Listen to the questions and answers, bluff your own answers, and work out where you are.
+                  </p>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--party-text)', marginTop: '0.35rem' }}>
+                    You win if you tap Guess Location and pick it right, or if the vote picks someone else.
                   </p>
                 </>
               ) : (
@@ -1478,13 +1481,16 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                   <div style={{ marginTop: '0.35rem', fontWeight: 800, color: 'var(--party-yellow)', fontSize: '1rem' }}>
                     🎭 Role: {pd.role}
                   </div>
+                  <p style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)', marginTop: '0.5rem' }}>
+                    Everyone has this place except The Spy. Ask and answer questions that show you know it, without making it easy to guess. When you think you know who The Spy is, call a vote.
+                  </p>
                 </>
               )}
             </div>
 
             {pd.firstAskerName && (
               <div style={{ textAlign: 'center', fontSize: '0.88rem', color: 'var(--party-cyan)', fontWeight: 800 }}>
-                💬 {pd.firstAskerName} asks the first question!{pd.samplePrompt ? ` (e.g. "${pd.samplePrompt}")` : ''}
+                💬 {pd.firstAskerName} asks anyone the first question{pd.samplePrompt ? ` (e.g. "${pd.samplePrompt}")` : ''}. Whoever answers asks the next one.
               </div>
             )}
 
