@@ -44,6 +44,11 @@ Work like a lead engineer: split big jobs, run the pieces in parallel, and check
 - **recharts y-axes:** a fixed `width` clips longer labels ("200.5"); size the axis from its labels.
 - **pdf.js** needs its worker path set (`/reader-assets/pdfjs-<version>/pdf.worker.min.mjs`); close documents with `doc.loadingTask.destroy()`.
 - **Kart shortcuts:** match a kart to a shortcut path by true distance (`projectOntoShortcut`), and while it's on one push it back only across the path. Snapping it to the nearest path point teleported karts 100+ units. Kart items-off mode is `'pure'` (there's no `'off'`). Tests that measure driving (staying on the road, speed) should use `itemsMode: 'pure'`: random shell hits spin karts off the road and made such a test fail about 1 run in 5.
+- **Keydown without a key:** picking a Chrome autofill suggestion fires a `keydown` whose `key` is undefined. Use `lowerKey(e)` from `lib/keys.ts`, never `e.key.toLowerCase()` (a test scans for it).
+- **Live telemetry streams** (kart ticks): use `latestFrameStream` (`lib/party/sse.ts`), not `controller.enqueue` on every tick. Enqueueing ignores backpressure, so a stalled connection queued ticks and the TV replayed them fast-forwarded.
+- **Party prompts:** draw through `drawFresh` / the `prompts.ts` helpers with the room (`state`), so the party's `seen` memory stops repeats between games.
+- **iPhone sheets with a growing textarea:** don't `scrollIntoView` on `visualViewport` scroll events; iOS is scrolling to the caret and the two fight (typing froze). Cap the box to the visible height instead (`lib/tickets/sheet-fit.ts`).
+- **Pre-commit hook** lives in `.githooks/`. If `git config core.hooksPath` is empty in a checkout, it never runs: run the checks yourself (or set it to `.githooks`).
 - **Tests:** `tsx --test` can't use top-level `await`. Tests that wait on background work should poll for the result rather than sleep a fixed time, which flakes when the whole suite runs.
 - **Windows shell:** long inline `python - <<'EOF'` scripts can fail with "unexpected EOF". Write the script to the scratchpad and run it instead.
 
