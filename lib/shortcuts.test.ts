@@ -68,7 +68,7 @@ test('the keys the Navbar handles are all in the key', () => {
   const navbar = readFileSync(join(__dirname, '..', 'components', 'Navbar.tsx'), 'utf8');
   const handled: [string, string][] = [
     ["e.key === '/'", 'open-search'],
-    ["e.key.toLowerCase() === 'k'", 'open-search'],
+    ["lowerKey(e) === 'k'", 'open-search'],
     ["e.key === '?'", 'open-ask'],
     ["e.code === 'KeyN'", 'open-note'],
     ["e.code === 'KeyC'", 'toggle-calc'],
