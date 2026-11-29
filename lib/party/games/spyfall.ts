@@ -2,13 +2,15 @@ import { GameState } from '../types';
 import { waitingFor } from '../presence';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
-import { getGameContent, type SpyfallLocation } from '../prompts';
+import { getGameContent, markSeen, seenBefore, type SpyfallLocation } from '../prompts';
 
 const TOTAL_ROUNDS = 3;
 const DISCUSSION_TIME = 120;
 const VOTING_TIME = 30;
 /** Locations in play for one game (drawn from the chosen packs); 16 fit the TV and phone grids. */
 const LOCATIONS_PER_GAME = 16;
+/** The room's memory of secret locations (the board itself is remembered as spyfallLocations). */
+const SECRET_LIST = 'spyfallSecret';
 
 const SAMPLE_QUESTIONS = [
   'What are you wearing right now at this place?',
@@ -23,7 +25,7 @@ const SAMPLE_QUESTIONS = [
 export const spyfallLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
-    const locations = await getGameContent('spyfallLocations', LOCATIONS_PER_GAME, state.settings?.packs);
+    const locations = await getGameContent('spyfallLocations', LOCATIONS_PER_GAME, state.settings?.packs, state);
     state.gameData = {
       round: 0,
       totalRounds: TOTAL_ROUNDS,
@@ -101,9 +103,12 @@ function startSpyfallRound(state: GameState) {
 
   const locations: SpyfallLocation[] = state.gameData.locations;
   const available = locations.filter((l) => !state.gameData.usedLocations.includes(l.name));
-  const pool = available.length ? available : locations;
+  // The secret place is one this party hasn't had yet, in this game or an earlier one, while any are left.
+  const fresh = available.filter((l) => !seenBefore(state, SECRET_LIST, l));
+  const pool = fresh.length ? fresh : available.length ? available : locations;
   const loc = pool[Math.floor(Math.random() * pool.length)];
   state.gameData.usedLocations.push(loc.name);
+  markSeen(state, SECRET_LIST, [loc]);
   state.gameData.location = loc.name;
   state.gameData.locationEmoji = loc.emoji;
 

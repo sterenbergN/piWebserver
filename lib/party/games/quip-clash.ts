@@ -21,7 +21,7 @@ export const quipClashLogic = {
     // We need 2 prompts per player.
     // Usually each prompt goes to exactly 2 players.
     // So we need activePlayers.length prompts total.
-    const prompts = await getRandomPrompts('quip-clash', activePlayers.length, state.settings?.packs);
+    const prompts = await getRandomPrompts('quip-clash', activePlayers.length, state.settings?.packs, state);
 
     // Circular assignment: player i answers prompts i and i+1, so every prompt
     // has exactly two authors. Everything is keyed by prompt index (not text)

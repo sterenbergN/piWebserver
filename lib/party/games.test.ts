@@ -2511,3 +2511,54 @@ test('Kart Clash: boost pads lie on the road, following its camber, hills and ra
     }
   }
 });
+
+// Quip Clash repeated prompts between games in the same party (and between its own rounds): each
+// draw was independent. The room now remembers what it has had.
+test('a party does not repeat a prompt until every prompt has had its turn', async () => {
+  const prompts = Array.from({ length: 12 }, (_, i) => `Prompt ${i}`);
+  await savePrompts(normalizePrompts({ quipClash: prompts, theFaker: ['x'], bracketBattles: ['y'] }));
+  const state = makeState('quip-clash', 4);
+  const shown: string[] = [];
+  for (let game = 0; game < 3; game++) {
+    await quipClashLogic.onStart(state);
+    shown.push(...state.gameData.prompts);
+    engine.hostView(state);
+    state.gameData = {};
+  }
+  assert.equal(shown.length, 12);
+  assert.equal(new Set(shown).size, 12, 'three games of four prompts use all twelve once');
+
+  // Everything has been seen: the ones seen longest ago come back first.
+  await quipClashLogic.onStart(state);
+  assert.deepEqual([...state.gameData.prompts].sort(), [...shown.slice(0, 4)].sort());
+  assert.equal('seen' in engine.hostView(state), false, 'the TV is not sent the list');
+});
+
+test('drawFresh keeps unseen first, fills short pools, and remembers per room', async () => {
+  const { drawFresh } = await import('./prompts');
+  const room: Prompts.SeenRoom = {};
+  const first = drawFresh(room, 'herdMentality', ['a', 'b', 'c'], 2);
+  const second = drawFresh(room, 'herdMentality', ['a', 'b', 'c'], 2);
+  assert.ok(!second.slice(0, 1).some((x) => first.includes(x)), 'the one unseen entry comes first');
+  assert.equal(second[1], first[0], 'then the oldest seen');
+  assert.equal(drawFresh(room, 'bluffFacts', ['only'], 3, true).length, 3, 'a short pool still fills a game that needs a fixed count');
+  assert.equal(drawFresh(undefined, 'x', ['a', 'b'], 5).length, 2, 'without a room it is a plain draw');
+});
+
+test('spyfall picks a secret place the party has not had in an earlier game', async () => {
+  const { spyfallLogic } = await import('./games/spyfall');
+  const spyfallLocations = Array.from({ length: 6 }, (_, i) => ({ name: `Place ${i}`, emoji: '📍', roles: ['Guest'] }));
+  await savePrompts(normalizePrompts({ spyfallLocations }));
+  const state = makeState('spyfall', 3);
+  const secrets: string[] = [];
+  for (let game = 0; game < 2; game++) {
+    await spyfallLogic.onStart(state);
+    secrets.push(state.gameData.location);
+    for (let round = 1; round < 3; round++) {
+      state.phase = 'RESULTS';
+      await spyfallLogic.processAction(state, 'host', { type: 'NEXT_SPYFALL_ROUND' });
+      secrets.push(state.gameData.location);
+    }
+  }
+  assert.equal(new Set(secrets).size, 6, 'two games of three rounds use all six places once');
+});

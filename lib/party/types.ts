@@ -80,6 +80,8 @@ export interface GameState {
   };
   /** The questions behind `settings.study`. Answers are in here, so it never leaves the server. */
   studyDeck?: TriviaStudyQuestion[];
+  /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, so a party doesn't repeat itself. */
+  seen?: Record<string, string[]>;
   /** The host has stopped the clock. Holds the deadline to put back on resuming (see pause.ts). */
   paused?: { at: number; autoAdvanceAt: number; autoAdvanceAction: string };
   // Game-specific data for the host

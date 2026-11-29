@@ -370,7 +370,7 @@ export function resolvePlayerKey(state: GameState, key: string | null | undefine
 
 /** State as sent to the host screen: everything except credentials and who voted for what. */
 export function hostView(state: GameState) {
-  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, ...rest } = state;
+  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, ...rest } = state;
   const poll = activeAudienceVote(state);
   return {
     ...rest,

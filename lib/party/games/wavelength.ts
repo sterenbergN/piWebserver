@@ -11,7 +11,7 @@ export const wavelengthLogic = {
     if (state.playerOrder.length < 2) return;
     const totalRounds = Math.min(Math.max(state.playerOrder.length, 3), 5);
     // Phones and the TV read a spectrum as [left, right].
-    const spectrums = (await drawGameContent('wavelengthSpectrums', totalRounds, state.settings?.packs)).map((sp) => [sp.left, sp.right]);
+    const spectrums = (await drawGameContent('wavelengthSpectrums', totalRounds, state.settings?.packs, state)).map((sp) => [sp.left, sp.right]);
     state.gameData = {
       round: 0,
       totalRounds,

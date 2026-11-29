@@ -19,7 +19,7 @@ export function normalizeHerdAnswer(raw: string): string {
 export const herdMentalityLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
-    const prompts = await drawGameContent('herdMentality', TOTAL_ROUNDS, state.settings?.packs);
+    const prompts = await drawGameContent('herdMentality', TOTAL_ROUNDS, state.settings?.packs, state);
     state.gameData = {
       round: 0,
       totalRounds: TOTAL_ROUNDS,

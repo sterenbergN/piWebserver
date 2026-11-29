@@ -21,7 +21,7 @@ export function normalizeBluff(raw: string): string {
 export const bluffClashLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
-    const facts = await drawGameContent('bluffFacts', TOTAL_ROUNDS, state.settings?.packs);
+    const facts = await drawGameContent('bluffFacts', TOTAL_ROUNDS, state.settings?.packs, state);
     state.gameData = {
       round: 0,
       totalRounds: TOTAL_ROUNDS,

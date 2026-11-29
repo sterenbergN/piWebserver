@@ -30,7 +30,7 @@ export const bracketBattlesLogic = {
 
     const bracketSize = state.playerOrder.length <= 8 ? 8 : 16;
     const promptsNeeded = Math.ceil(bracketSize / 2) + 10;
-    const prompts = await getRandomPrompts('bracket-battles', promptsNeeded, state.settings?.packs);
+    const prompts = await getRandomPrompts('bracket-battles', promptsNeeded, state.settings?.packs, state);
     
     state.phase = 'PROMPTING';
     const timerDuration = 60;

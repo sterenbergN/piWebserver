@@ -115,7 +115,7 @@ export const triviaDeathLogic = {
 
     const questions = state.studyDeck?.length
       ? (state.studyDeck as unknown as TriviaQuestion[])
-      : await getRandomTriviaQuestions(TOTAL_ROUNDS + ESCAPE_QUESTIONS + 20, state.settings?.packs);
+      : await getRandomTriviaQuestions(TOTAL_ROUNDS + ESCAPE_QUESTIONS + 20, state.settings?.packs, state);
 
     const baseScores: Record<string, number> = {};
     for (const pid of state.playerOrder) {

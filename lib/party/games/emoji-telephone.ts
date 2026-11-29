@@ -20,7 +20,7 @@ export const emojiTelephoneLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
     const n = state.playerOrder.length;
-    const prompts = await drawGameContent('emojiTelephone', n, state.settings?.packs);
+    const prompts = await drawGameContent('emojiTelephone', n, state.settings?.packs, state);
 
     const chains = state.playerOrder.map((pid, idx) => ({
       id: idx,
