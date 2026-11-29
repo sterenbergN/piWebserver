@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DRIFT_TIER_COLORS, DRIFT_TIER_LABELS, ITEM_META, KartItemType, LAUNCH_FLOOD_SEC, LAUNCH_WARN_SEC, MAX_COINS, RANK_COLORS, ROULETTE_EMOJIS, formatRaceTime, ordinal } from '@/lib/party/kart-shared';
 import { REACTIONS } from '@/lib/party/avatars';
@@ -644,7 +645,7 @@ export default function KartClashPhoneController({
   useEffect(() => {
     if (!inRace) return;
     const onKey = (e: KeyboardEvent, down: boolean) => {
-      const key = e.key.toLowerCase();
+      const key = lowerKey(e);
       if (['arrowleft', 'a'].includes(key)) keysRef.current.left = down;
       else if (['arrowright', 'd'].includes(key)) keysRef.current.right = down;
       else if (key === ' ' || key === 'shift') {

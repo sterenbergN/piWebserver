@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import Chart, { fmt, type Series } from '@/components/loop-lab/Chart';
@@ -634,9 +635,9 @@ export default function BlockBuilder() {
       const inField = !!el?.closest?.('input, textarea, select, [contenteditable="true"]');
       const typing = inField && !(el instanceof HTMLInputElement && ['range', 'checkbox', 'radio', 'button'].includes(el.type));
       const mod = e.ctrlKey || e.metaKey;
-      if (mod && !typing && ['z', 'y'].includes(e.key.toLowerCase())) {
+      if (mod && !typing && ['z', 'y'].includes(lowerKey(e))) {
         e.preventDefault();
-        if (e.key.toLowerCase() === 'y' || e.shiftKey) redo();
+        if (lowerKey(e) === 'y' || e.shiftKey) redo();
         else undo();
         return;
       }

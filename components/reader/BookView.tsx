@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/study/Icon';
 import { useWakeLock } from '@/components/useWakeLock';
@@ -589,7 +590,7 @@ export default function BookView({ book, startAt, settings, other, onSwitch, onS
     let wheelTimer = 0;
 
     const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+      if ((e.ctrlKey || e.metaKey) && lowerKey(e) === 'f') {
         e.preventDefault();
         setChrome(false);
         setPanel('search');

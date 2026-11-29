@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import Link from 'next/link';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { describeController } from '@/lib/loop-lab/controllers';
@@ -129,10 +130,10 @@ export default function Bench() {
       const mod = isMac ? e.metaKey : e.ctrlKey;
       if (!mod) return;
 
-      if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+      if (lowerKey(e) === 'z' && !e.shiftKey) {
         e.preventDefault();
         undo();
-      } else if ((e.key.toLowerCase() === 'y' && !e.shiftKey) || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
+      } else if ((lowerKey(e) === 'y' && !e.shiftKey) || (lowerKey(e) === 'z' && e.shiftKey)) {
         e.preventDefault();
         redo();
       }

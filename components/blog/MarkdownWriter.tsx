@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import Markdown from 'react-markdown';
 import { applyFormat, type FormatAction } from '@/lib/blog/markdown-format';
@@ -147,7 +148,7 @@ export default function MarkdownWriter({ markdown, setMarkdown, title, setTitle,
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (!(e.ctrlKey || e.metaKey)) return;
-    const k = e.key.toLowerCase();
+    const k = lowerKey(e);
     const action = k === 'b' ? 'bold' : k === 'i' ? 'italic' : k === 'k' ? 'link' : k === 's' ? 'save' : null;
     if (!action) return;
     e.preventDefault();

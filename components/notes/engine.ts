@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import type { StrokePoint } from 'perfect-freehand';
 import { detailAt, smoothLine, startSmoothing, type Smoothing } from '@/lib/notes/smooth';
 import {
@@ -2135,16 +2136,16 @@ export class NoteCanvas {
       return;
     }
     const command = e.ctrlKey || e.metaKey;
-    if (command && e.key.toLowerCase() === 'z') {
+    if (command && lowerKey(e) === 'z') {
       e.preventDefault();
       if (e.shiftKey) this.redo();
       else this.undo();
       return;
     }
-    if (command && e.key.toLowerCase() === 'y') { e.preventDefault(); this.redo(); return; }
-    if (command && e.key.toLowerCase() === 'c' && this.selection) { e.preventDefault(); this.copySelection(); return; }
-    if (command && e.key.toLowerCase() === 'x' && this.selection) { e.preventDefault(); this.cutSelection(); return; }
-    if (command && e.key.toLowerCase() === 'd' && this.selection) { e.preventDefault(); this.duplicateSelection(); return; }
+    if (command && lowerKey(e) === 'y') { e.preventDefault(); this.redo(); return; }
+    if (command && lowerKey(e) === 'c' && this.selection) { e.preventDefault(); this.copySelection(); return; }
+    if (command && lowerKey(e) === 'x' && this.selection) { e.preventDefault(); this.cutSelection(); return; }
+    if (command && lowerKey(e) === 'd' && this.selection) { e.preventDefault(); this.duplicateSelection(); return; }
     if ((e.key === 'Delete' || e.key === 'Backspace') && this.selection) { e.preventDefault(); this.deleteSelection(); return; }
     if (e.key === 'Escape') { this.commitSelection(); return; }
     if (command) return;

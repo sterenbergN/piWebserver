@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import Link from 'next/link';
 import {
   useCallback,
@@ -164,7 +165,7 @@ function PrivateMarkdownWriter({
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     const el = e.currentTarget;
     if ((e.ctrlKey || e.metaKey)) {
-      const k = e.key.toLowerCase();
+      const k = lowerKey(e);
       const action = k === 'b' ? 'bold' : k === 'i' ? 'italic' : k === 'k' ? 'link' : k === 's' ? 'save' : null;
       if (action) {
         e.preventDefault();

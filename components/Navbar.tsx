@@ -1,5 +1,6 @@
 'use client';
 
+import { lowerKey } from '@/lib/keys';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import AccountMenu, { type NavUser } from './AccountMenu';
@@ -215,10 +216,12 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      // Picking a Chrome autofill suggestion fires a keydown with no key: nothing to match.
+      if (typeof e.key !== 'string') return;
       const target = e.target as HTMLElement | null;
       // In a text field Alt+C is left alone (on a Mac, Option+C types "ç"), except in the calculator itself.
       const inTextField = !!target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
-      if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'c' || e.code === 'KeyC')
+      if (e.altKey && !e.ctrlKey && !e.metaKey && (lowerKey(e) === 'c' || e.code === 'KeyC')
         && (!inTextField || !!target?.closest('.dq-calc'))) {
         e.preventDefault();
         setLauncher(false);
@@ -247,7 +250,7 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
       // defaultPrevented: a widget already used the key (the daily calculator's / makes a fraction).
       const typing = e.defaultPrevented || (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable));
       const inCalc = !!target?.closest('.dq-calc');
-      if ((e.key === '/' && !typing && !inCalc) || (e.key.toLowerCase() === 'k' && (e.metaKey || e.ctrlKey))) {
+      if ((e.key === '/' && !typing && !inCalc) || (lowerKey(e) === 'k' && (e.metaKey || e.ctrlKey))) {
         e.preventDefault();
         keyBufRef.current.str = '';
         setLauncher({ query: '' });
@@ -270,7 +273,7 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
             keyBufRef.current.str = '';
           }
         } else if (e.key.length === 1) {
-          const next = (keyBufRef.current.str + e.key.toLowerCase()).slice(-16);
+          const next = (keyBufRef.current.str + lowerKey(e)).slice(-16);
           keyBufRef.current.str = next;
           if (next.endsWith('/calc ') || next.endsWith('/calculator')) {
             e.preventDefault();
