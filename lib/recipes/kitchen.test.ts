@@ -12,6 +12,7 @@ import {
   currentWeek,
   dayInfo,
   emptyKitchen,
+  gotKeysFor,
   filterNewChores,
   findOpenGroceryRunChore,
   freshToUse,
@@ -593,4 +594,44 @@ test('typed list items go to their aisle, among the recipe ingredients', () => {
   assert.deepEqual(sections.map((s) => s.aisle), ['Produce', 'Dairy & eggs', 'Spices', 'Household', 'Other'], 'store order, empty aisles left out');
   assert.deepEqual(sections[0].extras.map((e) => e.text), ['bananas']);
   assert.equal(sections[0].items.length, 1, 'next to the recipe’s onion');
+});
+
+// Sunday 29 Nov, with meals planned for the week starting Monday 30 Nov: the list only read the
+// week it was on, so next week's meals were on no list you'd shop from on Sunday.
+test('late in the week the shopping list also covers the next week’s first days', () => {
+  const [thisWeek, nextWeek] = ['2026-11-23', '2026-11-30'];
+  const soup = recipe('soup', ['Simmer [2 leeks] in [1 cup stock].']);
+  const tacos = recipe('tacos', ['Warm [8 tortillas].']);
+  const kitchen: KitchenState = {
+    ...emptyKitchen(),
+    plans: {
+      [thisWeek]: [{ id: 'a', recipeId: 'stew', servings: 2, day: 6 }],
+      [nextWeek]: [
+        { id: 'b', recipeId: 'stir-fry', servings: 4, day: 0 },
+        { id: 'c', recipeId: 'soup', servings: 2, day: null },
+        { id: 'd', recipeId: 'tacos', servings: 2, day: 6 },
+      ],
+    },
+  };
+  const recipes = [stew, stirFry, soup, tacos];
+  const keys = (list: { need: { key: string }[] }) => list.need.map((i) => i.key).sort();
+
+  const sunday = buildShoppingList(recipes, kitchen, thisWeek, '2026-11-29');
+  assert.deepEqual(keys(sunday), ['beef', 'leek', 'olive oil', 'rice', 'salt', 'stock'], 'Monday’s stir-fry and next week’s prep, not the Sunday after');
+  assert.deepEqual(sunday.need.find((i) => i.key === 'beef')?.sources, ['stew', 'stir-fry']);
+  assert.equal(sunday.planCount, 3);
+  assert.deepEqual(sunday.spills, { week: nextWeek, through: '2026-12-05' });
+
+  // Midweek the list is just the week, as before; and next week's own list is just that week.
+  const wednesday = buildShoppingList(recipes, kitchen, thisWeek, '2026-11-25');
+  assert.deepEqual(keys(wednesday), ['beef', 'olive oil', 'rice', 'salt']);
+  assert.equal(wednesday.spills, null);
+  assert.deepEqual(keys(buildShoppingList(recipes, kitchen, nextWeek, '2026-11-29')), ['beef', 'leek', 'olive oil', 'stock', 'tortilla']);
+
+  // A tick on Sunday's list counts on next week's list too, so Monday doesn't ask for it again.
+  const ticked = gotKeysFor(sunday, thisWeek, 'beef');
+  assert.deepEqual(ticked, [`${thisWeek}|beef`, `${nextWeek}|beef`]);
+  const after = { ...kitchen, got: ticked };
+  assert.equal(groceriesLeft(recipes, after, thisWeek, '2026-11-29'), 5);
+  assert.equal(groceriesLeft(recipes, after, nextWeek, '2026-11-30'), 4);
 });

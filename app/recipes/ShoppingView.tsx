@@ -7,6 +7,7 @@ import {
   buildShoppingList,
   currentWeek,
   findOpenGroceryRunChore,
+  gotKeysFor,
   isPantryFood,
   restockKey,
   shoppingSections,
@@ -104,7 +105,9 @@ export default function ShoppingView({
     }
     setChoreStatus({ kind: 'synced', message: '✓ Synced to Chores' });
   };
-  const planCount = (state.plans[week] || []).filter((e) => !e.cooked).length;
+  const planCount = list.planCount;
+  // Late in the week the list also covers the next week's first days (see shoppingPlan).
+  const through = list.spills ? new Date(`${list.spills.through}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
   const oneOffs = state.listRecipes.flatMap((r) => {
     const recipe = recipes.find((x) => x.id === r.recipeId);
     return recipe ? [{ recipe, servings: r.servings }] : [];
@@ -130,7 +133,7 @@ export default function ShoppingView({
       ...restocked.map(({ key, name }) => ({ key, name })),
       ...typedFood,
     ];
-    kitchen.putAway(items, [...bought.map((i) => gotKey(week, i.key)), ...restocked.map((i) => restockKey(i.key))], typed.map((i) => i.id));
+    kitchen.putAway(items, [...bought.flatMap((i) => gotKeysFor(list, week, i.key)), ...restocked.map((i) => restockKey(i.key))], typed.map((i) => i.id));
     const cleared = typed.length - typedFood.length;
     onFlash(
       items.length
@@ -209,7 +212,7 @@ export default function ShoppingView({
         <div className="rc-notepad-sources">
           {planCount > 0 && (
             <button type="button" className="rc-source-chip" onClick={onShowWeek}>
-              Week’s plan · {planCount} {planCount === 1 ? 'meal' : 'meals'}
+              {through ? `Plan through ${through}` : 'Week’s plan'} · {planCount} {planCount === 1 ? 'meal' : 'meals'}
             </button>
           )}
           {oneOffs.map(({ recipe, servings }) => (
@@ -239,11 +242,10 @@ export default function ShoppingView({
             <h3>{section.aisle}</h3>
             <ul>
               {section.items.map((item) => {
-                const key = gotKey(week, item.key);
-                const isGot = got.has(key);
+                const isGot = got.has(gotKey(week, item.key));
                 return (
                   <li key={item.key} className={`rc-shop-row${isGot ? ' is-done' : ''}`}>
-                    <button type="button" className="rc-shop-main" aria-pressed={isGot} onClick={() => kitchen.toggleGot(key)}>
+                    <button type="button" className="rc-shop-main" aria-pressed={isGot} onClick={() => gotKeysFor(list, week, item.key).forEach((k) => kitchen.setGot(k, !isGot))}>
                       <span className="rc-check" aria-hidden="true">{isGot ? '✓' : ''}</span>
                       <span className="rc-shop-text">
                         <span>

@@ -671,17 +671,44 @@ export type ShoppingList = {
   /** Ran out or running low, whether or not a recipe wants them. */
   restock: RestockItem[];
   recipeCount: number;
+  /** Uncooked planned meals the list covers: this week's, and late in the week the days just after it. */
+  planCount: number;
+  /** Set when the list reaches into next week: that week, and the last day it covers. */
+  spills: { week: DateKey; through: DateKey } | null;
 };
+
+/** Friday on (the same rule the AI planner uses), this week's list also covers the next 7 days. */
+const SPILL_FROM_DAY = 4;
+
+/**
+ * The planned meals a week's shopping list is for. Normally that week's uncooked meals, but on
+ * Friday to Sunday of the current week also the next week's, through 6 days from today, and its
+ * meal prep: a Sunday shop for meals planned Monday on otherwise left them off every list.
+ */
+export function shoppingPlan(kitchen: KitchenState, week: DateKey, today = localToday()) {
+  const entries = (kitchen.plans[week] || []).filter((e) => !e.cooked);
+  if (week !== currentWeek(today) || daysBetween(week, today) < SPILL_FROM_DAY) return { entries, spills: null };
+  const next = addDays(week, 7);
+  const through = addDays(today, 6);
+  const lastDay = daysBetween(next, through);
+  const later = (kitchen.plans[next] || []).filter((e) => !e.cooked && (e.day === null || e.day <= lastDay));
+  return { entries: [...entries, ...later], spills: later.length ? { week: next, through } : null };
+}
+
+/** The `got` keys a tick on this list sets: one per week it covers, so next week's list still knows. */
+export const gotKeysFor = (list: Pick<ShoppingList, 'spills'>, week: DateKey, key: string) =>
+  [`${week}|${key}`, ...(list.spills ? [`${list.spills.week}|${key}`] : [])];
 
 /** How something waiting to be restocked is ticked off: it isn't tied to a week. */
 export const restockKey = (key: string) => `restock|${key}`;
 
 /** The week's plan plus any one-off recipes, merged, less what's at home, plus what's run out. */
-export function buildShoppingList(rawRecipes: Recipe[], kitchen: KitchenState, week: DateKey): ShoppingList {
+export function buildShoppingList(rawRecipes: Recipe[], kitchen: KitchenState, week: DateKey, today = localToday()): ShoppingList {
   const recipes = recipesFor(rawRecipes, kitchen);
   const byId = new Map(recipes.map((r) => [r.id, r]));
+  const plan = shoppingPlan(kitchen, week, today);
   const wanted = [
-    ...(kitchen.plans[week] || []).filter((e) => !e.cooked),
+    ...plan.entries,
     ...kitchen.listRecipes,
   ].flatMap((entry) => {
     const recipe = byId.get(entry.recipeId);
@@ -714,12 +741,12 @@ export function buildShoppingList(rawRecipes: Recipe[], kitchen: KitchenState, w
   const restock = Object.entries(kitchen.pantry ?? {}).flatMap(([key, item]) =>
     (item.out || item.low) && !need.some((n) => n.key === key) ? [{ key, name: item.name, low: !item.out }] : [],
   );
-  return { groups, need, have, restock, recipeCount: new Set(wanted.map((w) => w.recipe.id)).size };
+  return { groups, need, have, restock, recipeCount: new Set(wanted.map((w) => w.recipe.id)).size, planCount: plan.entries.length, spills: plan.spills };
 }
 
 /** How many things are left to buy for a week: its plan, anything run out, plus anything typed onto the list. */
-export function groceriesLeft(recipes: Recipe[], kitchen: KitchenState, week: DateKey) {
-  const list = buildShoppingList(recipes, kitchen, week);
+export function groceriesLeft(recipes: Recipe[], kitchen: KitchenState, week: DateKey, today = localToday()) {
+  const list = buildShoppingList(recipes, kitchen, week, today);
   const planned = list.need.filter((i) => !kitchen.got.includes(`${week}|${i.key}`));
   const restock = list.restock.filter((i) => !i.low && !kitchen.got.includes(restockKey(i.key)));
   return planned.length + restock.length + kitchen.listItems.filter((i) => !kitchen.got.includes(i.id)).length;

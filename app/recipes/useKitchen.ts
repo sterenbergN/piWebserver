@@ -229,6 +229,7 @@ export function useKitchen(signedIn: boolean) {
     addListItem: (text: string) => dispatch({ type: 'list-item', id: newKitchenId(), text, by: me.current }),
     removeListItem: (id: string) => dispatch({ type: 'list-item-remove', id }),
     toggleGot: (key: string) => dispatch({ type: 'got', key, on: !current.current.got.includes(key) }),
+    setGot: (key: string, on: boolean) => dispatch({ type: 'got', key, on }),
     /** Done shopping: empty the basket and the typed items, leave the plan alone. */
     finishShopping: () => {
       const { listItems, listRecipes, got } = current.current;
