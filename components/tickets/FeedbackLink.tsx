@@ -19,11 +19,11 @@ export function useCanFeedback(): boolean {
   return can;
 }
 
-export default function FeedbackLink({ className, onOpen, children }: { className?: string; onOpen?: () => void; children?: React.ReactNode }) {
+export default function FeedbackLink({ className, label, onOpen, children }: { className?: string; label?: string; onOpen?: () => void; children?: React.ReactNode }) {
   const can = useCanFeedback();
   if (!can) return null;
   return (
-    <button type="button" className={className} onClick={() => { onOpen?.(); openFeedback(); }}>
+    <button type="button" className={className} aria-label={label} title={label} onClick={() => { onOpen?.(); openFeedback(); }}>
       {children ?? <><span aria-hidden>💬</span> Send feedback about this page</>}
     </button>
   );

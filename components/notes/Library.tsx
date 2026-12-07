@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/study/Icon';
 import { useTheme } from '@/components/ThemeProvider';
+import FeedbackLink from '@/components/tickets/FeedbackLink';
 import { folderPath, wouldNest, type Folder, type Notebook, type TemplateId } from '@/lib/notes/items';
 import { listBook, listLibrary, livePages } from './db';
 import {
@@ -390,6 +391,7 @@ export default function Library({ online, signedOut, onOpen, onSignIn }: {
         >
           <Icon name="moon" />
         </button>
+        <FeedbackLink className="nt-icon-btn" label="Send feedback about this page"><Icon name="chat" /></FeedbackLink>
         <button type="button" className="nt-btn is-primary" onClick={() => setAdding(true)}><Icon name="plus" /> New</button>
       </header>
 

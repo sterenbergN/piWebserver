@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '@/components/study/Icon';
 import { useTheme } from '@/components/ThemeProvider';
+import FeedbackLink from '@/components/tickets/FeedbackLink';
 import {
   booksInProgress, entrySeries, formatFromName, inSeriesOrder, MAX_BOOK_BYTES, notesByChapter, progressText, readingState, seriesOnShelf, shelfEntries,
   type Anchor, type BookMeta, type Folder, type ReaderItem, type ReadingState, type ShelfEntry,
@@ -624,6 +625,7 @@ export default function Library({ books, folders, theme, online, signedOut, onCh
           >
             <Icon name="moon" />
           </button>
+          <FeedbackLink className="rd-icon-btn" label="Send feedback about this page"><Icon name="chat" /></FeedbackLink>
           <button type="button" className="rd-btn is-primary" disabled={!canAdd} onClick={() => setDialog({ kind: 'add' })}><Icon name="plus" /> Add a book</button>
         </div>
         {/* No `accept`: iPhones grey out file types they don't recognise, like .cbz. Checked after picking instead. */}
