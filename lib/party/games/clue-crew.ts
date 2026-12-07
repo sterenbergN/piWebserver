@@ -1,0 +1,509 @@
+import crypto from 'crypto';
+import { GameState } from '../types';
+import { isPresent, waitingFor } from '../presence';
+import { bumpStat } from '../awards';
+import { drawFresh, getGameContent } from '../prompts';
+import { DEFAULT_CLUE_CREW_WORDS } from '../default-game-content';
+import { askAiForClue, type AiClue, type ClueBoard } from '../clue-ai';
+import {
+  BLANK_CARDS, BOARD_SIZE, FIRST_TEAM_CARDS, SECOND_TEAM_CARDS,
+  cleanClue, clueProblem, countProblem, teamLabel, type CardOwner, type Team,
+} from '../clue-words';
+
+// Clue Crew: two teams, one board of 25 words. Each team's clue-giver sees which
+// words are whose and gives a one-word clue with a number; their team taps the
+// words they think it means. Find all your words first; touch the trap and lose.
+// After each clue the room's AI (if it has one) works out the clue it would have
+// given, shown once the turn is over.
+
+const TEAMS_TIME = 30;
+const CLUE_TIME = 90;
+const GUESS_TIME = 150;
+const RESULT_TIME = 12;
+const GAME_OVER_TIME = 25;
+
+/** To every member of a team, for each of its own words it finds. */
+export const CORRECT_POINTS = 100;
+/** To every member of the winning team. */
+export const WIN_POINTS = 500;
+/** A pick that means "we'll stop here". */
+export const PASS = -1;
+/** The room remembers who has given clues, so the job goes round from game to game. */
+const GIVER_MEMORY = 32;
+
+interface Card { word: string; owner: CardOwner; revealed: boolean; by?: Team }
+type AiState = { status: 'off' | 'pending' | 'done'; clue?: AiClue };
+interface ClueTurn {
+  turn: number;
+  team: Team;
+  giverId: string;
+  clue: string | null;
+  count: number;
+  picks: { index: number; word: string; owner: CardOwner }[];
+  correct: number;
+  outcome: string;
+  ai: AiState;
+}
+interface Data {
+  gameId: string;
+  board: Card[];
+  teams: [string[], string[]];
+  givers: [string, string];
+  startTeam: Team;
+  turnTeam: Team;
+  turn: number;
+  guessesLeft: number;
+  /** Guesser id -> the card they're pointing at (PASS to stop). */
+  votes: Record<string, number>;
+  history: ClueTurn[];
+  winner: Team | null;
+  reason: string;
+  clueGivers: string[];
+}
+
+const data = (state: GameState) => state.gameData as Data;
+const other = (team: Team): Team => (team === 0 ? 1 : 0);
+const seated = (state: GameState, ids: string[]) => ids.filter((pid) => state.players[pid] && !state.players[pid].left);
+const nameOf = (state: GameState, pid: string) => state.players[pid]?.name || '?';
+
+function shuffled<T>(list: T[]): T[] {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = crypto.randomInt(i + 1);
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+export function teamOf(state: GameState, pid: string): Team | null {
+  const { teams } = data(state);
+  return teams[0].includes(pid) ? 0 : teams[1].includes(pid) ? 1 : null;
+}
+
+const remaining = (state: GameState): [number, number] => {
+  const { board } = data(state);
+  return [0, 1].map((t) => board.filter((c) => c.owner === t && !c.revealed).length) as [number, number];
+};
+
+/** Who guesses this turn: the active team, minus its clue-giver. */
+const activeGuessers = (state: GameState) => {
+  const d = data(state);
+  return seated(state, d.teams[d.turnTeam]).filter((pid) => pid !== d.givers[d.turnTeam]);
+};
+
+const currentTurn = (state: GameState): ClueTurn | undefined => data(state).history.find((t) => t.turn === data(state).turn);
+
+/** 25 distinct words: unseen in this room first, topped up from the defaults if the packs run short. */
+async function drawBoard(state: GameState): Promise<string[]> {
+  const words: string[] = [];
+  const have = new Set<string>();
+  const add = (list: string[]) => {
+    for (const w of list) {
+      const key = w.trim().toUpperCase();
+      if (!key || have.has(key) || words.length >= BOARD_SIZE) continue;
+      have.add(key);
+      words.push(w.trim());
+    }
+  };
+  add(await getGameContent('clueCrewWords', BOARD_SIZE, state.settings?.packs, state));
+  if (words.length < BOARD_SIZE) {
+    add(drawFresh(state, 'clueCrewWords', DEFAULT_CLUE_CREW_WORDS.filter((w) => !have.has(w.toUpperCase())), BOARD_SIZE - words.length));
+  }
+  return words;
+}
+
+/** Balanced teams, and a clue-giver for each who hasn't had a turn at it lately. */
+function pickTeams(state: GameState, memory: string[]): { teams: [string[], string[]]; givers: [string, string] } {
+  const players = shuffled(seated(state, state.playerOrder));
+  const teams: [string[], string[]] = [[], []];
+  players.forEach((pid, i) => teams[i % 2].push(pid));
+  const giverFor = (team: string[]) => {
+    const fresh = team.find((pid) => !memory.includes(pid));
+    if (fresh) return fresh;
+    // Everyone's had a go: whoever gave clues longest ago.
+    return [...team].sort((a, b) => memory.indexOf(a) - memory.indexOf(b))[0];
+  };
+  return { teams, givers: [giverFor(teams[0]), giverFor(teams[1])] };
+}
+
+export const clueCrewLogic = {
+  onStart: async (state: GameState) => {
+    if (seated(state, state.playerOrder).length < 4) return;
+    const memory: string[] = Array.isArray(state.gameData?.clueGivers) ? state.gameData.clueGivers : [];
+    const words = await drawBoard(state);
+    const startTeam: Team = crypto.randomInt(2) as Team;
+    const owners: CardOwner[] = shuffled([
+      ...Array<CardOwner>(FIRST_TEAM_CARDS).fill(startTeam),
+      ...Array<CardOwner>(SECOND_TEAM_CARDS).fill(other(startTeam)),
+      ...Array<CardOwner>(BLANK_CARDS).fill('blank'),
+      'trap',
+    ]);
+    const { teams, givers } = pickTeams(state, memory);
+    const d: Data = {
+      gameId: crypto.randomBytes(6).toString('hex'),
+      board: words.map((word, i) => ({ word, owner: owners[i], revealed: false })),
+      teams,
+      givers,
+      startTeam,
+      turnTeam: startTeam,
+      turn: 0,
+      guessesLeft: 0,
+      votes: {},
+      history: [],
+      winner: null,
+      reason: '',
+      clueGivers: memory,
+    };
+    state.gameData = { ...state.gameData, ...d };
+    showTeams(state, timer(TEAMS_TIME, 'BEGIN_CLUES'));
+  },
+
+  processAction: async (state: GameState, playerId: string, action: any) => {
+    const d = data(state);
+    switch (action.type) {
+      // ── Teams (host only) ──
+      case 'SWAP_TEAM': {
+        if (state.phase !== 'TEAMS') return;
+        const target = String(action.targetId || '');
+        const from = teamOf(state, target);
+        if (from === null) return;
+        // Each team needs a clue-giver and at least one guesser.
+        if (seated(state, d.teams[from]).length <= 2) return;
+        d.teams[from] = d.teams[from].filter((pid) => pid !== target);
+        d.teams[other(from)].push(target);
+        if (d.givers[from] === target) d.givers[from] = seated(state, d.teams[from])[0];
+        showTeams(state, keepTimer(state));
+        break;
+      }
+      case 'SET_GIVER': {
+        if (state.phase !== 'TEAMS') return;
+        const target = String(action.targetId || '');
+        const team = teamOf(state, target);
+        if (team === null || !state.players[target] || state.players[target].left) return;
+        d.givers[team] = target;
+        showTeams(state, keepTimer(state));
+        break;
+      }
+      case 'BEGIN_CLUES': {
+        if (state.phase !== 'TEAMS') return;
+        d.clueGivers = [...d.clueGivers.filter((pid) => !d.givers.includes(pid)), ...d.givers].slice(-GIVER_MEMORY);
+        d.turn = 1;
+        startTurn(state);
+        break;
+      }
+
+      // ── Clue ──
+      case 'SUBMIT_CLUE': {
+        if (state.phase !== 'CLUE' || playerId !== d.givers[d.turnTeam]) return;
+        const problem = clueProblem(action.clue, d.board.map((c) => c.word)) || countProblem(action.count, remaining(state)[d.turnTeam]);
+        if (problem) {
+          state.playerData[playerId] = { ...state.playerData[playerId], clueError: problem };
+          return;
+        }
+        acceptClue(state, cleanClue(action.clue), Number(action.count));
+        break;
+      }
+      case 'CLUE_TIMEOUT': {
+        if (state.phase !== 'CLUE') return;
+        d.history.push(newTurn(state, null, 0));
+        endTurn(state, 'No clue in time');
+        break;
+      }
+
+      // ── Guessing ──
+      case 'SUBMIT_PICK': {
+        if (state.phase !== 'GUESSING' || !activeGuessers(state).includes(playerId)) return;
+        const index = Number(action.index);
+        const card = d.board[index];
+        if (index !== PASS && (!Number.isInteger(index) || !card || card.revealed)) return;
+        if (d.votes[playerId] === index) delete d.votes[playerId];
+        else d.votes[playerId] = index;
+        lockIfAgreed(state);
+        break;
+      }
+      case 'END_GUESSING': {
+        if (state.phase !== 'GUESSING') return;
+        endTurn(state, currentTurn(state)?.picks.length ? 'Time’s up' : 'Time’s up: no guesses');
+        break;
+      }
+
+      // ── Between turns ──
+      case 'NEXT_TURN': {
+        if (state.phase !== 'TURN_RESULT') return;
+        d.turnTeam = other(d.turnTeam);
+        d.turn++;
+        startTurn(state);
+        break;
+      }
+      case 'SHOW_FINAL': {
+        if (state.phase !== 'GAME_OVER') return;
+        state.phase = 'FINAL_RESULTS';
+        state.hostData = { message: d.winner === null ? 'Game over' : `${teamLabel(d.winner)} win!` };
+        for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
+        break;
+      }
+    }
+  },
+};
+
+// ── Timers ─────────────────────────────────────────────────────────────────────
+
+type Timer = { timerStart?: number; timerDuration?: number; autoAdvanceAt?: number; autoAdvanceAction?: string };
+
+function timer(seconds: number, action: string): Timer {
+  const now = Date.now();
+  return { timerStart: now, timerDuration: seconds, autoAdvanceAt: now + seconds * 1000, autoAdvanceAction: action };
+}
+
+/** The clock as it is, for a screen that changes mid-phase (a swap, a guess, the AI's clue arriving). */
+function keepTimer(state: GameState): Timer {
+  const { timerStart, timerDuration, autoAdvanceAt, autoAdvanceAction } = state.hostData || {};
+  return { timerStart, timerDuration, autoAdvanceAt, autoAdvanceAction };
+}
+
+// ── What the screens see ───────────────────────────────────────────────────────
+
+/** The board everyone sees: a card's owner only once it's turned over (or the game is over). */
+const publicBoard = (state: GameState, all = false) =>
+  data(state).board.map((c) => ({ word: c.word, owner: c.revealed || all ? c.owner : null, by: c.revealed ? c.by ?? null : null }));
+
+function common(state: GameState) {
+  const d = data(state);
+  return {
+    teams: d.teams,
+    givers: d.givers,
+    startTeam: d.startTeam,
+    turnTeam: d.turnTeam,
+    turn: d.turn,
+    remaining: remaining(state),
+    board: publicBoard(state, state.phase === 'GAME_OVER'),
+  };
+}
+
+/** The AI's clue as it may be shown now: the words it meant stay hidden until they're turned over. */
+function aiView(state: GameState, rec: ClueTurn, all = false) {
+  if (rec.ai.status === 'pending') return { pending: true };
+  if (rec.ai.status !== 'done' || !rec.ai.clue) return null;
+  const revealed = new Set(data(state).board.filter((c) => c.revealed).map((c) => c.word));
+  return { clue: rec.ai.clue.clue, count: rec.ai.clue.count, words: rec.ai.clue.words.map((w) => (all || revealed.has(w) ? w : null)) };
+}
+
+function turnView(state: GameState, rec: ClueTurn, all = false) {
+  return {
+    turn: rec.turn,
+    team: rec.team,
+    giverId: rec.giverId,
+    giverName: nameOf(state, rec.giverId),
+    clue: rec.clue,
+    count: rec.count,
+    picks: rec.picks,
+    correct: rec.correct,
+    outcome: rec.outcome,
+    ai: aiView(state, rec, all),
+  };
+}
+
+/** Each phone: its team and job, and the key if it's a clue-giver (or the game is over). */
+function phoneData(state: GameState, pid: string, phase: string, extra: Record<string, unknown> = {}) {
+  const d = data(state);
+  const team = teamOf(state, pid);
+  const isGiver = team !== null && d.givers[team] === pid;
+  const showKey = isGiver || state.phase === 'GAME_OVER';
+  return { phase, team, isGiver, key: showKey ? d.board.map((c) => c.owner) : null, ...extra };
+}
+
+function showTeams(state: GameState, t: Timer) {
+  state.phase = 'TEAMS';
+  state.hostData = { ...common(state), message: 'Pick your crews', ...t };
+  for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, 'TEAMS');
+}
+
+function startTurn(state: GameState) {
+  const d = data(state);
+  const team = d.turnTeam;
+  // A clue-giver whose phone has gone away hands the job to a teammate who's here.
+  if (!isPresent(state.players[d.givers[team]])) {
+    const stand = seated(state, d.teams[team]).find((pid) => isPresent(state.players[pid]));
+    if (stand) d.givers[team] = stand;
+  }
+  d.votes = {};
+  d.guessesLeft = 0;
+  state.phase = 'CLUE';
+  const giverId = d.givers[team];
+  state.hostData = { ...common(state), giverId, giverName: nameOf(state, giverId), message: `${teamLabel(team)}: ${nameOf(state, giverId)} is thinking of a clue`, ...timer(CLUE_TIME, 'CLUE_TIMEOUT') };
+  for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, pid === giverId ? 'CLUE' : 'WATCH');
+}
+
+function newTurn(state: GameState, clue: string | null, count: number): ClueTurn {
+  const d = data(state);
+  return { turn: d.turn, team: d.turnTeam, giverId: d.givers[d.turnTeam], clue, count, picks: [], correct: 0, outcome: '', ai: { status: 'off' } };
+}
+
+function acceptClue(state: GameState, clue: string, count: number) {
+  const d = data(state);
+  const rec = newTurn(state, clue, count);
+  d.history.push(rec);
+  d.guessesLeft = count + 1;
+  d.votes = {};
+  if (state.aiOwner) {
+    rec.ai = { status: 'pending' };
+    // Not awaited: the turn goes on, and the AI's clue lands whenever it's ready.
+    const { roomCode } = state;
+    const { gameId, turn } = d;
+    void askAiForClue(clueBoardFor(state, d.turnTeam), state.aiOwner)
+      .then((ai) => applyAiClue(roomCode, gameId, turn, ai))
+      .catch((error) => console.warn('Clue Crew AI clue was not saved:', error instanceof Error ? error.message : error));
+  }
+  showGuessing(state, timer(GUESS_TIME, 'END_GUESSING'));
+}
+
+/** The board as the AI sees it for one team. */
+export function clueBoardFor(state: GameState, team: Team): ClueBoard {
+  const live = data(state).board.filter((c) => !c.revealed);
+  return {
+    ours: live.filter((c) => c.owner === team).map((c) => c.word),
+    theirs: live.filter((c) => c.owner === other(team)).map((c) => c.word),
+    blanks: live.filter((c) => c.owner === 'blank').map((c) => c.word),
+    trap: live.find((c) => c.owner === 'trap')?.word ?? null,
+    used: data(state).board.filter((c) => c.revealed).map((c) => c.word),
+  };
+}
+
+function showGuessing(state: GameState, t: Timer) {
+  const d = data(state);
+  state.phase = 'GUESSING';
+  const guessers = activeGuessers(state);
+  const proposals: Record<number, string[]> = {};
+  for (const pid of guessers) {
+    const v = d.votes[pid];
+    if (v !== undefined) (proposals[v] ||= []).push(pid);
+  }
+  const rec = currentTurn(state)!;
+  state.hostData = {
+    ...common(state),
+    giverId: rec.giverId,
+    giverName: nameOf(state, rec.giverId),
+    clue: rec.clue,
+    count: rec.count,
+    guessesLeft: d.guessesLeft,
+    picks: rec.picks,
+    proposals,
+    needed: Math.floor(waitingFor(state, guessers).length / 2) + 1,
+    message: `${teamLabel(d.turnTeam)}: ${rec.clue} ${rec.count}`,
+    ...t,
+  };
+  for (const pid of state.playerOrder) {
+    state.playerData[pid] = phoneData(state, pid, guessers.includes(pid) ? 'GUESSING' : 'WATCH', { myPick: d.votes[pid] ?? null });
+  }
+}
+
+/** A card (or PASS) locks in once most of the team's guessers who are here point at it. */
+function lockIfAgreed(state: GameState) {
+  const d = data(state);
+  const guessers = activeGuessers(state);
+  const needed = Math.floor(waitingFor(state, guessers).length / 2) + 1;
+  const tally = new Map<number, string[]>();
+  for (const pid of guessers) {
+    const v = d.votes[pid];
+    if (v !== undefined) tally.set(v, [...(tally.get(v) || []), pid]);
+  }
+  const [choice, voters] = [...tally.entries()].sort((a, b) => b[1].length - a[1].length)[0] || [];
+  if (choice === undefined || !voters || voters.length < needed) {
+    showGuessing(state, keepTimer(state));
+    return;
+  }
+  d.votes = {};
+  if (choice === PASS) endTurn(state, currentTurn(state)?.picks.length ? 'Stopped while ahead' : 'Passed');
+  else reveal(state, choice, voters);
+}
+
+function reveal(state: GameState, index: number, voters: string[]) {
+  const d = data(state);
+  const team = d.turnTeam;
+  const card = d.board[index];
+  const rec = currentTurn(state)!;
+  card.revealed = true;
+  card.by = team;
+  rec.picks.push({ index, word: card.word, owner: card.owner });
+  const left = remaining(state);
+
+  if (card.owner === team) {
+    rec.correct++;
+    d.guessesLeft--;
+    for (const pid of seated(state, d.teams[team])) state.players[pid].score += CORRECT_POINTS;
+    for (const pid of voters) bumpStat(state, 'cracked', pid);
+    bumpStat(state, 'clueHits', rec.giverId);
+    if (left[team] === 0) return gameOver(state, team, `${teamLabel(team)} found all their words!`);
+    if (d.guessesLeft <= 0) return endTurn(state, 'Out of guesses');
+    return showGuessing(state, keepTimer(state));
+  }
+  if (card.owner === 'trap') {
+    for (const pid of voters) bumpStat(state, 'trap', pid);
+    return gameOver(state, other(team), `${teamLabel(team)} hit the trap: ${card.word.toUpperCase()}!`);
+  }
+  if (card.owner === other(team)) {
+    if (left[other(team)] === 0) return gameOver(state, other(team), `${teamLabel(team)} turned over ${teamLabel(other(team))}’ last word!`);
+    return endTurn(state, `${card.word.toUpperCase()} belongs to ${teamLabel(other(team))}`);
+  }
+  return endTurn(state, `${card.word.toUpperCase()} is a blank`);
+}
+
+function endTurn(state: GameState, outcome: string) {
+  const rec = currentTurn(state);
+  if (rec) rec.outcome = outcome;
+  showTurnResult(state, timer(RESULT_TIME, 'NEXT_TURN'));
+}
+
+function showTurnResult(state: GameState, t: Timer) {
+  const rec = currentTurn(state)!;
+  state.phase = 'TURN_RESULT';
+  const result = turnView(state, rec);
+  state.hostData = { ...common(state), result, message: rec.outcome, ...t };
+  for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, 'TURN_RESULT');
+}
+
+/** A clue that found at least as many words as the AI's would have. */
+const beatAi = (rec: ClueTurn) => rec.ai.status === 'done' && !!rec.ai.clue && rec.correct > 0 && rec.correct >= rec.ai.clue.count;
+
+function gameOver(state: GameState, winner: Team, reason: string) {
+  const d = data(state);
+  d.winner = winner;
+  d.reason = reason;
+  const rec = currentTurn(state);
+  if (rec) rec.outcome = reason;
+  for (const pid of seated(state, d.teams[winner])) state.players[pid].score += WIN_POINTS;
+  for (const t of d.history) if (beatAi(t)) bumpStat(state, 'beatAi', t.giverId);
+  showGameOver(state, timer(GAME_OVER_TIME, 'SHOW_FINAL'));
+}
+
+function showGameOver(state: GameState, t: Timer) {
+  const d = data(state);
+  state.phase = 'GAME_OVER';
+  state.hostData = {
+    ...common(state),
+    winner: d.winner,
+    reason: d.reason,
+    history: d.history.map((rec) => turnView(state, rec, true)),
+    message: d.reason,
+    ...t,
+  };
+  for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, 'GAME_OVER');
+}
+
+/** The AI's clue for one turn has come back (or come to nothing): put it on the room. */
+async function applyAiClue(roomCode: string, gameId: string, turn: number, clue: AiClue | null) {
+  const { updateRoom } = await import('../engine');
+  await updateRoom(roomCode, (state) => {
+    if (state.gameType !== 'clue-crew' || state.gameData?.gameId !== gameId) return false;
+    const rec = data(state).history.find((t) => t.turn === turn);
+    if (!rec || rec.ai.status !== 'pending') return false;
+    rec.ai = clue ? { status: 'done', clue } : { status: 'off' };
+    // Anything on screen that shows it is redrawn; the clock is left alone.
+    if (state.phase === 'TURN_RESULT' && data(state).turn === turn) showTurnResult(state, keepTimer(state));
+    if (state.phase === 'GAME_OVER') {
+      if (beatAi(rec)) bumpStat(state, 'beatAi', rec.giverId);
+      showGameOver(state, keepTimer(state));
+    }
+    return true;
+  });
+}

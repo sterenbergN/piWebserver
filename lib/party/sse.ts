@@ -3,6 +3,50 @@ import { partyEmitter } from './emitter';
 const encoder = new TextEncoder();
 
 /**
+ * A stream that holds only the newest frame, for live telemetry. Frames are handed over only when
+ * the connection asks for more, so while it's backed up (a Wi-Fi drop, a slow tunnel) each new frame
+ * replaces the waiting one instead of queueing behind it. When the connection recovers the client gets
+ * the present moment, not a fast-forwarded replay of every tick it missed.
+ */
+export function latestFrameStream(onCancel: () => void) {
+  let pending: string | null = null;
+  let wake: (() => void) | null = null;
+  let done = false;
+  const rouse = () => { const w = wake; wake = null; w?.(); };
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      while (pending === null && !done) await new Promise<void>((resolve) => { wake = resolve; });
+      if (done) return;
+      const text = pending!;
+      pending = null;
+      controller.enqueue(encoder.encode(text));
+    },
+    cancel() {
+      done = true;
+      rouse();
+      onCancel();
+    },
+  }, { highWaterMark: 0 });
+  return {
+    stream,
+    /** Replaces whatever is still waiting to go out. */
+    send(text: string) {
+      if (done) return;
+      pending = text;
+      rouse();
+    },
+    /** A comment line to keep proxies from closing an idle stream; never replaces a waiting frame. */
+    keepAlive() {
+      if (!done && pending === null) { pending = ':\n\n'; rouse(); }
+    },
+    stop() {
+      done = true;
+      rouse();
+    },
+  };
+}
+
+/**
  * Server-sent-events stream that re-sends a view of the room on every update.
  * Guards every write so a closed connection (phone locked, tab closed) can't
  * throw from a heartbeat or a late update.

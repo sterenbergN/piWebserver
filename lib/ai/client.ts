@@ -50,11 +50,8 @@ async function readError(r: Response) {
   return new AiClientError(body.error || `The site answered ${r.status}.`, body.errorKind || (r.status === 401 ? 'signed-out' : 'unknown'));
 }
 
-/**
- * Write a reply to `prompt` with the connected AI, without a code fence wrapped around
- * the whole of it. Throws AiClientError with a short reason.
- */
-export async function generateReply(prompt: string, task: AiTask, signal?: AbortSignal, attachments: AiAttachment[] = []): Promise<string> {
+/** Start a job writing a reply to `prompt`; answers with its id. Throws AiClientError when it can't start. */
+export async function startReply(prompt: string, task: AiTask, signal?: AbortSignal, attachments: AiAttachment[] = []): Promise<string> {
   let r: Response;
   try {
     r = await fetch('/api/ai/jobs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt, task, ...(attachments.length ? { attachments } : {}) }), signal });
@@ -62,9 +59,29 @@ export async function generateReply(prompt: string, task: AiTask, signal?: Abort
     throw new AiClientError(signal?.aborted ? 'Stopped.' : 'Couldn’t reach the site.', signal?.aborted ? 'cancelled' : 'network');
   }
   if (!r.ok) throw await readError(r);
-  const { id } = await r.json() as { id: string };
-  const stop = () => { void fetch(`/api/ai/jobs?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {}); };
-  signal?.addEventListener('abort', stop, { once: true });
+  return (await r.json() as { id: string }).id;
+}
+
+/** Stop a job (Cancel). */
+export function cancelReply(id: string) {
+  void fetch(`/api/ai/jobs?id=${encodeURIComponent(id)}`, { method: 'DELETE' }).catch(() => {});
+}
+
+/**
+ * Write a reply to `prompt` with the connected AI, without a code fence wrapped around
+ * the whole of it. Aborting `signal` stops the job. Throws AiClientError with a short reason.
+ */
+export async function generateReply(prompt: string, task: AiTask, signal?: AbortSignal, attachments: AiAttachment[] = []): Promise<string> {
+  const id = await startReply(prompt, task, signal, attachments);
+  signal?.addEventListener('abort', () => cancelReply(id), { once: true });
+  return waitForReply(id, signal);
+}
+
+/**
+ * Wait for a job's reply, a running one or one started on an earlier visit. Aborting `signal`
+ * only stops checking: the job carries on, to be picked up later.
+ */
+export async function waitForReply(id: string, signal?: AbortSignal): Promise<string> {
   // Quick checks first, then every few seconds: most replies take a while.
   for (let attempt = 0; ; attempt++) {
     await wait(attempt < 5 ? 1000 : 2500, signal);

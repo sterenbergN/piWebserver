@@ -463,66 +463,79 @@ test('Bluff Clash: blocks real truth, scores bluffs and truth votes', async () =
   assert.equal(state.players[id1].score, 1550);
 });
 
-test('Emoji Telephone: translate, decode, showcase, and vote', async () => {
+// Emoji Telephone used to give each clue a single guesser and end on a vote: too short, and most
+// of the room watched. Now every clue goes up in turn and everyone but its author guesses.
+test('Emoji Telephone: everyone guesses every clue, and close guesses score', async () => {
+  await savePrompts(normalizePrompts({ emojiTelephone: ['Snakes on a plane', 'Jurassic Park', 'Ghost in the machine'] }));
   const { roomCode, hostId } = await engine.createRoom('emoji-telephone');
-  const p1 = (await engine.joinRoom(roomCode, 'Alice')) as { playerId: string };
-  const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
-  const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
+  const keys: string[] = [];
+  for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
 
   await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'TRANSLATE');
+  const pidOf = (key: string) => engine.resolvePlayerKey(state, key)!;
 
-  // ASCII letters get stripped from emoji submissions
-  await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_EMOJIS', emojis: '🐍✈️abc' });
-  await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_EMOJIS', emojis: '🦖🏞️' });
-  await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_EMOJIS', emojis: '👻🔫' });
-
+  // Dev never sends a clue; ASCII letters are stripped from the rest.
+  for (const key of keys.slice(0, 3)) await engine.processAction(roomCode, key, { type: 'SUBMIT_EMOJIS', emojis: '🐍✈️abc' });
+  state = (await engine.getGameState(roomCode))!;
+  assert.equal(state.phase, 'TRANSLATE', 'still waiting on Dev');
+  await engine.processAction(roomCode, hostId, { type: 'FORCE_GUESS_PHASE' });
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'GUESS');
+  assert.equal(state.gameData.order.length, 3, 'a clue nobody wrote is skipped');
+  const startScores = Object.fromEntries(Object.values(state.players).map((p) => [p.id, p.score]));
 
-  await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_GUESS', guess: 'Ghostbusters' });
-  await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_GUESS', guess: 'Snakes on a plane' });
-  await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_GUESS', guess: 'Jurassic Park' });
+  for (let n = 0; n < 3; n++) {
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'GUESS');
+    const clue = state.gameData.clues[state.gameData.order[n]];
+    assert.equal(state.playerData[clue.authorId].isAuthor, true);
+    const guessers = keys.filter((k) => pidOf(k) !== clue.authorId);
+    assert.equal(guessers.length, 3, 'everyone else guesses, including Dev');
+    // The author can't guess their own clue.
+    const authorKey = keys.find((k) => pidOf(k) === clue.authorId)!;
+    await engine.processAction(roomCode, authorKey, { type: 'SUBMIT_GUESS', guess: clue.phrase });
+    await engine.processAction(roomCode, guessers[0], { type: 'SUBMIT_GUESS', guess: clue.phrase.toUpperCase() + '!' });
+    await engine.processAction(roomCode, guessers[1], { type: 'SUBMIT_GUESS', guess: 'no clue' });
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'GUESS', 'waits for every guesser');
+    await engine.processAction(roomCode, guessers[2], { type: 'SUBMIT_GUESS', guess: clue.phrase.split(' ')[0] });
 
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'SHOWCASE');
-
-  // Advance through chains to VOTING
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  await engine.processAction(roomCode, hostId, { type: 'NEXT_CHAIN' });
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING');
-
-  // With 3 players each phone may only vote for the one chain it had no hand in.
-  const keys = [p1.playerId, p2.playerId, p3.playerId];
-  for (const key of keys) {
-    const pid = engine.resolvePlayerKey(state, key)!;
-    const own = state.gameData.chains.find((c: any) => c.translatorId === pid);
-    assert.ok(state.playerData[pid].chains.every((c: any) => c.id !== own.id), 'own chain hidden from the ballot');
-    await engine.processAction(roomCode, key, { type: 'SUBMIT_VOTE', chainId: own.id });
-  }
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING', 'self-votes are ignored');
-  assert.deepEqual(state.gameData.favoriteVotes, {});
-
-  for (const key of keys) {
-    const pid = engine.resolvePlayerKey(state, key)!;
-    const [allowed] = state.playerData[pid].chains;
-    await engine.processAction(roomCode, key, { type: 'SUBMIT_VOTE', chainId: allowed.id });
+    state = (await engine.getGameState(roomCode))!;
+    assert.equal(state.phase, 'REVEAL');
+    const { reveal } = state.hostData;
+    assert.equal(reveal.phrase, clue.phrase);
+    assert.equal(reveal.guesses.length, 3);
+    assert.equal(reveal.guesses[0].points, 1000, 'the exact phrase, whatever the case and punctuation');
+    assert.equal(reveal.guesses[0].playerId, pidOf(guessers[0]));
+    assert.equal(reveal.guesses.find((g: any) => g.playerId === pidOf(guessers[1])).points, 0);
+    assert.ok(reveal.authorPoints >= 250, 'the author scores for a clue that was cracked');
+    await engine.processAction(roomCode, hostId, { type: 'NEXT_CLUE' });
   }
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'FINAL_RESULTS');
-  // Each player: 400 + 400 for submitting, 800 for the chain they translated and 600 for the one they decoded.
-  assert.ok(Object.values(state.players).every((p) => p.score === 2200));
+  const nobodyLost = Object.values(state.players).every((p) => p.score >= startScores[p.id]);
+  assert.ok(nobodyLost, 'points are only ever added');
+});
+
+test('Emoji Telephone: a guess scores by how much of the phrase it gets', async () => {
+  const { guessCloseness, guessPoints } = await import('./games/emoji-telephone');
+  assert.equal(guessCloseness('snakes on a plane', 'Snakes on a Plane'), 1);
+  assert.equal(guessCloseness('snake plane', 'Snakes on a Plane'), 1, 'small words and plurals don’t matter');
+  assert.equal(guessCloseness('a plane', 'Snakes on a Plane'), 0.5);
+  assert.equal(guessCloseness('jurassic world', 'Jurassic Park'), 0.5);
+  assert.equal(guessCloseness('banana', 'Jurassic Park'), 0);
+  assert.equal(guessPoints(1), 1000);
+  assert.equal(guessPoints(0.5), 300);
+  assert.equal(guessPoints(0), 0);
 });
 
 test('Emoji Telephone: clues keep only emoji and never split one in half', () => {
   assert.equal(sanitizeEmojiClue('🐍 snake ✈️ 42'), '🐍 ✈️');
   const family = '👨‍👩‍👧‍👦';
-  const capped = sanitizeEmojiClue(family.repeat(20));
-  assert.equal(capped, family.repeat(16));
+  const capped = sanitizeEmojiClue(family.repeat(30));
+  assert.equal(capped, family.repeat(20));
 });
 
 test('Bluff Clash: near-copies of the truth are rejected and merged with it', async () => {
@@ -698,7 +711,7 @@ test('prompt store: new games\' content is validated, back-filled into older fil
     ['bluff-clash', (s: GameState) => assert.equal(s.hostData.prompt, 'A group of crows is a _____.')],
     ['herd-mentality', (s: GameState) => assert.equal(s.hostData.prompt, 'Only herd prompt')],
     ['wavelength', (s: GameState) => assert.deepEqual(s.hostData.spectrum, ['Cold', 'Hot'])],
-    ['emoji-telephone', (s: GameState) => assert.ok(s.gameData.chains.every((c: any) => c.originPrompt === 'Only phrase'))],
+    ['emoji-telephone', (s: GameState) => assert.ok(s.gameData.clues.every((c: any) => c.phrase === 'Only phrase'))],
   ] as const) {
     const { roomCode, hostId } = await engine.createRoom(game);
     for (const name of ['Alice', 'Bob', 'Cara']) await engine.joinRoom(roomCode, name);
@@ -2566,3 +2579,395 @@ test('Kart Clash: bots take off for a ramp before a bend from the inside, keep t
 function forwardOf(from: number, to: number, length: number) {
   return ((((from - to) % 1) + 1) % 1) * length;
 }
+
+// Quip Clash repeated prompts between games in the same party (and between its own rounds): each
+// draw was independent. The room now remembers what it has had.
+test('a party does not repeat a prompt until every prompt has had its turn', async () => {
+  const prompts = Array.from({ length: 12 }, (_, i) => `Prompt ${i}`);
+  await savePrompts(normalizePrompts({ quipClash: prompts, theFaker: ['x'], bracketBattles: ['y'] }));
+  const state = makeState('quip-clash', 4);
+  const shown: string[] = [];
+  for (let game = 0; game < 3; game++) {
+    await quipClashLogic.onStart(state);
+    shown.push(...state.gameData.prompts);
+    engine.hostView(state);
+    state.gameData = {};
+  }
+  assert.equal(shown.length, 12);
+  assert.equal(new Set(shown).size, 12, 'three games of four prompts use all twelve once');
+
+  // Everything has been seen: the ones seen longest ago come back first.
+  await quipClashLogic.onStart(state);
+  assert.deepEqual([...state.gameData.prompts].sort(), [...shown.slice(0, 4)].sort());
+  assert.equal('seen' in engine.hostView(state), false, 'the TV is not sent the list');
+});
+
+test('drawFresh keeps unseen first, fills short pools, and remembers per room', async () => {
+  const { drawFresh } = await import('./prompts');
+  const room: Prompts.SeenRoom = {};
+  const first = drawFresh(room, 'herdMentality', ['a', 'b', 'c'], 2);
+  const second = drawFresh(room, 'herdMentality', ['a', 'b', 'c'], 2);
+  assert.ok(!second.slice(0, 1).some((x) => first.includes(x)), 'the one unseen entry comes first');
+  assert.equal(second[1], first[0], 'then the oldest seen');
+  assert.equal(drawFresh(room, 'bluffFacts', ['only'], 3, true).length, 3, 'a short pool still fills a game that needs a fixed count');
+  assert.equal(drawFresh(undefined, 'x', ['a', 'b'], 5).length, 2, 'without a room it is a plain draw');
+});
+
+test('spyfall picks a secret place the party has not had in an earlier game', async () => {
+  const { spyfallLogic } = await import('./games/spyfall');
+  const spyfallLocations = Array.from({ length: 6 }, (_, i) => ({ name: `Place ${i}`, emoji: '📍', roles: ['Guest'] }));
+  await savePrompts(normalizePrompts({ spyfallLocations }));
+  const state = makeState('spyfall', 3);
+  const secrets: string[] = [];
+  for (let game = 0; game < 2; game++) {
+    await spyfallLogic.onStart(state);
+    secrets.push(state.gameData.location);
+    for (let round = 1; round < 3; round++) {
+      state.phase = 'RESULTS';
+      await spyfallLogic.processAction(state, 'host', { type: 'NEXT_SPYFALL_ROUND' });
+      secrets.push(state.gameData.location);
+    }
+  }
+  assert.equal(new Set(secrets).size, 6, 'two games of three rounds use all six places once');
+});
+
+// Two minutes of questions rushed Spyfall; rounds now run about as long as the tabletop game.
+test('a spyfall round gives the table eight minutes before the vote', async () => {
+  const { spyfallLogic, DISCUSSION_TIME } = await import('./games/spyfall');
+  await savePrompts(normalizePrompts({ spyfallLocations: [{ name: 'Beach', emoji: '🏖️', roles: ['Lifeguard'] }] }));
+  const state = makeState('spyfall', 3);
+  await spyfallLogic.onStart(state);
+  assert.equal(DISCUSSION_TIME, 480);
+  assert.equal(state.hostData.timerDuration, 480);
+  assert.ok(state.hostData.autoAdvanceAt - Date.now() > 7 * 60_000);
+});
+
+// ── Clue Crew ────────────────────────────────────────────────────────────────
+
+test('Clue Crew: a clue is one word, not on the board, and not part of a board word', async () => {
+  const { clueProblem, countProblem } = await import('./clue-words');
+  const board = ['Whale', 'Starfish', 'Ice Cream', 'Ship'];
+  assert.equal(clueProblem('ocean', board), null);
+  assert.equal(clueProblem('  Ocean ', board), null, 'spaces round it are trimmed');
+  assert.match(clueProblem('', board)!, /Type a clue/);
+  assert.match(clueProblem('deep sea', board)!, /One word/);
+  assert.match(clueProblem('sea2', board)!, /Letters only/);
+  assert.match(clueProblem('whale', board)!, /on the board/);
+  assert.match(clueProblem('STAR', board)!, /part of STARFISH/, 'part of a board word');
+  assert.match(clueProblem('cream', board)!, /ICE CREAM/, 'part of a two-word board word');
+  assert.match(clueProblem('whales', board)!, /Too close to WHALE/, 'a board word with letters added');
+  assert.match(clueProblem('spaceship', board)!, /Too close to SHIP/, 'a compound of a board word');
+  assert.equal(clueProblem('hardship', ['Hard']), 'Too close to HARD.');
+  assert.equal(clueProblem('pantry', ['Ant']), null, 'a board word in the middle of a clue is fine');
+  assert.equal(countProblem(2, 5), null);
+  assert.match(countProblem(0)!, /how many/);
+  assert.match(countProblem(1.5)!, /how many/);
+  assert.match(countProblem(4, 3)!, /only has 3 words left/);
+});
+
+test('Clue Crew: the AI clue reader keeps only a legal clue and the team’s own words', async () => {
+  const { readAiClue, buildCluePrompt } = await import('./clue-ai');
+  const board = { ours: ['Whale', 'Ship', 'Wave'], theirs: ['Bank'], blanks: ['Owl'], trap: 'Shark', used: ['Star'] };
+  const prompt = buildCluePrompt(board);
+  assert.match(prompt, /Your team's words: Whale, Ship, Wave/);
+  assert.match(prompt, /trap word .*Shark/);
+  assert.doesNotMatch(prompt, /\n\n\n/);
+  assert.deepEqual(
+    readAiClue('Here you go:\n```json\n{"clue": "ocean", "count": 4, "words": ["whale", "SHIP", "Bank", "Nope", "whale"]}\n```', board),
+    { clue: 'OCEAN', count: 2, words: ['Whale', 'Ship'] },
+    'the number is how many of the team’s own words it named',
+  );
+  assert.equal(readAiClue('{"clue": "whales", "count": 1, "words": ["Whale"]}', board), null, 'a clue a person couldn’t give');
+  assert.equal(readAiClue('{"clue": "stars", "count": 1, "words": ["Whale"]}', board), null, 'revealed words still count as board words');
+  assert.equal(readAiClue('{"clue": "money", "count": 1, "words": ["Bank"]}', board), null, 'no words of its own team');
+  assert.equal(readAiClue('I would say OCEAN 3', board), null);
+});
+
+type ClueRoom = { roomCode: string; hostId: string; key: Record<string, string> };
+
+async function clueRoom(names: string[], opts: Parameters<typeof engine.createRoom>[1] = {}): Promise<ClueRoom> {
+  const { roomCode, hostId } = await engine.createRoom('clue-crew', opts);
+  const key: Record<string, string> = {};
+  for (const name of names) {
+    const joined = await engine.joinRoom(roomCode, name);
+    assert.ok('playerId' in joined);
+    const state = (await engine.getGameState(roomCode))!;
+    key[state.playerKeys![joined.playerId]] = joined.playerId;
+  }
+  return { roomCode, hostId, key };
+}
+
+const clueState = async (room: ClueRoom) => (await engine.getGameState(room.roomCode))!;
+/** Through the engine, as the phone with this player id. */
+const clueAct = (room: ClueRoom, pid: string, action: Record<string, unknown>) => engine.processAction(room.roomCode, room.key[pid], action);
+
+/** Start a game and get to the first clue. */
+async function startClueGame(room: ClueRoom) {
+  assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME' })).success, true);
+  assert.equal((await clueState(room)).phase, 'TEAMS');
+  await engine.processAction(room.roomCode, room.hostId, { type: 'BEGIN_CLUES' });
+  const state = await clueState(room);
+  assert.equal(state.phase, 'CLUE');
+  return state;
+}
+
+/** The current team, its clue-giver and guessers, and which cards are whose. */
+function clueTurn(state: GameState) {
+  const d = state.gameData;
+  const team = d.turnTeam as 0 | 1;
+  const giver: string = d.givers[team];
+  const guessers: string[] = d.teams[team].filter((pid: string) => pid !== giver);
+  const cards = (owner: unknown) => d.board.map((c: any, i: number) => (c.owner === owner && !c.revealed ? i : -1)).filter((i: number) => i >= 0);
+  return { team, giver, guessers, ours: cards(team), theirs: cards(team === 0 ? 1 : 0), blanks: cards('blank'), trap: cards('trap')[0] };
+}
+
+async function poll<T>(read: () => Promise<T | null | undefined | false>, what: string): Promise<T> {
+  for (let i = 0; i < 200; i++) {
+    const value = await read();
+    if (value) return value;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error(`timed out waiting for ${what}`);
+}
+
+test('Clue Crew: four players, clue checks, a right guess, a wrong guess ending the turn, and the AI’s clue', async () => {
+  const { setClueAiRunner } = await import('./clue-ai');
+  const { buildPlayerPayload } = await import('./player-stream');
+  await savePrompts(normalizePrompts({}));
+  const prompts: string[] = [];
+  // A stand-in provider: links the first two of the team's words with a made-up word.
+  setClueAiRunner(async (prompt) => {
+    prompts.push(prompt);
+    const ours = prompt.match(/Your team's words: (.*)/)![1].split(', ');
+    return JSON.stringify({ clue: 'Zephyrq', count: 2, words: ours.slice(0, 2) });
+  });
+  try {
+    const room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee'], { aiOwner: { key: 'admin', who: { userId: null, isAdmin: true } } });
+    assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME' })).success, true);
+    let state = await clueState(room);
+    assert.equal(state.phase, 'TEAMS');
+    assert.deepEqual(state.gameData.teams.map((t: string[]) => t.length), [2, 2], 'balanced teams');
+    assert.equal(new Set(state.gameData.board.map((c: any) => c.word.toUpperCase())).size, 25, '25 different words');
+    assert.equal(state.gameData.board.filter((c: any) => c.owner === state.gameData.startTeam).length, 9);
+    assert.equal(state.gameData.board.filter((c: any) => c.owner === 'trap').length, 1);
+    assert.equal((engine.hostView(state) as any).aiOwner, undefined, 'whose AI it is never reaches the TV');
+
+    // The host can't leave a team without a guesser, but can pick who gives the clues.
+    const [a0, a1] = state.gameData.teams[0];
+    await engine.processAction(room.roomCode, room.hostId, { type: 'SWAP_TEAM', targetId: a0 });
+    assert.deepEqual((await clueState(room)).gameData.teams[0], [a0, a1], 'a two-player team keeps both');
+    assert.equal((await clueAct(room, a1, { type: 'SET_GIVER', targetId: a1 })).success, false, 'only the host picks');
+    await engine.processAction(room.roomCode, room.hostId, { type: 'SET_GIVER', targetId: a1 });
+    assert.equal((await clueState(room)).gameData.givers[0], a1);
+
+    await engine.processAction(room.roomCode, room.hostId, { type: 'BEGIN_CLUES' });
+    state = await clueState(room);
+    assert.equal(state.phase, 'CLUE');
+    const t = clueTurn(state);
+    const [guesser] = t.guessers;
+    const opponent = state.gameData.teams[t.team === 0 ? 1 : 0][0];
+
+    // Only the clue-giver sees the key; the TV and other phones see face-down cards.
+    const giverView = buildPlayerPayload(state, t.giver) as any;
+    const guesserView = buildPlayerPayload(state, guesser) as any;
+    assert.equal(giverView.data.key.length, 25);
+    assert.equal(guesserView.data.key, null);
+    assert.ok(guesserView.publicData.board.every((c: any) => c.owner === null));
+    assert.ok(engine.hostView(state).hostData.board.every((c: any) => c.owner === null));
+    assert.deepEqual(guesserView.waitingOn, [state.players[t.giver].name], 'everyone waits on the clue-giver');
+
+    // Clues the game won't take come back with a reason, and the turn waits.
+    const boardWord = state.gameData.board[0].word;
+    await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: boardWord, count: 2 });
+    state = await clueState(room);
+    assert.equal(state.phase, 'CLUE');
+    assert.match(state.playerData[t.giver].clueError, /on the board/);
+    await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'two words', count: 2 });
+    assert.match((await clueState(room)).playerData[t.giver].clueError, /One word/);
+    await clueAct(room, guesser, { type: 'SUBMIT_CLUE', clue: 'Qwfp', count: 2 });
+    assert.equal((await clueState(room)).phase, 'CLUE', 'a guesser can’t give the clue');
+
+    await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 2 });
+    state = await clueState(room);
+    assert.equal(state.phase, 'GUESSING');
+    assert.equal(state.hostData.clue, 'QWFP');
+    assert.equal(state.hostData.guessesLeft, 3, 'the number plus one');
+    assert.equal(state.hostData.result, undefined, 'the AI’s clue stays hidden while the team guesses');
+
+    // The other team and the clue-giver can't guess.
+    await clueAct(room, opponent, { type: 'SUBMIT_PICK', index: t.ours[0] });
+    await clueAct(room, t.giver, { type: 'SUBMIT_PICK', index: t.ours[0] });
+    assert.equal((await clueState(room)).gameData.board[t.ours[0]].revealed, false);
+
+    // With one guesser, their tap is the team's majority. Their own word: +100 each, keep going.
+    await clueAct(room, guesser, { type: 'SUBMIT_PICK', index: t.ours[0] });
+    state = await clueState(room);
+    assert.equal(state.phase, 'GUESSING');
+    assert.equal(state.gameData.board[t.ours[0]].revealed, true);
+    assert.equal(state.players[guesser].score, 100);
+    assert.equal(state.players[t.giver].score, 100);
+    assert.equal(state.players[opponent].score, 0);
+    assert.equal(state.hostData.guessesLeft, 2);
+    assert.equal(engine.hostView(state).hostData.board[t.ours[0]].owner, t.team, 'a turned card shows its team');
+
+    // The other team's word ends the turn.
+    await clueAct(room, guesser, { type: 'SUBMIT_PICK', index: t.theirs[0] });
+    state = await clueState(room);
+    assert.equal(state.phase, 'TURN_RESULT');
+    assert.equal(state.hostData.result.correct, 1);
+    assert.match(state.hostData.result.outcome, /belongs to/);
+
+    // The AI's clue arrives in the background and shows on the reveal, its unrevealed words hidden.
+    const ai = await poll(async () => {
+      const s = await clueState(room);
+      return s.hostData.result?.ai?.clue ? s.hostData.result.ai : null;
+    }, 'the AI clue');
+    assert.equal(ai.clue, 'ZEPHYRQ');
+    assert.equal(ai.count, 2);
+    const afterAi = await clueState(room);
+    assert.equal(afterAi.phase, 'TURN_RESULT');
+    assert.equal(afterAi.hostData.autoAdvanceAt, state.hostData.autoAdvanceAt, 'the AI arriving leaves the clock alone');
+    assert.equal(ai.words.length, 2);
+    for (const w of ai.words) {
+      if (w !== null) assert.equal(afterAi.gameData.board.find((c: any) => c.word === w).revealed, true, 'only turned-over words are named');
+    }
+    assert.ok(ai.words.includes(null), 'a word the team hasn’t found yet stays hidden');
+    assert.equal(prompts.length, 1);
+    assert.equal((buildPlayerPayload(afterAi, opponent) as any).publicData.result.ai.clue, 'ZEPHYRQ', 'phones see it too');
+
+    await engine.processAction(room.roomCode, room.hostId, { type: 'NEXT_TURN' });
+    state = await clueState(room);
+    assert.equal(state.phase, 'CLUE');
+    assert.equal(state.gameData.turnTeam, t.team === 0 ? 1 : 0, 'the other team is up');
+  } finally {
+    setClueAiRunner(null);
+  }
+});
+
+test('Clue Crew: the trap loses the game for the team that touches it', async () => {
+  await savePrompts(normalizePrompts({}));
+  const room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee']);
+  let state = await startClueGame(room);
+  const t = clueTurn(state);
+  await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+  await clueAct(room, t.guessers[0], { type: 'SUBMIT_PICK', index: t.trap });
+  state = await clueState(room);
+  assert.equal(state.phase, 'GAME_OVER');
+  const winner = t.team === 0 ? 1 : 0;
+  assert.equal(state.gameData.winner, winner);
+  assert.match(state.hostData.reason, /hit the trap/);
+  assert.ok(state.hostData.board.every((c: any) => c.owner !== null), 'the whole key is shown at the end');
+  for (const pid of state.gameData.teams[winner]) assert.equal(state.players[pid].score, 500);
+  assert.equal(state.hostData.history[0].ai, null, 'no AI in the room: nothing about it is shown');
+  await engine.processAction(room.roomCode, room.hostId, { type: 'SHOW_FINAL' });
+  state = await clueState(room);
+  assert.equal(state.phase, 'FINAL_RESULTS');
+  const awards = engine.hostView(state).awards!;
+  assert.ok(awards.some((a) => a.title === 'Trap Springer' && a.playerIds[0] === t.guessers[0]));
+});
+
+test('Clue Crew: a team that finds all its words wins, and a blank or a timeout ends a turn', async () => {
+  await savePrompts(normalizePrompts({}));
+  const room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee']);
+  let state = await startClueGame(room);
+  const first = clueTurn(state);
+
+  // A blank ends the first team's turn; the second team's clue-giver runs out of time.
+  await clueAct(room, first.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 3 });
+  await clueAct(room, first.guessers[0], { type: 'SUBMIT_PICK', index: first.blanks[0] });
+  state = await clueState(room);
+  assert.equal(state.phase, 'TURN_RESULT');
+  assert.match(state.hostData.result.outcome, /blank/);
+  await engine.processAction(room.roomCode, room.hostId, { type: 'NEXT_TURN' });
+  await engine.processAction(room.roomCode, room.hostId, { type: 'CLUE_TIMEOUT' });
+  state = await clueState(room);
+  assert.equal(state.phase, 'TURN_RESULT');
+  assert.equal(state.hostData.result.clue, null);
+  await engine.processAction(room.roomCode, room.hostId, { type: 'NEXT_TURN' });
+
+  // Back to the first team: a clue for all 9, guessed one by one.
+  state = await clueState(room);
+  const t = clueTurn(state);
+  assert.equal(t.team, first.team);
+  assert.equal(t.ours.length, 9);
+  await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 9 });
+  for (const index of t.ours) await clueAct(room, t.guessers[0], { type: 'SUBMIT_PICK', index });
+  state = await clueState(room);
+  assert.equal(state.phase, 'GAME_OVER');
+  assert.equal(state.gameData.winner, t.team);
+  assert.match(state.hostData.reason, /found all their words/);
+  for (const pid of state.gameData.teams[t.team]) assert.equal(state.players[pid].score, 9 * 100 + 500);
+  assert.equal(state.hostData.history.length, 3);
+});
+
+test('Clue Crew: bigger teams lock a guess by majority, can stop, and the next game rotates clue-givers and words', async () => {
+  const { buildPlayerPayload } = await import('./player-stream');
+  await savePrompts(normalizePrompts({}));
+  const room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee', 'Eve', 'Fay']);
+  let state = await startClueGame(room);
+  const t = clueTurn(state);
+  assert.equal(t.guessers.length, 2);
+  const [g1, g2] = t.guessers;
+  await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 2 });
+
+  await clueAct(room, g1, { type: 'SUBMIT_PICK', index: t.ours[0] });
+  state = await clueState(room);
+  assert.equal(state.gameData.board[t.ours[0]].revealed, false, 'one of two guessers is not a majority');
+  assert.deepEqual(state.hostData.proposals[t.ours[0]], [g1], 'the TV shows who is pointing where');
+  assert.equal(state.hostData.needed, 2);
+  assert.deepEqual((buildPlayerPayload(state, t.giver) as any).waitingOn, [state.players[g2].name], 'waiting on the guesser who hasn’t picked');
+  await clueAct(room, g1, { type: 'SUBMIT_PICK', index: t.ours[0] });
+  assert.equal((await clueState(room)).hostData.proposals[t.ours[0]], undefined, 'tapping the same card again takes it back');
+  await clueAct(room, g1, { type: 'SUBMIT_PICK', index: t.ours[0] });
+  await clueAct(room, g2, { type: 'SUBMIT_PICK', index: t.ours[1] });
+  assert.equal((await clueState(room)).gameData.board[t.ours[1]].revealed, false, 'split votes lock nothing');
+  await clueAct(room, g2, { type: 'SUBMIT_PICK', index: t.ours[0] });
+  state = await clueState(room);
+  assert.equal(state.gameData.board[t.ours[0]].revealed, true);
+  assert.deepEqual(state.hostData.proposals, {}, 'picks start over after each guess');
+
+  // Both choose to stop rather than risk it.
+  await clueAct(room, g1, { type: 'SUBMIT_PICK', index: -1 });
+  await clueAct(room, g2, { type: 'SUBMIT_PICK', index: -1 });
+  state = await clueState(room);
+  assert.equal(state.phase, 'TURN_RESULT');
+  assert.equal(state.hostData.result.outcome, 'Stopped while ahead');
+
+  const firstGivers: string[] = [...state.gameData.givers];
+  const firstWords = new Set(state.gameData.board.map((c: any) => c.word));
+  await engine.processAction(room.roomCode, room.hostId, { type: 'PLAY_AGAIN' });
+  state = await startClueGame(room);
+  assert.ok(state.gameData.givers.every((pid: string) => !firstGivers.includes(pid)), 'new clue-givers for the next game');
+  assert.ok(state.gameData.board.every((c: any) => !firstWords.has(c.word)), 'and a fresh board');
+});
+
+test('Clue Crew: a slow AI never holds up a turn, and a room with no AI shows nothing', async () => {
+  const { setClueAiRunner } = await import('./clue-ai');
+  await savePrompts(normalizePrompts({}));
+  const owner = { key: 'admin', who: { userId: null, isAdmin: true } };
+  try {
+    // An AI that never answers: the team guesses and the reveal says it's still thinking.
+    setClueAiRunner(() => new Promise(() => {}));
+    let room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee'], { aiOwner: owner });
+    let state = await startClueGame(room);
+    let t = clueTurn(state);
+    await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+    assert.equal((await clueState(room)).phase, 'GUESSING');
+    await clueAct(room, t.guessers[0], { type: 'SUBMIT_PICK', index: t.blanks[0] });
+    state = await clueState(room);
+    assert.equal(state.phase, 'TURN_RESULT');
+    assert.deepEqual(state.hostData.result.ai, { pending: true });
+
+    // Connected to nothing (the runner has no AI for this owner): the turn plays as normal, no AI line.
+    setClueAiRunner(async () => null);
+    room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee'], { aiOwner: owner });
+    state = await startClueGame(room);
+    t = clueTurn(state);
+    await clueAct(room, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+    await poll(async () => (await clueState(room)).gameData.history[0].ai.status === 'off', 'the AI to give up');
+    await clueAct(room, t.guessers[0], { type: 'SUBMIT_PICK', index: t.blanks[0] });
+    assert.equal((await clueState(room)).hostData.result.ai, null);
+  } finally {
+    setClueAiRunner(null);
+  }
+});

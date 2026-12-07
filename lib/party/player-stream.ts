@@ -54,13 +54,19 @@ export function computeWaitingOnNames(state: GameState): string[] {
         return true;
       case 'emoji-telephone':
         if (state.phase === 'TRANSLATE' || state.phase === 'GUESS') return Boolean(pd?.submitted);
-        if (state.phase === 'VOTING') return Boolean(pd?.voted);
         return true;
       case 'debate-duel':
         if (state.phase === 'TOPIC') return Boolean(pd?.topic);
         if (state.phase === 'SWITCH') return Boolean(pd?.proposed);
         if (state.phase === 'VERDICT') return !(pd?.canVote || pd?.canRate) || (pd?.chosen !== null && pd?.chosen !== undefined);
         return true;
+      case 'clue-crew': {
+        const team = state.gameData?.turnTeam;
+        const giver = state.gameData?.givers?.[team];
+        if (state.phase === 'CLUE') return pid !== giver;
+        if (state.phase === 'GUESSING') return pd?.phase !== 'GUESSING' || pd?.myPick !== null;
+        return true;
+      }
       case 'kart-clash':
         if (state.phase === 'TRACK_VOTE') return !pd?.isRacing || Boolean(pd?.votedTrackId);
         return true;
@@ -175,15 +181,23 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'emoji-telephone':
-      if (phase === 'SHOWCASE' || phase === 'VOTING' || phase === 'ROUND_RESULTS') {
-        out.chain = hd.chain;
-      }
+      if (phase === 'GUESS') out.emojis = hd.emojis;
+      if (phase === 'REVEAL') out.reveal = hd.reveal;
       break;
     case 'debate-duel':
       for (const k of [
         'words', 'switch', 'matchNumber', 'totalMatches', 'debateRound',
         'speakerSide', 'speakerId', 'heckles', 'typed', 'winnerSide',
         'mode', 'tally', 'micDrop', 'points',
+      ]) {
+        if (hd[k] !== undefined) out[k] = hd[k];
+      }
+      break;
+    case 'clue-crew':
+      // The board here only shows owners of turned-over cards; the key goes to clue-givers in their own data.
+      for (const k of [
+        'teams', 'givers', 'startTeam', 'turnTeam', 'turn', 'remaining', 'board', 'giverId', 'giverName',
+        'clue', 'count', 'guessesLeft', 'picks', 'proposals', 'needed', 'result', 'winner', 'reason', 'history',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

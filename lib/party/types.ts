@@ -12,7 +12,8 @@ export type GameType =
   | 'bluff-clash'
   | 'emoji-telephone'
   | 'debate-duel'
-  | 'kart-clash';
+  | 'kart-clash'
+  | 'clue-crew';
 
 export interface Player {
   id: string;
@@ -78,8 +79,12 @@ export interface GameState {
     /** A host's own study questions are in play: what the room may know about them. */
     study?: { count: number; seconds: number };
   };
+  /** Whose AI access the room's games may use (who created it; see lib/party/clue-ai.ts). Never leaves the server. */
+  aiOwner?: { key: string; who: { userId: string | null; isAdmin: boolean } };
   /** The questions behind `settings.study`. Answers are in here, so it never leaves the server. */
   studyDeck?: TriviaStudyQuestion[];
+  /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, so a party doesn't repeat itself. */
+  seen?: Record<string, string[]>;
   /** The host has stopped the clock. Holds the deadline to put back on resuming (see pause.ts). */
   paused?: { at: number; autoAdvanceAt: number; autoAdvanceAction: string };
   // Game-specific data for the host

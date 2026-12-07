@@ -15,6 +15,7 @@ import { bluffClashLogic } from './games/bluff-clash';
 import { emojiTelephoneLogic } from './games/emoji-telephone';
 import { kartClashLogic } from './games/kart-clash';
 import { addHeckle, debateDuelLogic } from './games/debate-duel';
+import { clueCrewLogic } from './games/clue-crew';
 import { revokeKartPlayer, stopKartSimulation } from './kart-physics';
 import { GAME_CATALOG, GAME_INFO } from './catalog';
 import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience';
@@ -45,6 +46,7 @@ export const GAME_TYPES: GameType[] = [
   'emoji-telephone',
   'kart-clash',
   'debate-duel',
+  'clue-crew',
 ];
 
 type GameLogic = {
@@ -65,6 +67,7 @@ const LOGIC: Record<GameType, GameLogic> = {
   'emoji-telephone': emojiTelephoneLogic,
   'kart-clash': kartClashLogic,
   'debate-duel': debateDuelLogic,
+  'clue-crew': clueCrewLogic,
 };
 
 /** Minimum players needed to start each game. */
@@ -128,6 +131,22 @@ export async function saveGameState(state: GameState): Promise<void> {
   emitStateUpdate(state.roomCode);
 }
 
+/**
+ * Change a room outside of an action, such as a background result arriving (Clue
+ * Crew's AI clue), under the room's lock so it can't overwrite a move made meanwhile.
+ * `change` returns false to leave the room as it was. Resolves whether it was saved.
+ */
+export async function updateRoom(roomCode: string, change: (state: GameState) => boolean | void): Promise<boolean> {
+  const code = normalizeRoomCode(roomCode);
+  if (!code) return false;
+  return withRoomLock(code, async () => {
+    const state = await getGameState(code);
+    if (!state || change(state) === false) return false;
+    await saveGameState(state);
+    return true;
+  });
+}
+
 async function pruneStaleRooms() {
   try {
     const cutoff = Date.now() - ROOM_TTL_MS;
@@ -177,7 +196,7 @@ function generateRoomCode(): string {
   return Array.from({ length: 4 }, () => chars[crypto.randomInt(chars.length)]).join('');
 }
 
-export async function createRoom(gameType: GameType, options?: { phonesOnly?: boolean; rounds?: number }): Promise<{ roomCode: string; hostId: string }> {
+export async function createRoom(gameType: GameType, options?: { phonesOnly?: boolean; rounds?: number; aiOwner?: GameState['aiOwner'] }): Promise<{ roomCode: string; hostId: string }> {
   if (!GAME_TYPES.includes(gameType)) throw new Error('Unknown game type');
   if (options?.phonesOnly && GAME_INFO[gameType].tvOnly) throw new Error(`${GAME_INFO[gameType].name} needs a TV`);
   await pruneStaleRooms();
@@ -202,6 +221,7 @@ export async function createRoom(gameType: GameType, options?: { phonesOnly?: bo
     hostData: {},
     playerData: {},
     settings: Object.keys(settings).length > 0 ? settings : undefined,
+    ...(options?.aiOwner ? { aiOwner: options.aiOwner } : {}),
     updatedAt: Date.now(),
   };
 
@@ -370,7 +390,7 @@ export function resolvePlayerKey(state: GameState, key: string | null | undefine
 
 /** State as sent to the host screen: everything except credentials and who voted for what. */
 export function hostView(state: GameState) {
-  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, ...rest } = state;
+  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, aiOwner: _aiOwner, ...rest } = state;
   const poll = activeAudienceVote(state);
   return {
     ...rest,
@@ -551,6 +571,7 @@ function resetToLobby(state: GameState) {
     laps: state.gameData?.laps,
     botLevel: state.gameData?.botLevel,
     customizations: state.gameData?.customizations,
+    clueGivers: state.gameData?.clueGivers,
   };
   state.audienceVote = null;
 }

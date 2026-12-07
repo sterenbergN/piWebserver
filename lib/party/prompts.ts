@@ -3,6 +3,7 @@ import path from 'path';
 import { BUILT_IN_PACKS } from './prompt-packs';
 import {
   DEFAULT_BLUFF_FACTS,
+  DEFAULT_CLUE_CREW_WORDS,
   DEFAULT_HERD_PROMPTS,
   DEFAULT_SPYFALL_LOCATIONS,
   DEFAULT_TELEPHONE_PROMPTS,
@@ -50,18 +51,20 @@ export interface PromptLists {
   wavelengthSpectrums: WavelengthSpectrum[];
   bluffFacts: BluffFact[];
   emojiTelephone: string[];
+  /** Clue Crew's board words, one word each. */
+  clueCrewWords: string[];
 }
 
 export const PROMPT_LIST_KEYS = [
   'quipClash', 'theFaker', 'triviaQuestions', 'bracketBattles',
-  'spyfallLocations', 'herdMentality', 'wavelengthSpectrums', 'bluffFacts', 'emojiTelephone',
+  'spyfallLocations', 'herdMentality', 'wavelengthSpectrums', 'bluffFacts', 'emojiTelephone', 'clueCrewWords',
 ] as const satisfies readonly (keyof PromptLists)[];
 
 /** Packs saved before a list existed simply don't have it yet. */
 export function emptyLists(): PromptLists {
   return {
     quipClash: [], theFaker: [], triviaQuestions: [], bracketBattles: [],
-    spyfallLocations: [], herdMentality: [], wavelengthSpectrums: [], bluffFacts: [], emojiTelephone: [],
+    spyfallLocations: [], herdMentality: [], wavelengthSpectrums: [], bluffFacts: [], emojiTelephone: [], clueCrewWords: [],
   };
 }
 
@@ -179,9 +182,12 @@ const DEFAULT_PROMPTS: PromptLists = {
   wavelengthSpectrums: DEFAULT_WAVELENGTH_SPECTRUMS,
   bluffFacts: DEFAULT_BLUFF_FACTS,
   emojiTelephone: DEFAULT_TELEPHONE_PROMPTS,
+  clueCrewWords: DEFAULT_CLUE_CREW_WORDS,
 };
 
 const MAX_PROMPT_LENGTH = 200;
+/** A board word has to fit on a card. */
+const MAX_BOARD_WORD = 16;
 
 function cleanText(value: unknown): string {
   return typeof value === 'string' ? value.trim().slice(0, MAX_PROMPT_LENGTH) : '';
@@ -268,6 +274,7 @@ function cleanLists(input: any): PromptLists {
     wavelengthSpectrums: cleanSpectrums(input?.wavelengthSpectrums),
     bluffFacts: cleanBluffFacts(input?.bluffFacts),
     emojiTelephone: cleanList(input?.emojiTelephone),
+    clueCrewWords: cleanList(input?.clueCrewWords).map((w) => w.slice(0, MAX_BOARD_WORD)),
   };
 }
 
@@ -355,27 +362,73 @@ function draw<T>(list: T[], count: number): T[] {
   return result;
 }
 
+// ── Not repeating within a party ─────────────────────────────────────────────
+
+/** What a room has already been shown, per list, oldest first. Kept on the room, so it lasts between games. */
+export type SeenContent = Record<string, string[]>;
+export type SeenRoom = { seen?: SeenContent };
+/** Plenty for a long night; past it the oldest are forgotten first. */
+const SEEN_CAP = 600;
+
+const contentKey = (item: unknown): string => {
+  if (typeof item === 'string') return item.slice(0, 200);
+  const o = item as { question?: unknown; name?: unknown; prompt?: unknown; left?: unknown; right?: unknown };
+  const key = o?.question ?? o?.name ?? o?.prompt ?? (o?.left !== undefined ? `${o.left}|${o.right}` : undefined);
+  return (typeof key === 'string' ? key : JSON.stringify(item)).slice(0, 200);
+};
+
+/**
+ * Up to `count` entries, ones this room hasn't seen first. Once everything has been seen, the ones
+ * seen longest ago come back first. With `repeat`, a pool smaller than `count` repeats to fill it.
+ * Records what was picked on the room.
+ */
+export function drawFresh<T>(room: SeenRoom | undefined, listKey: string, list: T[], count: number, repeat = false): T[] {
+  const byKey = new Map<string, T>();
+  for (const item of list) if (!byKey.has(contentKey(item))) byKey.set(contentKey(item), item);
+  const seen = room?.seen?.[listKey] ?? [];
+  const seenSet = new Set(seen);
+  const unseen = shuffled([...byKey.keys()].filter((k) => !seenSet.has(k)));
+  const oldestFirst = seen.filter((k) => byKey.has(k));
+  const keys = [...unseen, ...oldestFirst].slice(0, count);
+  const picked = keys.map((k) => byKey.get(k)!);
+  if (repeat && picked.length < count && picked.length > 0) picked.push(...draw(picked, count - picked.length));
+  if (room) {
+    const chosen = new Set(keys);
+    room.seen = { ...room.seen, [listKey]: [...seen.filter((k) => !chosen.has(k)), ...keys].slice(-SEEN_CAP) };
+  }
+  return picked;
+}
+
+/** Whether the room has seen this entry of a list (for games that pick from a board they show, like Spyfall). */
+export const seenBefore = (room: SeenRoom | undefined, listKey: string, item: unknown) => !!room?.seen?.[listKey]?.includes(contentKey(item));
+
+/** Mark entries seen without drawing them. */
+export function markSeen(room: SeenRoom, listKey: string, items: unknown[]) {
+  const keys = items.map(contentKey);
+  const chosen = new Set(keys);
+  room.seen = { ...room.seen, [listKey]: [...(room.seen?.[listKey] ?? []).filter((k) => !chosen.has(k)), ...keys].slice(-SEEN_CAP) };
+}
+
 const LIST_FOR = { 'quip-clash': 'quipClash', 'the-faker': 'theFaker', 'bracket-battles': 'bracketBattles' } as const;
 
-export async function getRandomPrompts(gameType: keyof typeof LIST_FOR, count: number, packIds?: string[]): Promise<string[]> {
-  return draw(pool(await getPrompts(), LIST_FOR[gameType], packIds), count);
+export async function getRandomPrompts(gameType: keyof typeof LIST_FOR, count: number, packIds?: string[], room?: SeenRoom): Promise<string[]> {
+  return drawFresh(room, LIST_FOR[gameType], pool(await getPrompts(), LIST_FOR[gameType], packIds), count, true);
 }
 
-export async function getRandomTriviaQuestions(count: number, packIds?: string[]): Promise<TriviaQuestion[]> {
-  return draw(pool(await getPrompts(), 'triviaQuestions', packIds), count);
+export async function getRandomTriviaQuestions(count: number, packIds?: string[], room?: SeenRoom): Promise<TriviaQuestion[]> {
+  return drawFresh(room, 'triviaQuestions', pool(await getPrompts(), 'triviaQuestions', packIds), count, true);
 }
 
-/** Up to `count` distinct entries of one list from the chosen packs (fewer if the pool is smaller). */
-export async function getGameContent<K extends 'spyfallLocations' | 'herdMentality' | 'wavelengthSpectrums' | 'bluffFacts' | 'emojiTelephone'>(
-  key: K, count: number, packIds?: string[],
+/** Up to `count` distinct entries of one list from the chosen packs (fewer if the pool is smaller), unseen in this room first. */
+export async function getGameContent<K extends 'spyfallLocations' | 'herdMentality' | 'wavelengthSpectrums' | 'bluffFacts' | 'emojiTelephone' | 'clueCrewWords'>(
+  key: K, count: number, packIds?: string[], room?: SeenRoom,
 ): Promise<PromptLists[K]> {
-  const list = pool(await getPrompts(), key, packIds) as unknown[];
-  return shuffled(list).slice(0, count) as PromptLists[K];
+  return drawFresh(room, key, pool(await getPrompts(), key, packIds) as unknown[], count) as PromptLists[K];
 }
 
-/** Like getGameContent, but repeats entries once the pool runs out (for games that need exactly `count`). */
+/** Like getGameContent, but unseen in this room first, and repeating once the pool runs out (for games that need exactly `count`). */
 export async function drawGameContent<K extends 'herdMentality' | 'wavelengthSpectrums' | 'bluffFacts' | 'emojiTelephone'>(
-  key: K, count: number, packIds?: string[],
+  key: K, count: number, packIds?: string[], room?: SeenRoom,
 ): Promise<PromptLists[K]> {
-  return draw(pool(await getPrompts(), key, packIds) as unknown[], count) as PromptLists[K];
+  return drawFresh(room, key, pool(await getPrompts(), key, packIds) as unknown[], count, true) as PromptLists[K];
 }

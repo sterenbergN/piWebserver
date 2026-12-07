@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { recentErrors } from './error-buffer';
 import { pastedImage } from '@/lib/tickets/paste';
+import { messageMaxHeight, nextSheetFit, type SheetFit } from '@/lib/tickets/sheet-fit';
 import type { ReporterEvent } from '@/lib/tickets/history';
 
 // The ticket sheet: file a bug / idea / question, see what was sent along with it,
@@ -103,21 +104,31 @@ export default function TicketSheet({ onClose }: { onClose: () => void }) {
   }, [onClose]);
 
   // On iPhone the keyboard shrinks the visual viewport but not the layout one, so size the sheet to
-  // what is actually visible and keep the focused field (and Send) in view.
+  // what is actually visible and keep the focused field (and Send) in view. The message box is capped
+  // to that space, and a field is only scrolled into view when the space changes size: scrolling it on
+  // iOS's own caret-following scrolls fought them on every keystroke and froze typing.
   useEffect(() => {
     const vv = window.visualViewport;
     const el = backdropRef.current;
     if (!vv || !el) return;
-    const fit = () => {
-      el.style.height = `${vv.height}px`;
-      el.style.transform = `translateY(${vv.offsetTop}px)`;
+    let last: SheetFit | null = null;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const next = nextSheetFit(last, vv.height, vv.offsetTop);
+      if (!next) return;
+      last = next.fit;
+      el.style.height = `${next.fit.height}px`;
+      el.style.transform = `translateY(${next.fit.offset}px)`;
+      el.style.setProperty('--tk-message-max', `${messageMaxHeight(next.fit.height)}px`);
       const active = document.activeElement;
-      if (active instanceof HTMLElement && el.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName)) active.scrollIntoView({ block: 'nearest' });
+      if (next.reveal && active instanceof HTMLElement && el.contains(active) && /^(TEXTAREA|INPUT)$/.test(active.tagName)) active.scrollIntoView({ block: 'nearest' });
     };
-    fit();
+    const fit = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    apply();
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
-    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
+    return () => { cancelAnimationFrame(frame); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
   }, []);
 
   async function sendFollowUp() {

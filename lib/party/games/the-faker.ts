@@ -129,7 +129,7 @@ async function startNewFakerRound(state: GameState) {
     (pid) => state.players[pid] && !state.players[pid].left,
   );
   state.gameData.activePlayers = activePlayers;
-  const [task] = await getRandomPrompts('the-faker', 1, state.settings?.packs);
+  const [task] = await getRandomPrompts('the-faker', 1, state.settings?.packs, state);
 
   // Rotate faker each round so the same player doesn't stay faker after being revealed
   const previousFaker = state.gameData.fakerId;

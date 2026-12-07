@@ -9,6 +9,7 @@ import {
   findOpenGroceryRunChore,
   isPantryFood,
   restockKey,
+  shoppingSections,
   weekLabel,
   type PutAwayItem,
   type ShoppingItem,
@@ -58,25 +59,26 @@ export default function ShoppingView({
   const list = useMemo(() => buildShoppingList(recipes, state, week), [recipes, state, week]);
 
   const got = useMemo(() => new Set(state.got), [state.got]);
+  // What you typed in is filed into the same aisles as the recipes' ingredients.
+  const sections = useMemo(() => shoppingSections(list.groups, state.listItems), [list.groups, state.listItems]);
   const leftItems = useMemo(() => {
     const out: Array<{ label: string; section: string }> = [];
-    for (const group of list.groups) {
-      for (const item of group.items) {
+    for (const section of sections) {
+      for (const item of section.items) {
         if (got.has(gotKey(week, item.key))) continue;
         const amount = formatBomAmount(item, 1, unitMode);
-        out.push({ label: amount ? `${amount} ${item.name}` : item.name, section: group.aisle });
+        out.push({ label: amount ? `${amount} ${item.name}` : item.name, section: section.aisle });
+      }
+      for (const item of section.extras) {
+        if (!got.has(item.id)) out.push({ label: item.text, section: section.aisle });
       }
     }
     for (const item of list.restock) {
       if (got.has(restockKey(item.key))) continue;
       out.push({ label: item.name, section: 'Restock' });
     }
-    for (const item of state.listItems) {
-      if (got.has(item.id)) continue;
-      out.push({ label: item.text, section: 'Also' });
-    }
     return out;
-  }, [list.groups, list.restock, state.listItems, got, week, unitMode]);
+  }, [sections, list.restock, got, week, unitMode]);
 
   const sendToChores = async () => {
     if (!leftItems.length || choreStatus.kind === 'syncing') return;
@@ -139,24 +141,21 @@ export default function ShoppingView({
 
   const listText = () => {
     const lines: string[] = [`Shopping list (${weekLabel(week)})`];
-    for (const group of list.groups) {
-      const left = group.items.filter((i) => !got.has(gotKey(week, i.key)));
-      if (!left.length) continue;
-      lines.push('', group.aisle);
+    for (const section of sections) {
+      const left = section.items.filter((i) => !got.has(gotKey(week, i.key)));
+      const extras = section.extras.filter((i) => !got.has(i.id));
+      if (!left.length && !extras.length) continue;
+      lines.push('', section.aisle);
       for (const item of left) {
         const amount = formatBomAmount(item, 1, unitMode);
         lines.push(`- [ ] ${amount ? `${amount} ` : ''}${item.name}`);
       }
+      for (const item of extras) lines.push(`- [ ] ${item.text}`);
     }
     const restock = list.restock.filter((i) => !got.has(restockKey(i.key)));
     if (restock.length) {
       lines.push('', 'Restock');
       for (const item of restock) lines.push(`- [ ] ${item.name}`);
-    }
-    const extras = state.listItems.filter((i) => !got.has(i.id));
-    if (extras.length) {
-      lines.push('', 'Also');
-      for (const item of extras) lines.push(`- [ ] ${item.text}`);
     }
     return lines.join('\n');
   };
@@ -231,11 +230,15 @@ export default function ShoppingView({
           </p>
         )}
 
-        {list.groups.map((group) => (
-          <section key={group.aisle} className="rc-aisle">
-            <h3>{group.aisle}</h3>
+        {list.groups.length > 0 && (
+          <p className="rc-shop-legend">Tick what you buy. <strong>Have it</strong> means there’s already enough at home: it comes off the list and the pantry remembers.</p>
+        )}
+
+        {sections.map((section) => (
+          <section key={section.aisle} className="rc-aisle">
+            <h3>{section.aisle}</h3>
             <ul>
-              {group.items.map((item) => {
+              {section.items.map((item) => {
                 const key = gotKey(week, item.key);
                 const isGot = got.has(key);
                 return (
@@ -259,6 +262,25 @@ export default function ShoppingView({
                       title="There's enough at home: take it off the list"
                     >
                       Have it
+                    </button>
+                  </li>
+                );
+              })}
+              {section.extras.map((item) => {
+                const isGot = got.has(item.id);
+                const from = addedBy(item.by);
+                const atHome = state.have.includes(canonicalIngredientKey(item.text));
+                return (
+                  <li key={item.id} className={`rc-shop-row${isGot ? ' is-done' : ''}`}>
+                    <button type="button" className="rc-shop-main" aria-pressed={isGot} onClick={() => kitchen.toggleGot(item.id)}>
+                      <span className="rc-check" aria-hidden="true">{isGot ? '✓' : ''}</span>
+                      <span className="rc-shop-text">
+                        <span>{item.text}</span>
+                        {(from || atHome) && <small>{[from && `from ${from}`, atHome && 'the pantry says there’s some at home'].filter(Boolean).join(' · ')}</small>}
+                      </span>
+                    </button>
+                    <button type="button" className="rc-icon-btn" aria-label={`Remove ${item.text}`} onClick={() => kitchen.removeListItem(item.id)}>
+                      ×
                     </button>
                   </li>
                 );
@@ -290,33 +312,6 @@ export default function ShoppingView({
                       title={item.low ? 'It can wait' : 'Don’t need it'}
                       onClick={() => (item.low ? kitchen.setPantry(item.key, item.name, { low: false }) : kitchen.forgetPantry(item.key))}
                     >
-                      ×
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        )}
-
-        {state.listItems.length > 0 && (
-          <section className="rc-aisle">
-            <h3>Also</h3>
-            <ul>
-              {state.listItems.map((item) => {
-                const isGot = got.has(item.id);
-                const from = addedBy(item.by);
-                const atHome = state.have.includes(canonicalIngredientKey(item.text));
-                return (
-                  <li key={item.id} className={`rc-shop-row${isGot ? ' is-done' : ''}`}>
-                    <button type="button" className="rc-shop-main" aria-pressed={isGot} onClick={() => kitchen.toggleGot(item.id)}>
-                      <span className="rc-check" aria-hidden="true">{isGot ? '✓' : ''}</span>
-                      <span className="rc-shop-text">
-                        <span>{item.text}</span>
-                        {(from || atHome) && <small>{[from && `from ${from}`, atHome && 'the pantry says there’s some at home'].filter(Boolean).join(' · ')}</small>}
-                      </span>
-                    </button>
-                    <button type="button" className="rc-icon-btn" aria-label={`Remove ${item.text}`} onClick={() => kitchen.removeListItem(item.id)}>
                       ×
                     </button>
                   </li>

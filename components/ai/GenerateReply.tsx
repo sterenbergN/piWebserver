@@ -1,7 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { AiClientError, generateReply, useAiStatus } from '@/lib/ai/client';
+import { AiClientError, cancelReply, startReply, useAiStatus, waitForReply } from '@/lib/ai/client';
+import { clearPending, pendingKey, readPending, savePending } from '@/lib/ai/pending';
 import type { AiAttachment } from '@/lib/ai/attachments';
 import type { AiTask } from '@/lib/ai/tasks';
 import { fileSize, pickFiles } from './attach-files';
@@ -50,9 +51,54 @@ export default function GenerateReply({ task, prompt, onReply, check, material, 
   const [fileProblems, setFileProblems] = useState<string[]>([]);
   const picker = useRef<HTMLInputElement>(null);
   const run = useRef<AbortController | null>(null);
+  const jobId = useRef<string | null>(null);
+  /** A reply started on an earlier visit that has come back, waiting for Use it or Discard. */
+  const [earlier, setEarlier] = useState<string | null>(null);
+  /** Waiting on a reply started on an earlier visit. */
+  const [resumed, setResumed] = useState(false);
+  const storage = () => { try { return window.localStorage; } catch { return null; } };
+  const keyFor = () => pendingKey(task, window.location.pathname);
 
-  // Leaving the page stops the job.
+  // Leaving the page only stops checking: the job keeps writing on the site, and the
+  // page picks it up when you come back (below).
   useEffect(() => () => run.current?.abort(), []);
+
+  // Back on the page with a reply that was still being written when you left.
+  const ready = !!status?.ready;
+  useEffect(() => {
+    if (!ready) return;
+    const key = pendingKey(task, window.location.pathname);
+    const store = (() => { try { return window.localStorage; } catch { return null; } })();
+    const pending = readPending(store, key);
+    if (!pending) return;
+    const controller = new AbortController();
+    run.current = controller;
+    jobId.current = pending.id;
+    setState('busy');
+    setResumed(true);
+    waitForReply(pending.id, controller.signal)
+      .then((reply) => {
+        if (controller.signal.aborted) return;
+        clearPending(store, key);
+        setEarlier(reply);
+        setState('idle');
+      })
+      .catch((error) => {
+        // Cancel pressed (or the page left, where this is harmless): back to Generate.
+        if (controller.signal.aborted) { setState('idle'); return; }
+        clearPending(store, key);
+        const kind = error instanceof AiClientError ? error.kind : 'unknown';
+        // Stopped, or gone (finished replies are kept 15 minutes): nothing to offer, Generate is there as usual.
+        if (kind === 'cancelled' || kind === 'unknown') { setState('idle'); return; }
+        setState('error');
+        setMessage(`The reply you started earlier didn’t finish: ${error.message.replace(/\.$/, '')}.`);
+      })
+      .finally(() => {
+        if (run.current === controller) run.current = null;
+        if (!controller.signal.aborted) setResumed(false);
+      });
+    return () => controller.abort();
+  }, [ready, task]);
   useEffect(() => {
     if (state !== 'busy') return;
     const started = Date.now();
@@ -87,36 +133,51 @@ export default function GenerateReply({ task, prompt, onReply, check, material, 
     }
   };
 
+  /** Put a reply in the page's box and check it the way a pasted one is checked. */
+  const use = (reply: string) => {
+    onReply(reply);
+    const problem = check?.(reply);
+    if (problem) {
+      // Counted as the site's own ticket: a prompt or a reader that keeps failing needs work.
+      reportProblem(`AI reply for ${task} couldn’t be read by the page`, { source: 'ai', detail: `${model}: ${problem}` });
+      setState('error');
+      // The page's own message is about pasting, so it isn't repeated here; the text is in the box to look at.
+      setMessage(`${model}’s reply came out in a form this page can’t read. Generate again, or copy the prompt into your own AI.`);
+    } else {
+      setState('done');
+      setMessage('Filled in. Check it over before you save.');
+    }
+  };
+
   const go = async () => {
     run.current?.abort();
+    setEarlier(null);
+    setResumed(false);
     const controller = new AbortController();
     run.current = controller;
     setState('busy');
     setSeconds(0);
     setMessage('');
+    const key = keyFor();
     try {
       const base = typeof prompt === 'string' ? prompt : await prompt();
       if (!base.trim()) throw new AiClientError('There’s nothing to ask yet.');
       const full = material && text.trim() ? `${base}\n\n<material>\n${text.trim()}\n</material>` : base;
-      const reply = await generateReply(full, task, controller.signal, material?.files ? files : []);
+      const id = await startReply(full, task, controller.signal, material?.files ? files : []);
+      jobId.current = id;
+      // Remembered until it comes back, so leaving the page doesn't lose it.
+      savePending(storage(), key, { id, at: Date.now() });
+      const reply = await waitForReply(id, controller.signal);
+      clearPending(storage(), key);
       if (controller.signal.aborted) return;
-      onReply(reply);
-      const problem = check?.(reply);
-      if (problem) {
-        // Counted as the site's own ticket: a prompt or a reader that keeps failing needs work.
-        reportProblem(`AI reply for ${task} couldn’t be read by the page`, { source: 'ai', detail: `${model}: ${problem}` });
-        setState('error');
-        // The page's own message is about pasting, so it isn't repeated here; the text is in the box to look at.
-        setMessage(`${model}’s reply came out in a form this page can’t read. Generate again, or copy the prompt into your own AI.`);
-      } else {
-        setState('done');
-        setMessage('Filled in. Check it over before you save.');
-      }
+      use(reply);
     } catch (error) {
+      // Left the page, or Cancel: the pending note stays for a later visit unless Cancel cleared it.
       if (controller.signal.aborted || (error instanceof AiClientError && error.kind === 'cancelled')) {
         setState('idle');
         return;
       }
+      clearPending(storage(), key);
       setState('error');
       const reason = error instanceof Error ? error.message.replace(/\.$/, '') : 'Something went wrong';
       setMessage(`Couldn’t generate it: ${reason}. Copy the prompt and paste the reply instead.`);
@@ -167,8 +228,21 @@ export default function GenerateReply({ task, prompt, onReply, check, material, 
         {state === 'busy' ? (
           <>
             <span className="ai-gen-spinner" aria-hidden />
-            <span className="ai-gen-status" role="status">Writing with {model}… {seconds > 0 && <span className="ai-gen-time">{seconds}s</span>}</span>
-            <button type="button" className="ai-gen-link" onClick={() => run.current?.abort()}>Cancel</button>
+            <span className="ai-gen-status" role="status">
+              {resumed ? `Still writing the reply you started earlier with ${model}…` : <>Writing with {model}… {seconds > 0 && <span className="ai-gen-time">{seconds}s</span>}</>}
+            </span>
+            <button
+              type="button"
+              className="ai-gen-link"
+              onClick={() => {
+                if (jobId.current) cancelReply(jobId.current);
+                clearPending(storage(), keyFor());
+                setResumed(false);
+                run.current?.abort();
+              }}
+            >
+              Cancel
+            </button>
           </>
         ) : (
           <>
@@ -181,7 +255,14 @@ export default function GenerateReply({ task, prompt, onReply, check, material, 
           </>
         )}
       </div>
-      {state === 'busy' && seconds >= 20 && <p className="ai-gen-hint">Long replies can take a couple of minutes.</p>}
+      {state === 'busy' && seconds >= 20 && <p className="ai-gen-hint">Long replies can take a couple of minutes. You can leave this page: it keeps writing, and the reply is here when you come back.</p>}
+      {earlier !== null && state !== 'busy' && (
+        <div className="ai-gen-earlier" role="status">
+          <span>The reply you started earlier is ready.</span>
+          <button type="button" className="btn btn-primary" onClick={() => { const reply = earlier; setEarlier(null); use(reply); }}>Use it</button>
+          <button type="button" className="ai-gen-link" onClick={() => setEarlier(null)}>Discard</button>
+        </div>
+      )}
       {message && state !== 'busy' && <p className={state === 'error' ? 'ai-gen-error' : 'ai-gen-ok'} role={state === 'error' ? 'alert' : undefined}>{message}</p>}
     </div>
   );

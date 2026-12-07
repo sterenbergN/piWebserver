@@ -7,6 +7,7 @@ import { GAME_TITLES, ReactionLayer, ScoreTicker, SoundBar, TitleCard, VoterFace
 import { HowToPlayModal, ShareInviteButton } from '@/components/party/PhoneExtras';
 import KartClashHostView from '@/components/party/KartClashHostView';
 import { DebateDuelHost } from '@/components/party/DebateDuelViews';
+import { ClueCrewHost } from '@/components/party/ClueCrewViews';
 import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, gameLabel } from '@/lib/party/catalog';
 import { BOT_LEVELS } from '@/lib/party/kart-shared';
@@ -238,7 +239,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
   };
   const PACK_LIST_KEY: Record<string, string> = {
     'quip-clash': 'quipClash', 'the-faker': 'theFaker', 'bracket-battles': 'bracketBattles', 'trivia-death': 'triviaQuestions',
-    'spyfall': 'spyfallLocations', 'herd-mentality': 'herdMentality', 'wavelength': 'wavelengthSpectrums', 'bluff-clash': 'bluffFacts', 'emoji-telephone': 'emojiTelephone',
+    'spyfall': 'spyfallLocations', 'herd-mentality': 'herdMentality', 'wavelength': 'wavelengthSpectrums', 'bluff-clash': 'bluffFacts', 'emoji-telephone': 'emojiTelephone', 'clue-crew': 'clueCrewWords',
   };
 
   const isPlaying = state && state.phase !== 'LOBBY' && state.phase !== 'FINAL_RESULTS';
@@ -765,6 +766,11 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
           <DebateDuelHost state={state} secondsLeft={secondsLeft} pct={pct} />
         )}
 
+        {/* ===== CLUE CREW ===== */}
+        {state.gameType === 'clue-crew' && ['TEAMS', 'CLUE', 'GUESSING', 'TURN_RESULT', 'GAME_OVER'].includes(state.phase) && (
+          <ClueCrewHost state={state} secondsLeft={secondsLeft} pct={pct} sendAction={sendAction} />
+        )}
+
         {/* ===== FAKER ===== */}
         {state.phase === 'TASK_DELIVERY' && state.gameType === 'the-faker' && (
           <div className="host-faker-delivery phase-enter center-stack">
@@ -1240,7 +1246,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
             {secondsLeft !== null && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '600px', width: '100%', margin: '0 auto 1rem' }}>
                 <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-red)' }} /></div>
-                <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
+                <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.floor(Math.ceil(secondsLeft) / 60)}:{String(Math.ceil(secondsLeft) % 60).padStart(2, '0')}</div>
               </div>
             )}
             {/* Compact so all 16 locations fit above the score ticker on a 720p TV. */}
@@ -1562,29 +1568,31 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         )}
 
         {/* ===== EMOJI TELEPHONE ===== */}
-        {state.gameType === 'emoji-telephone' && (state.phase === 'TRANSLATE' || state.phase === 'GUESS' || state.phase === 'SHOWCASE' || state.phase === 'VOTING') && (
+        {state.gameType === 'emoji-telephone' && (state.phase === 'TRANSLATE' || state.phase === 'GUESS' || state.phase === 'REVEAL') && (
           <div className="center-stack phase-enter" style={{ maxWidth: '1000px', width: '100%' }}>
             <div className="host-phase-title">
               <EmojiText text={state.phase === 'TRANSLATE'
-                ? '🔗 Step 1: Translate Into Emojis!'
-                : state.phase === 'GUESS'
-                ? '🕵️ Step 2: Decode the Emojis!'
-                : state.phase === 'SHOWCASE'
-                ? `🎬 Chain ${state.hostData.round || 1} of ${state.hostData.totalRounds}`
-                : '🏆 Vote for the Funniest Chain!'} />
+                ? '🔗 Step 1: Turn Your Phrase Into Emojis!'
+                : `🕵️ Clue ${state.hostData.round || 1} of ${state.hostData.totalRounds}`} />
             </div>
-            {(state.hostData.subMessage || state.hostData.message) && (
+            {state.phase !== 'REVEAL' && (state.hostData.subMessage || state.hostData.message) && (
               <p className="host-prompting-sub">{state.hostData.subMessage || state.hostData.message}</p>
             )}
-            {secondsLeft !== null && (
+            {secondsLeft !== null && state.phase !== 'REVEAL' && (
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0.5rem auto 1rem' }}>
                 <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-green)' }} /></div>
                 <div style={{ fontSize: '1.8rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
               </div>
             )}
+            {state.phase === 'GUESS' && (
+              <div className="party-card" style={{ maxWidth: 'none', width: '100%', padding: '1.5rem', textAlign: 'center', marginBottom: '1rem' }}>
+                <div style={{ fontSize: '0.9rem', color: 'var(--party-cyan)', textTransform: 'uppercase', fontWeight: 800 }}>{state.hostData.authorName}’s clue</div>
+                <div style={{ fontSize: '4.5rem', lineHeight: 1.2, marginTop: '0.35rem', overflowWrap: 'anywhere' }}>{state.hostData.emojis}</div>
+              </div>
+            )}
             {(state.phase === 'TRANSLATE' || state.phase === 'GUESS') && (
               <div className="host-player-status-grid">
-                {seated.map((p: any) => {
+                {seated.filter((p: any) => state.phase !== 'GUESS' || p.id !== state.hostData.authorId).map((p: any) => {
                   const done = state.playerData?.[p.id]?.submitted;
                   return (
                     <div key={p.id} className="host-player-status">
@@ -1595,54 +1603,35 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
                 })}
               </div>
             )}
-            {state.phase === 'SHOWCASE' && state.hostData.chain && (
-              // Side by side on a TV so the punchline (the guess) is never pushed below the fold.
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '1rem', width: '100%', marginTop: '0.5rem', alignItems: 'stretch' }}>
-                <div className="party-card" style={{ maxWidth: 'none', padding: '1.25rem', textAlign: 'center' }}>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)', textTransform: 'uppercase', fontWeight: 800 }}>Original Prompt</div>
-                  <div style={{ fontSize: '1.6rem', fontWeight: 900, marginTop: '0.25rem' }}>"{state.hostData.chain.originPrompt}"</div>
-                </div>
-                <div className="party-card" style={{ maxWidth: 'none', padding: '1.25rem', textAlign: 'center' }}>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--party-cyan)', textTransform: 'uppercase', fontWeight: 800 }}>
-                    Translated by {state.hostData.chain.translatorName}
-                  </div>
-                  <div style={{ fontSize: '2.6rem', lineHeight: 1.25, marginTop: '0.35rem', overflowWrap: 'anywhere' }}>{state.hostData.chain.emojis}</div>
-                </div>
-                <div className="party-card" style={{ maxWidth: 'none', padding: '1.25rem', textAlign: 'center', border: '3px solid var(--party-yellow)' }}>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--party-yellow)', textTransform: 'uppercase', fontWeight: 800 }}>
-                    Decoded by {state.hostData.chain.guesserName}
-                  </div>
-                  <div style={{ fontSize: '1.7rem', fontWeight: 900, marginTop: '0.25rem', overflowWrap: 'anywhere' }}>"{state.hostData.chain.guess}"</div>
-                </div>
-              </div>
-            )}
-            {state.phase === 'VOTING' && state.hostData.chains && (
-              <>
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', width: '100%' }}>
-                  {state.hostData.chains.map((c: any) => (
-                    <div key={c.id} className="party-card" style={{ padding: '1rem', textAlign: 'center' }}>
-                      <div style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)' }}>"{c.originPrompt}"</div>
-                      <div style={{ fontSize: '1.9rem', lineHeight: 1.25, margin: '0.35rem 0', overflowWrap: 'anywhere' }}>{c.emojis}</div>
-                      <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--party-yellow)' }}>"{c.guess}"</div>
-                      <div style={{ fontSize: '0.75rem', color: 'var(--party-text-muted)', marginTop: '0.25rem' }}>
-                        {c.translatorName} → {c.guesserName}
-                      </div>
+            {state.phase === 'REVEAL' && state.hostData.reveal && (() => {
+              const r = state.hostData.reveal;
+              return (
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', width: '100%', marginTop: '0.5rem', alignItems: 'start' }}>
+                  <div className="party-card" style={{ maxWidth: 'none', padding: '1.25rem', textAlign: 'center', border: '3px solid var(--party-yellow)' }}>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--party-cyan)', textTransform: 'uppercase', fontWeight: 800 }}>{r.authorName}’s clue</div>
+                    <div style={{ fontSize: '3rem', lineHeight: 1.2, margin: '0.35rem 0', overflowWrap: 'anywhere' }}>{r.emojis}</div>
+                    <div style={{ fontSize: '0.85rem', color: 'var(--party-yellow)', textTransform: 'uppercase', fontWeight: 800 }}>The phrase was</div>
+                    <div style={{ fontSize: '1.8rem', fontWeight: 900, marginTop: '0.25rem', overflowWrap: 'anywhere' }}>“{r.phrase}”</div>
+                    <div style={{ marginTop: '0.6rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>
+                      {r.cracked ? `${r.authorName} +${r.authorPoints}: ${r.cracked} cracked it` : `Nobody cracked ${r.authorName}’s clue`}
                     </div>
-                  ))}
-                </div>
-                <div className="host-player-status-grid" style={{ marginTop: '1rem' }}>
-                  {seated.map((p: any) => {
-                    const done = state.playerData?.[p.id]?.voted;
-                    return (
-                      <div key={p.id} className="host-player-status">
-                        <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                        <span>{p.name}</span>
+                  </div>
+                  <div className="party-card" style={{ maxWidth: 'none', padding: '1rem 1.25rem' }}>
+                    {r.guesses.length === 0 && <div style={{ color: 'var(--party-text-muted)', fontWeight: 800, textAlign: 'center' }}>No guesses</div>}
+                    {r.guesses.map((g: any) => (
+                      <div key={g.playerId} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--party-border)' }}>
+                        <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                          <strong>{g.name}</strong> <span style={{ color: 'var(--party-text-muted)' }}>“{g.guess}”</span>
+                        </span>
+                        <span style={{ fontWeight: 900, whiteSpace: 'nowrap', color: g.exact ? 'var(--party-green)' : g.points ? 'var(--party-yellow)' : 'var(--party-text-muted)' }}>
+                          {g.exact ? '🎯 ' : ''}+{g.points}
+                        </span>
                       </div>
-                    );
-                  })}
+                    ))}
+                  </div>
                 </div>
-              </>
-            )}
+              );
+            })()}
           </div>
         )}
 

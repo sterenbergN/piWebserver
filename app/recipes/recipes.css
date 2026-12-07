@@ -1802,6 +1802,7 @@ button.rc-pill-label { cursor: pointer; }
 span.rc-source-chip { cursor: default; }
 .rc-source-chip button { padding: 0 0.1rem 0 0.25rem; background: none; border: none; color: inherit; font-size: 1rem; line-height: 1; cursor: pointer; }
 .rc-notepad-empty { padding: 1.1rem 0; color: var(--muted); font-size: 0.92rem; line-height: 1.5; }
+.rc-shop-legend { margin: 0.25rem 0 0.5rem; color: var(--muted); font-size: 0.82rem; line-height: 1.45; }
 
 .rc-aisle { padding-top: 0.6rem; }
 .rc-aisle h3 {

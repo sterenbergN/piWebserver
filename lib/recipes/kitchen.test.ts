@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   aisleFor,
+  listItemAisle,
+  shoppingSections,
   applyKitchenAction,
   buildGroceryRunChorePayload,
   buildPrepSession,
@@ -569,4 +571,26 @@ test('filterNewChores skips matching open chores by normalized name + due date a
   const foundRun = findOpenGroceryRunChore(existing, '2026-10-29');
   assert.equal(foundRun?.id, 'e3');
   assert.equal(findOpenGroceryRunChore(existing, '2026-10-30'), undefined);
+});
+
+// Things typed onto the shopping list all sat in one "Also" pile at the end. They're now filed
+// into the same aisles as the recipes' ingredients, with non-food under Household.
+test('typed list items go to their aisle, among the recipe ingredients', () => {
+  assert.equal(listItemAisle('bananas'), 'Produce');
+  assert.equal(listItemAisle('2 lbs ground beef'), 'Meat & seafood');
+  assert.equal(listItemAisle('Paper towels'), 'Household');
+  assert.equal(listItemAisle('birthday card'), 'Other');
+  const groups = [
+    { aisle: 'Produce', items: [{ key: 'onion', name: 'Onion' }] },
+    { aisle: 'Spices', items: [{ key: 'cumin', name: 'Cumin' }] },
+  ] as unknown as Parameters<typeof shoppingSections>[0];
+  const sections = shoppingSections(groups, [
+    { id: '1', text: 'birthday card' },
+    { id: '2', text: 'bananas' },
+    { id: '3', text: 'Paper towels' },
+    { id: '4', text: 'milk' },
+  ]);
+  assert.deepEqual(sections.map((s) => s.aisle), ['Produce', 'Dairy & eggs', 'Spices', 'Household', 'Other'], 'store order, empty aisles left out');
+  assert.deepEqual(sections[0].extras.map((e) => e.text), ['bananas']);
+  assert.equal(sections[0].items.length, 1, 'next to the recipe’s onion');
 });
