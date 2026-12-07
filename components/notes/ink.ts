@@ -4,6 +4,7 @@ import type { getStroke, StrokePoint } from 'perfect-freehand';
 import { outlineFromPoints, outlineOfLine, type Ends } from '@/lib/notes/smooth';
 import { boundsOf, turnedBounds, unpackPoints, type Box } from '@/lib/notes/geometry';
 import type { ImageElement, MarkElement, MarkRole, PageElement, StrokeElement, StrokeStyle, TextElement, TextFont } from '@/lib/notes/items';
+import { layoutMarkdown, type MdLayout, type RunFont } from '@/lib/notes/markdown';
 
 // Turning strokes into shapes on a canvas. A stroke's outline comes from perfect-freehand, as
 // a filled shape, so it's the same at any zoom, and the wet line under the pencil is drawn by
@@ -164,6 +165,21 @@ export const FONT_STACKS: Record<TextFont, string> = {
 
 export const TEXT_LINE_HEIGHT = 1.3;
 
+type TextLook = Pick<TextElement, 'text' | 'w' | 'size' | 'font' | 'bold' | 'italic' | 'md'>;
+
+/** The canvas font for one run of a Markdown box: its own font, or monospace for code. */
+export const runFont = (font: TextFont, run: RunFont, scale = 1) =>
+  `${run.italic ? 'italic ' : ''}${run.bold ? '700 ' : ''}${run.size * scale}px ${FONT_STACKS[run.mono ? 'mono' : font]}`;
+
+/** A Markdown box's lines, measured with the canvas, the same for the screen and an exported PDF. */
+export function markdownLayout(element: TextLook): MdLayout {
+  const ctx = measuring();
+  return layoutMarkdown(element.text, element, (text, run) => {
+    ctx.font = runFont(element.font, run);
+    return ctx.measureText(text).width;
+  }, TEXT_LINE_HEIGHT);
+}
+
 export const textFont = (element: Pick<TextElement, 'size' | 'font' | 'bold' | 'italic'>, scale = 1) =>
   `${element.italic ? 'italic ' : ''}${element.bold ? '700 ' : ''}${element.size * scale}px ${FONT_STACKS[element.font]}`;
 
@@ -175,6 +191,10 @@ function measuring() {
 
 /** Where a text box's words are: its box can be far wider than what's written in it. */
 export function textBox(element: TextElement): Box & { rot: number } {
+  if (element.md) {
+    const layout = markdownLayout(element);
+    return { x: element.x, y: element.y, w: layout.width, h: layout.height, rot: element.rot };
+  }
   const lines = layoutText(element);
   const ctx = measuring();
   ctx.font = textFont(element);
@@ -212,7 +232,8 @@ export function layoutText(element: Pick<TextElement, 'text' | 'w' | 'size' | 'f
   return lines;
 }
 
-export const textHeight = (element: Pick<TextElement, 'text' | 'w' | 'size' | 'font' | 'bold' | 'italic'>) => layoutText(element).length * element.size * TEXT_LINE_HEIGHT;
+export const textHeight = (element: TextLook) =>
+  element.md ? markdownLayout(element).height : layoutText(element).length * element.size * TEXT_LINE_HEIGHT;
 
 /** Turned about their middle, so a box's x and y stay where they'd be without the turn. */
 function withTurn(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number; rot: number }, draw: () => void) {
@@ -227,8 +248,66 @@ function withTurn(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w:
   ctx.restore();
 }
 
+/** Where a line's baseline sits below its top: the spare height of the line goes half above, as in a textarea. */
+export const baselineIn = (height: number, size: number) => (height - size) / 2 + size * 0.82;
+
+function drawMarkdown(ctx: CanvasRenderingContext2D, element: TextElement) {
+  const layout = markdownLayout(element);
+  ctx.fillStyle = element.color;
+  ctx.strokeStyle = element.color;
+  ctx.textBaseline = 'alphabetic';
+  ctx.textAlign = 'left';
+  for (const line of layout.lines) {
+    const top = element.y + line.top;
+    const baseline = top + baselineIn(line.height, line.size);
+    const deco = line.deco;
+    if (deco?.kind === 'code') {
+      ctx.globalAlpha = 0.09;
+      ctx.fillRect(element.x, top, element.w, line.height);
+      ctx.globalAlpha = 1;
+    } else if (deco?.kind === 'quote') {
+      ctx.globalAlpha = 0.45;
+      ctx.fillRect(element.x + deco.x, top, Math.max(1.5, line.size * 0.15), line.height);
+      ctx.globalAlpha = 1;
+    } else if (deco?.kind === 'rule') {
+      ctx.globalAlpha = 0.4;
+      ctx.fillRect(element.x, top + line.height / 2, element.w, 1);
+      ctx.globalAlpha = 1;
+    } else if (deco?.kind === 'marker') {
+      ctx.font = runFont(element.font, deco.font);
+      ctx.fillText(deco.text, element.x + deco.x, baseline);
+    } else if (deco?.kind === 'task') {
+      const y = baseline - deco.size * 0.9;
+      ctx.lineWidth = Math.max(1, line.size * 0.08);
+      ctx.strokeRect(element.x + deco.x, y, deco.size, deco.size);
+      if (deco.done) {
+        ctx.beginPath();
+        ctx.moveTo(element.x + deco.x + deco.size * 0.2, y + deco.size * 0.52);
+        ctx.lineTo(element.x + deco.x + deco.size * 0.42, y + deco.size * 0.75);
+        ctx.lineTo(element.x + deco.x + deco.size * 0.82, y + deco.size * 0.25);
+        ctx.stroke();
+      }
+    }
+    for (const run of line.runs) {
+      ctx.font = runFont(element.font, run.font);
+      const x = element.x + run.x;
+      const w = ctx.measureText(run.text.trimEnd()).width;
+      if (run.code && deco?.kind !== 'code') {
+        ctx.globalAlpha = 0.1;
+        ctx.fillRect(x - 1, baseline - run.font.size * 0.85, w + 2, run.font.size * 1.1);
+        ctx.globalAlpha = 1;
+      }
+      ctx.fillText(run.text, x, baseline);
+      const thick = Math.max(0.75, run.font.size * 0.06);
+      if (run.link) ctx.fillRect(x, baseline + run.font.size * 0.12, w, thick);
+      if (run.strike) ctx.fillRect(x, baseline - run.font.size * 0.3, w, thick);
+    }
+  }
+}
+
 export function drawText(ctx: CanvasRenderingContext2D, element: TextElement) {
   withTurn(ctx, element, () => {
+    if (element.md) { drawMarkdown(ctx, element); return; }
     ctx.font = textFont(element);
     ctx.fillStyle = element.color;
     ctx.textBaseline = 'alphabetic';

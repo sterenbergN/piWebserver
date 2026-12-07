@@ -26,7 +26,8 @@ import { Assets, drawElement, drawElements, drawPaper, sortForDrawing } from './
 
 export type ToolName = 'pen' | 'marker' | 'eraser' | 'lasso' | 'shape' | 'text' | 'tape' | 'hand';
 export type EraserMode = 'partial' | 'stroke' | 'marker';
-export type TextStyle = { size: number; color: string; font: TextFont; bold: boolean; italic: boolean; align: 'left' | 'center' | 'right' };
+/** `md`: typed as Markdown and shown formatted. Optional, so tools saved before it existed still load. */
+export type TextStyle = { size: number; color: string; font: TextFont; bold: boolean; italic: boolean; align: 'left' | 'center' | 'right'; md?: boolean };
 
 export type Tools = {
   tool: ToolName;
@@ -2590,6 +2591,7 @@ export class NoteCanvas {
       id: newId(), kind: 'text', x: px, y: py - (style.size * TEXT_LINE_HEIGHT) / 2, w: Math.max(60, w), h: style.size * TEXT_LINE_HEIGHT, rot: 0,
       text: '', size: style.size, color: style.color, font: style.font,
       ...(style.bold ? { bold: true } : {}), ...(style.italic ? { italic: true } : {}), ...(style.align !== 'left' ? { align: style.align } : {}),
+      ...(style.md ? { md: true } : {}),
       createdAt: now, updatedAt: now,
     };
     this.openEditor(rect.page.id, element, true);
@@ -2613,7 +2615,7 @@ export class NoteCanvas {
     box.addEventListener('input', this.onEditorInput);
     grip.addEventListener('pointerdown', this.onGripDown);
     this.positionEditor();
-    this.events.onEditing({ size: element.size, color: element.color, font: element.font, bold: !!element.bold, italic: !!element.italic, align: element.align ?? 'left' });
+    this.events.onEditing({ size: element.size, color: element.color, font: element.font, bold: !!element.bold, italic: !!element.italic, align: element.align ?? 'left', md: !!element.md });
     box.focus({ preventScroll: true });
     box.setSelectionRange(box.value.length, box.value.length);
     // Once the keyboard is up, make sure what you're typing isn't under it.
@@ -2693,7 +2695,7 @@ export class NoteCanvas {
   setTextStyle(style: TextStyle) {
     const editing = this.editing;
     if (!editing) return;
-    editing.element = { ...editing.element, size: style.size, color: style.color, font: style.font, bold: style.bold || undefined, italic: style.italic || undefined, align: style.align === 'left' ? undefined : style.align };
+    editing.element = { ...editing.element, size: style.size, color: style.color, font: style.font, bold: style.bold || undefined, italic: style.italic || undefined, align: style.align === 'left' ? undefined : style.align, md: style.md || undefined };
     this.positionEditor();
     editing.box.focus({ preventScroll: true });
   }

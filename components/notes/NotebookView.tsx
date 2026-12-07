@@ -879,6 +879,16 @@ function TextOptions({ style, onChange }: { style: TextStyle; onChange: (style: 
       </select>
       <button type="button" className={`nt-icon-btn is-small${style.bold ? ' is-on' : ''}`} aria-label="Bold" aria-pressed={style.bold} onClick={() => onChange({ ...style, bold: !style.bold })}><b>B</b></button>
       <button type="button" className={`nt-icon-btn is-small${style.italic ? ' is-on' : ''}`} aria-label="Italic" aria-pressed={style.italic} onClick={() => onChange({ ...style, italic: !style.italic })}><i>I</i></button>
+      <button
+        type="button"
+        className={`nt-icon-btn is-small nt-md-btn${style.md ? ' is-on' : ''}`}
+        aria-label="Markdown"
+        title="Markdown: type # for headings, - for lists, - [ ] for tasks, **bold**, `code`. It shows formatted once you finish typing."
+        aria-pressed={!!style.md}
+        onClick={() => onChange({ ...style, md: !style.md })}
+      >
+        M↓
+      </button>
       <div className="nt-tabs is-small">
         {([['left', 'Left'], ['center', 'Middle'], ['right', 'Right']] as const).map(([align, label]) => (
           <button key={align} type="button" className={style.align === align ? 'is-on' : ''} aria-pressed={style.align === align} onClick={() => onChange({ ...style, align })}>{label}</button>

@@ -4,7 +4,7 @@ import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib';
 import { isDark, type ImageElement, type PageElement, type PageRecord, type StrokeElement, type TextElement } from '@/lib/notes/items';
 import { markColors } from '@/lib/notes/templates';
 import { getElements, getFile } from './db';
-import { layoutText, MARKER_ALPHA, outlineCommands, outlineOf, strokePoints, TEXT_LINE_HEIGHT } from './ink';
+import { baselineIn, layoutText, markdownLayout, MARKER_ALPHA, outlineCommands, outlineOf, strokePoints, TEXT_LINE_HEIGHT } from './ink';
 import { Assets, marksFor, renderPage, sortForDrawing } from './paper';
 import { fetchFile } from './sync';
 
@@ -48,7 +48,7 @@ export async function exportPdf(notebook: string, title: string, pages: PageReco
   const pictures = new Map<string, PDFImage | null>();
   const assets = new Assets(notebook, () => {});
 
-  const fontFor = async (element: TextElement) => {
+  const fontFor = async (element: Pick<TextElement, 'font' | 'bold' | 'italic'>) => {
     const name = FONT_NAMES[element.font][(element.bold ? 1 : 0) + (element.italic ? 2 : 0)];
     let held = fonts.get(name);
     if (!held) {
@@ -132,7 +132,58 @@ export async function exportPdf(notebook: string, title: string, pages: PageReco
     }
   };
 
+  // A Markdown box, line by line as on the screen (markdownLayout), with each run in its own font.
+  const drawMarkdown = async (target: PDFPage, element: TextElement, ox: number, oy: number, pageH: number) => {
+    const c = rgbOf(element.color);
+    const ink = rgb(c.r, c.g, c.b);
+    const cx = element.x + element.w / 2;
+    const cy = element.y + element.h / 2;
+    const cos = Math.cos(element.rot);
+    const sin = Math.sin(element.rot);
+    const at = (lx: number, ly: number) => ({
+      x: ox + cx + (lx - cx) * cos - (ly - cy) * sin,
+      y: oy + pageH - (cy + (lx - cx) * sin + (ly - cy) * cos),
+    });
+    const rotate = degrees((-element.rot * 180) / Math.PI);
+    // A PDF rectangle hangs from its bottom-left corner, and turns about it like text does.
+    const rect = (x: number, y: number, w: number, h: number, opacity: number) =>
+      target.drawRectangle({ ...at(x, y + h), width: w, height: h, rotate, color: ink, opacity, borderWidth: 0 });
+    for (const line of markdownLayout(element).lines) {
+      const top = element.y + line.top;
+      const baseline = top + baselineIn(line.height, line.size);
+      const deco = line.deco;
+      if (deco?.kind === 'code') rect(element.x, top, element.w, line.height, 0.09);
+      else if (deco?.kind === 'quote') rect(element.x + deco.x, top, Math.max(1.5, line.size * 0.15), line.height, 0.45);
+      else if (deco?.kind === 'rule') rect(element.x, top + line.height / 2, element.w, 1, 0.4);
+      else if (deco?.kind === 'marker') {
+        const { font } = await fontFor({ font: element.font, bold: deco.font.bold, italic: deco.font.italic });
+        target.drawText(deco.text, { ...at(element.x + deco.x, baseline), size: deco.font.size, font, color: ink, rotate });
+      } else if (deco?.kind === 'task') {
+        const x = element.x + deco.x;
+        const y = baseline - deco.size * 0.9;
+        const thickness = Math.max(1, line.size * 0.08);
+        target.drawRectangle({ ...at(x, y + deco.size), width: deco.size, height: deco.size, rotate, borderColor: ink, borderWidth: thickness });
+        if (deco.done) {
+          target.drawLine({ start: at(x + deco.size * 0.2, y + deco.size * 0.52), end: at(x + deco.size * 0.42, y + deco.size * 0.75), thickness, color: ink });
+          target.drawLine({ start: at(x + deco.size * 0.42, y + deco.size * 0.75), end: at(x + deco.size * 0.82, y + deco.size * 0.25), thickness, color: ink });
+        }
+      }
+      for (const run of line.runs) {
+        const { font, known } = await fontFor({ font: run.font.mono ? 'mono' : element.font, bold: run.font.bold, italic: run.font.italic });
+        const text = [...run.text].map((char) => (known.has(char.codePointAt(0)!) ? char : '?')).join('');
+        const x = element.x + run.x;
+        const w = font.widthOfTextAtSize(text.trimEnd(), run.font.size);
+        if (run.code && deco?.kind !== 'code') rect(x - 1, baseline - run.font.size * 0.85, w + 2, run.font.size * 1.1, 0.1);
+        if (text.trim()) target.drawText(text, { ...at(x, baseline), size: run.font.size, font, color: ink, rotate });
+        const thick = Math.max(0.75, run.font.size * 0.06);
+        if (run.link) rect(x, baseline + run.font.size * 0.12, w, thick, 1);
+        if (run.strike) rect(x, baseline - run.font.size * 0.3, w, thick, 1);
+      }
+    }
+  };
+
   const drawText = async (target: PDFPage, element: TextElement, ox: number, oy: number, pageH: number) => {
+    if (element.md) return drawMarkdown(target, element, ox, oy, pageH);
     const { font, known } = await fontFor(element);
     const color = rgbOf(element.color);
     const lineHeight = element.size * TEXT_LINE_HEIGHT;

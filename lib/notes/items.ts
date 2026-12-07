@@ -143,6 +143,8 @@ export type TextElement = Synced & {
   kind: 'text';
   x: number; y: number; w: number; h: number; rot: number;
   text: string; size: number; color: string; font: TextFont; bold?: boolean; italic?: boolean; align?: 'left' | 'center' | 'right';
+  /** Typed as Markdown and shown formatted (lib/notes/markdown.ts). */
+  md?: boolean;
 };
 
 export type ImageElement = Synced & { kind: 'image'; x: number; y: number; w: number; h: number; rot: number; file: string; z?: number };
@@ -350,6 +352,7 @@ export function cleanElement(raw: unknown, now: number): PageElement | null {
     ...(r.bold === true ? { bold: true } : {}),
     ...(r.italic === true ? { italic: true } : {}),
     ...(r.align === 'center' || r.align === 'right' ? { align: r.align } : {}),
+    ...(r.md === true ? { md: true } : {}),
   };
 }
 
