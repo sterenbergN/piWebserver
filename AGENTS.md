@@ -52,6 +52,7 @@ Work like a lead engineer: split big jobs, run the pieces in parallel, and check
 - **iPhone sheets with a growing textarea:** don't `scrollIntoView` on `visualViewport` scroll events; iOS is scrolling to the caret and the two fight (typing froze). Cap the box to the visible height instead (`lib/tickets/sheet-fit.ts`).
 - **Full-screen apps hide the site footer** (Notes, Reader: `footer { display: none }`). Anything the footer opens must render outside it (`createPortal(…, document.body)`, as `FeedbackButton` does), or it opens unseen; `tests/feedback-sheet.test.ts` checks the feedback sheet.
 - **Pre-commit hook** lives in `.githooks/`. If `git config core.hooksPath` is empty in a checkout, it never runs: run the checks yourself (or set it to `.githooks`).
+- **Saving JSON data:** use `writeJsonAtomic` (`lib/json-store.ts`), not your own temp file and `fs.rename`. Windows refuses the rename (EPERM) while anything is reading the file, so on the dev PC saves were lost and a party test failed every run; the Pi never shows it.
 - **Tests:** `tsx --test` can't use top-level `await`. Tests that wait on background work should poll for the result rather than sleep a fixed time, which flakes when the whole suite runs.
 - **Windows shell:** long inline `python - <<'EOF'` scripts can fail with "unexpected EOF". Write the script to the scratchpad and run it instead. Heredocs through the Bash tool can also halve backslashes (`'\\#'` landed as `'\#'`): write anything with backslashes in it (regexes, escape tests) with Write/Edit, and use `String.raw` in tests.
 
