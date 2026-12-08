@@ -4,8 +4,8 @@ import { lowerKey } from '@/lib/keys';
 import type { StrokePoint } from 'perfect-freehand';
 import { detailAt, smoothLine, startSmoothing, type Smoothing } from '@/lib/notes/smooth';
 import {
-  boundsOf, boxesTouch, eraseFromStroke, lassoCatchesBox, lassoCatchesStroke, moveBox, movePoint, movePoints, NO_MOVE, packPoints, pointInBox, recognizeShape, scratchOutTargets, shapeFromDrag, strokeTouches, unionBoxes,
-  type Box, type Move, type ShapeKind,
+  boundsOf, boxesTouch, eraseFromStroke, lassoCatchesBox, lassoCatchesStroke, moveBox, movePoint, movePoints, NO_MOVE, packPoints, pointInBox, recognizeShape, scratchOutTargets, shapeFromDrag, stretchMove, strokeTouches, unionBoxes,
+  type Box, type Move, type ShapeKind, type Side,
 } from '@/lib/notes/geometry';
 import { isDark, MAX_STROKE_POINTS, type ImageElement, type MarkElement, type MarkRole, type MarkTarget, type PageElement, type PageRecord, type StrokeElement, type StrokeStyle, type TextElement, type TextFont } from '@/lib/notes/items';
 import { isFormField } from '@/lib/notes/fields';
@@ -26,6 +26,8 @@ import { Assets, drawElement, drawElements, drawPaper, sortForDrawing } from './
 // that land while the pencil is down or just after it lifts are a palm, and are ignored.
 
 export type ToolName = 'pen' | 'marker' | 'eraser' | 'lasso' | 'shape' | 'text' | 'tape' | 'hand';
+/** One key to a tool, on a keyboard. The settings panel lists these, so it can't fall behind. */
+export const KEY_TOOLS: Record<string, ToolName> = { p: 'pen', h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' };
 export type EraserMode = 'partial' | 'stroke' | 'marker';
 /** `md`: typed as Markdown and shown formatted. Optional, so tools saved before it existed still load. */
 export type TextStyle = { size: number; color: string; font: TextFont; bold: boolean; italic: boolean; align: 'left' | 'center' | 'right'; md?: boolean };
@@ -144,7 +146,7 @@ type Selection = {
   ids: Set<string>;
   box: Box;
   move: Move;
-  drag: { pointer: number; kind: 'move' | 'scale' | 'rotate'; startX: number; startY: number; start: Move; startAngle: number; startDistance: number; moved: boolean } | null;
+  drag: { pointer: number; kind: 'move' | 'scale' | 'rotate' | 'stretch'; side?: Side; editOnTap?: boolean; startX: number; startY: number; start: Move; startAngle: number; startDistance: number; moved: boolean } | null;
 };
 
 type Editing = { page: string; element: TextElement; isNew: boolean; box: HTMLTextAreaElement; grip: HTMLDivElement };
@@ -575,7 +577,7 @@ export class NoteCanvas {
     const before = this.tools.tool;
     this.tools = tools;
     if (before !== tools.tool) {
-      if (before === 'lasso') this.commitSelection();
+      if (before === 'lasso' || before === 'text') this.commitSelection();
       if (before === 'text') this.finishEditing();
     }
   }
@@ -1091,7 +1093,9 @@ export class NoteCanvas {
     // Lifted off the page: everything drawn through the selection's move.
     ctx.save();
     ctx.translate(move.cx + move.dx, move.cy + move.dy);
-    ctx.transform(cos * move.scale, sin * move.scale, -sin * move.scale, cos * move.scale, 0, 0);
+    const along = move.scale * (move.sx ?? 1);
+    const down = move.scale * (move.sy ?? 1);
+    ctx.transform(cos * along, sin * along, -sin * down, cos * down, 0, 0);
     ctx.translate(-move.cx, -move.cy);
     for (const element of sortForDrawing(this.selectedElements())) drawElement(ctx, element, dark, this.assets, this.revealed);
     ctx.restore();
@@ -1111,6 +1115,13 @@ export class NoteCanvas {
     for (const [x, y] of corners) {
       ctx.beginPath();
       ctx.arc(x, y, handle, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    // Side handles stretch one way only, so a box can get wider without getting taller.
+    for (const [, x, y] of this.sideHandles()) {
+      ctx.beginPath();
+      ctx.rect(x - handle * 0.8, y - handle * 0.8, handle * 1.6, handle * 1.6);
       ctx.fill();
       ctx.stroke();
     }
@@ -1135,8 +1146,17 @@ export class NoteCanvas {
   private rotateHandle() {
     const { box, move } = this.selection!;
     const top = movePoint(box.x + box.w / 2, box.y, move);
-    const reach = movePoint(box.x + box.w / 2, box.y - 28 / (this.z * move.scale), move);
+    const reach = movePoint(box.x + box.w / 2, box.y - 28 / (this.z * move.scale * (move.sy ?? 1)), move);
     return [reach[0], reach[1], top[0], top[1]] as const;
+  }
+
+  /** The middle of each side, where its stretch handle is. */
+  private sideHandles(): [Side, number, number][] {
+    const { box, move } = this.selection!;
+    const midX = box.x + box.w / 2;
+    const midY = box.y + box.h / 2;
+    return ([['left', box.x, midY], ['right', box.x + box.w, midY], ['top', midX, box.y], ['bottom', midX, box.y + box.h]] as const)
+      .map(([side, x, y]) => [side, ...movePoint(x, y, move)] as [Side, number, number]);
   }
 
   private emitSelection() {
@@ -1226,7 +1246,7 @@ export class NoteCanvas {
     }
 
     // Fingers can always drag a selection, and tap it away.
-    if (this.selection && this.tool() === 'lasso' && this.startSelectionDrag(e, x, y)) return;
+    if (this.selection && (this.tool() === 'lasso' || this.tool() === 'text') && this.startSelectionDrag(e, x, y)) return;
     if (this.fingerWrites() && this.tool() !== 'hand' && this.tool() !== 'text') {
       this.startMark(e, x, y);
       return;
@@ -1264,6 +1284,14 @@ export class NoteCanvas {
       return;
     }
     if (tool === 'text') {
+      // A text box picked with the Text tool has the lasso's handles: drag them to move, resize
+      // or turn it, or press it again to type in it. A press anywhere else lets it go.
+      if (this.selection) {
+        if (this.startSelectionDrag(e, x, y)) return;
+        this.commitSelection();
+        this.penDown = false;
+        return;
+      }
       this.tapPointer = { pointer: e.pointerId, x, y, at: Date.now() };
       return;
     }
@@ -2165,8 +2193,8 @@ export class NoteCanvas {
       this.cameraMoved();
       return;
     }
-    const keyTools: Record<string, ToolName> = { p: 'pen', h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' };
-    if (keyTools[e.key]) this.events.onTool(keyTools[e.key]);
+    const tool = KEY_TOOLS[lowerKey(e)];
+    if (tool) this.events.onTool(tool);
   };
 
   undo() {
@@ -2243,11 +2271,20 @@ export class NoteCanvas {
       this.penDown = e.pointerType !== 'touch';
       return true;
     }
-    const w = selection.box.w * move.scale;
-    const h = selection.box.h * move.scale;
+    // Corners first, so a small selection still scales; the sides take a closer press.
+    const side = this.sideHandles().find(([, sx, sy]) => Math.hypot(px - sx, py - sy) < reach * 0.75);
+    if (side) {
+      selection.drag = { ...start, kind: 'stretch', side: side[0] };
+      this.penDown = e.pointerType !== 'touch';
+      return true;
+    }
+    const w = selection.box.w * move.scale * (move.sx ?? 1);
+    const h = selection.box.h * move.scale * (move.sy ?? 1);
     const [middleX, middleY] = movePoint(selection.box.x + selection.box.w / 2, selection.box.y + selection.box.h / 2, move);
     if (pointInBox(px, py, { x: middleX - w / 2, y: middleY - h / 2, w, h, rot: move.rot }, SELECT_PAD / this.z)) {
-      selection.drag = { ...start, kind: 'move' };
+      const held = this.selectedElements();
+      const editOnTap = this.tool() === 'text' && held.length === 1 && held[0].kind === 'text';
+      selection.drag = { ...start, kind: 'move', ...(editOnTap ? { editOnTap } : {}) };
       this.penDown = e.pointerType !== 'touch';
       return true;
     }
@@ -2268,6 +2305,8 @@ export class NoteCanvas {
     } else if (drag.kind === 'scale') {
       const scale = Math.max(0.05, drag.start.scale * (Math.hypot(px - center[0], py - center[1]) / Math.max(1, drag.startDistance)));
       selection.move = { ...drag.start, scale };
+    } else if (drag.kind === 'stretch') {
+      selection.move = stretchMove(drag.start, selection.box, drag.side!, [drag.startX, drag.startY], [px, py], 8 / this.z);
     } else {
       let rot = drag.start.rot + Math.atan2(py - center[1], px - center[0]) - drag.startAngle;
       // Close to square is meant to be square.
@@ -2284,6 +2323,7 @@ export class NoteCanvas {
     const drag = selection.drag;
     selection.drag = null;
     if (drag && !drag.moved) {
+      if (drag.editOnTap) { this.editSelectedText(); return; }
       this.requestLive();
       return;
     }
@@ -2291,7 +2331,8 @@ export class NoteCanvas {
   }
 
   private isIdentity(move: Move) {
-    return Math.abs(move.dx) < 0.01 && Math.abs(move.dy) < 0.01 && Math.abs(move.scale - 1) < 0.001 && Math.abs(move.rot) < 0.001;
+    return Math.abs(move.dx) < 0.01 && Math.abs(move.dy) < 0.01 && Math.abs(move.scale - 1) < 0.001 && Math.abs(move.rot) < 0.001
+      && Math.abs((move.sx ?? 1) - 1) < 0.001 && Math.abs((move.sy ?? 1) - 1) < 0.001;
   }
 
   /** Put a moved selection's new positions into the elements. It can land on another page. */
@@ -2328,9 +2369,14 @@ export class NoteCanvas {
         const placed = moveBox(element, move);
         placed.x += shiftX;
         placed.y += shiftY;
-        moved = element.kind === 'text'
-          ? { ...element, ...placed, size: Math.min(300, Math.max(4, element.size * move.scale)), updatedAt: now }
-          : { ...element, ...placed, updatedAt: now } as ImageElement;
+        if (element.kind === 'text') {
+          // Stretched, a text box wraps to its new width; its letters only grow with an even scale.
+          const size = Math.min(300, Math.max(4, element.size * move.scale));
+          const w = Math.max(20, placed.w);
+          moved = { ...element, ...placed, w, h: textHeight({ ...element, w, size }), size, updatedAt: now };
+        } else {
+          moved = { ...element, ...placed, updatedAt: now } as ImageElement;
+        }
       }
       if (samePage) {
         steps.push({ type: 'element', page, before: element, after: moved });
@@ -2582,7 +2628,7 @@ export class NoteCanvas {
     const [px, py] = this.toPage(rect, x, y);
     const existing = sortForDrawing(this.doc.elementsOf(rect.page.id)).reverse().find((element): element is TextElement => element.kind === 'text' && pointInBox(px, py, element, 4));
     if (existing) {
-      this.openEditor(rect.page.id, existing, false);
+      this.select(rect.page.id, [existing.id]);
       return;
     }
     const style = this.tools.text;

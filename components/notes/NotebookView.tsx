@@ -8,7 +8,7 @@ import type { ShapeKind } from '@/lib/notes/geometry';
 import { isDark, TEXT_FONTS, type MarkElement, type MarkRole, type Notebook, type PageRecord, type StrokeElement, type TextFont } from '@/lib/notes/items';
 import { getKv, getLibraryRecord, placeKey, putKv } from './db';
 import { NotebookDoc } from './doc';
-import { GESTURE_ACTIONS, GESTURES, NoteCanvas, noteClipboard, type EngineSettings, type GestureAction, type GestureName, type SelectionInfo, type TextStyle, type ToolName, type Tools } from './engine';
+import { GESTURE_ACTIONS, GESTURES, KEY_TOOLS, NoteCanvas, noteClipboard, type EngineSettings, type GestureAction, type GestureName, type SelectionInfo, type TextStyle, type ToolName, type Tools } from './engine';
 import { exportPdf, exportPng, parsePageRange, safeFileName, shareOrSave } from './export';
 import { ConnectDialog, Glyph, type ConnectRequest } from './Connect';
 import { linksToQuestion, missingTitleLinks, questionHref } from './daily';
@@ -847,6 +847,16 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
                   </label>
                   <ReadingStatus />
                   <PencilCheck engine={engine} />
+                  <div className="nt-label">Keyboard</div>
+                  <ul className="nt-gestures nt-keys">
+                    {Object.entries(KEY_TOOLS).map(([key, tool]) => (
+                      <li key={key}><strong><kbd>{key.toUpperCase()}</kbd> {TOOL_BUTTONS.find((b) => b.tool === tool)?.label.split(':')[0]}</strong></li>
+                    ))}
+                    <li><strong><kbd>Ctrl</kbd> <kbd>Z</kbd> / <kbd>Ctrl</kbd> <kbd>Y</kbd></strong><span>Undo, redo.</span></li>
+                    <li><strong><kbd>Ctrl</kbd> <kbd>C</kbd> <kbd>X</kbd> <kbd>D</kbd></strong><span>Copy, cut or duplicate what’s selected. <kbd>Delete</kbd> removes it.</span></li>
+                    <li><strong><kbd>Esc</kbd></strong><span>Lets go of what’s selected, or finishes typing.</span></li>
+                    <li><strong><kbd>←</kbd> <kbd>→</kbd> <kbd>Page Up</kbd> <kbd>Page Down</kbd></strong><span>Previous and next page. <kbd>↑</kbd> <kbd>↓</kbd> and <kbd>Space</kbd> scroll.</span></li>
+                  </ul>
                   <div className="nt-label">Quick gestures</div>
                   <ul className="nt-gestures">
                     <li><strong>Apple Pencil</strong><span>Always writes. Your palm can rest on the screen.</span></li>

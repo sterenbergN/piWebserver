@@ -162,16 +162,59 @@ export function lassoCatchesBox(box: Box, polygon: number[]) {
   return corners.filter(([x, y]) => pointInPolygon(x, y, polygon)).length >= 3;
 }
 
-/** Moved, scaled about and turned about a centre. Enough for everything the selection handles do. */
-export type Move = { dx: number; dy: number; scale: number; rot: number; cx: number; cy: number };
+/**
+ * Moved, scaled about and turned about a centre. Enough for everything the selection handles do.
+ * `sx` and `sy` stretch it along its own width and height (the side handles), before it turns.
+ */
+export type Move = { dx: number; dy: number; scale: number; rot: number; cx: number; cy: number; sx?: number; sy?: number };
 export const NO_MOVE: Move = { dx: 0, dy: 0, scale: 1, rot: 0, cx: 0, cy: 0 };
 
 export function movePoint(x: number, y: number, move: Move): [number, number] {
   const cos = Math.cos(move.rot);
   const sin = Math.sin(move.rot);
-  const rx = (x - move.cx) * move.scale;
-  const ry = (y - move.cy) * move.scale;
+  const rx = (x - move.cx) * move.scale * (move.sx ?? 1);
+  const ry = (y - move.cy) * move.scale * (move.sy ?? 1);
   return [move.cx + rx * cos - ry * sin + move.dx, move.cy + rx * sin + ry * cos + move.dy];
+}
+
+export type Side = 'left' | 'right' | 'top' | 'bottom';
+
+/**
+ * A side handle dragged from `from` to `to` (page points): the selection stretches that way only,
+ * and the opposite side stays where it was. It never gets narrower than `min`.
+ */
+export function stretchMove(start: Move, box: Box, side: Side, from: [number, number], to: [number, number], min: number): Move {
+  const across = side === 'left' || side === 'right';
+  // The selection's own width or height direction, after its turn.
+  const axis = across ? [Math.cos(start.rot), Math.sin(start.rot)] : [-Math.sin(start.rot), Math.cos(start.rot)];
+  const outward = side === 'right' || side === 'bottom' ? 1 : -1;
+  const pulled = ((to[0] - from[0]) * axis[0] + (to[1] - from[1]) * axis[1]) * outward;
+  const factor = start.scale * ((across ? start.sx : start.sy) ?? 1);
+  const was = (across ? box.w : box.h) * factor;
+  const now = Math.max(min, was + pulled);
+  const stretch = ((across ? start.sx : start.sy) ?? 1) * (was > 0 ? now / was : 1);
+  const next: Move = { ...start, ...(across ? { sx: stretch } : { sy: stretch }) };
+  // Keep the opposite side's middle where it was.
+  const midX = box.x + box.w / 2;
+  const midY = box.y + box.h / 2;
+  const fixed: [number, number] = side === 'right' ? [box.x, midY] : side === 'left' ? [box.x + box.w, midY] : side === 'bottom' ? [midX, box.y] : [midX, box.y + box.h];
+  const before = movePoint(fixed[0], fixed[1], start);
+  const after = movePoint(fixed[0], fixed[1], next);
+  return { ...next, dx: next.dx + before[0] - after[0], dy: next.dy + before[1] - after[1] };
+}
+
+/**
+ * How a stretch lands on something with its own turn: along its own width and height if it's
+ * square to the selection (a quarter turn swaps them), otherwise evenly, since a box can't slant.
+ */
+function stretchFor(rot: number, move: Move): [number, number] {
+  const sx = move.sx ?? 1;
+  const sy = move.sy ?? 1;
+  if (sx === sy) return [sx, sy];
+  const quarters = Math.round(rot / (Math.PI / 2));
+  if (Math.abs(rot - quarters * (Math.PI / 2)) < 0.02) return quarters % 2 ? [sy, sx] : [sx, sy];
+  const even = Math.sqrt(sx * sy);
+  return [even, even];
 }
 
 export function movePoints(pts: ArrayLike<number>, move: Move) {
@@ -188,8 +231,9 @@ export function movePoints(pts: ArrayLike<number>, move: Move) {
 /** A box (with its own turn) after a move: its centre goes where the move says, and it keeps its shape. */
 export function moveBox(box: { x: number; y: number; w: number; h: number; rot: number }, move: Move) {
   const [cx, cy] = movePoint(box.x + box.w / 2, box.y + box.h / 2, move);
-  const w = box.w * move.scale;
-  const h = box.h * move.scale;
+  const [sx, sy] = stretchFor(box.rot, move);
+  const w = box.w * move.scale * sx;
+  const h = box.h * move.scale * sy;
   return { x: cx - w / 2, y: cy - h / 2, w, h, rot: box.rot + move.rot };
 }
 
