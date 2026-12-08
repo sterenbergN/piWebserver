@@ -18,6 +18,7 @@ import { RecordingBar, RecordingsPanel, useRecorder } from './Recorder';
 import { keepNewFile, newFileId, scheduleSync, syncNow, watchNews, watchSync, type SyncState } from './sync';
 import { TemplateGrid, PaperSwatches } from './TemplatePicker';
 import FeedbackLink from '@/components/tickets/FeedbackLink';
+import { keepsTextFocus } from '@/lib/notes/fields';
 
 // A notebook, full screen: the canvas (engine.ts), with the toolbar, tool settings and panels
 // around it. The canvas draws outside React and tells this what's changed through its events.
@@ -672,7 +673,7 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
       )}
 
       {chrome && editing && (
-        <div className="nt-options" role="toolbar" aria-label="Text style" onPointerDown={(e) => e.preventDefault()}>
+        <div className="nt-options" role="toolbar" aria-label="Text style" onPointerDown={(e) => { if (keepsTextFocus(e.target as Element)) e.preventDefault(); }}>
           <TextOptions style={textStyle} onChange={setText} />
           <button type="button" className="nt-btn is-small is-primary" onClick={() => engine?.finishEditing()}>Done</button>
         </div>

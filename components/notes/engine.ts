@@ -8,6 +8,7 @@ import {
   type Box, type Move, type ShapeKind,
 } from '@/lib/notes/geometry';
 import { isDark, MAX_STROKE_POINTS, type ImageElement, type MarkElement, type MarkRole, type MarkTarget, type PageElement, type PageRecord, type StrokeElement, type StrokeStyle, type TextElement, type TextFont } from '@/lib/notes/items';
+import { isFormField } from '@/lib/notes/fields';
 import { newId, tombstone, type NotebookDoc, type Step } from './doc';
 import { setWriting } from './sync';
 import { drawStroke, drawWet, elementBox, markBox, FONT_STACKS, strokeBox, strokePoints, TEXT_LINE_HEIGHT, textFont, textHeight, textBox, drawWetStretch, STROKE_OPTIONS } from './ink';
@@ -2132,7 +2133,7 @@ export class NoteCanvas {
 
   private onKey = (e: KeyboardEvent) => {
     const target = e.target as HTMLElement | null;
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+    if (isFormField(target)) {
       if (e.key === 'Escape' && this.editing) this.finishEditing();
       return;
     }
