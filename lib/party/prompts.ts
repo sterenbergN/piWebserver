@@ -1,5 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
+import { writeJsonAtomic } from '@/lib/json-store';
 import { BUILT_IN_PACKS } from './prompt-packs';
 import {
   DEFAULT_BLUFF_FACTS,
@@ -340,10 +341,7 @@ export async function getPrompts(): Promise<PromptsData> {
 }
 
 export async function savePrompts(prompts: PromptsData): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const tmp = `${PROMPTS_FILE}.${process.pid}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(prompts, null, 2));
-  await fs.rename(tmp, PROMPTS_FILE);
+  await writeJsonAtomic(PROMPTS_FILE, prompts, true);
 }
 
 function shuffled<T>(list: T[]): T[] {

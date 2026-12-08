@@ -3,6 +3,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import { GameState, GameType } from './types';
 import { emitStateUpdate } from './emitter';
+import { writeJsonAtomic } from '@/lib/json-store';
 import { fakerLogic } from './games/the-faker';
 import { quipClashLogic } from './games/quip-clash';
 import { triviaDeathLogic } from './games/trivia-death';
@@ -115,13 +116,10 @@ export async function getGameState(roomCode: string): Promise<GameState | null> 
 }
 
 async function writeState(state: GameState) {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-  const file = roomPath(state.roomCode);
   // Atomic write: live streams read this file constantly and must never see
-  // a half-written JSON document.
-  const tmp = `${file}.${crypto.randomBytes(4).toString('hex')}.tmp`;
-  await fs.writeFile(tmp, JSON.stringify(state));
-  await fs.rename(tmp, file);
+  // a half-written JSON document. writeJsonAtomic also retries the rename that
+  // Windows refuses while a stream is reading the room.
+  await writeJsonAtomic(roomPath(state.roomCode), state);
 }
 
 export async function saveGameState(state: GameState): Promise<void> {
