@@ -53,7 +53,7 @@ Work like a lead engineer: split big jobs, run the pieces in parallel, and check
 - **Full-screen apps hide the site footer** (Notes, Reader: `footer { display: none }`). Anything the footer opens must render outside it (`createPortal(…, document.body)`, as `FeedbackButton` does), or it opens unseen; `tests/feedback-sheet.test.ts` checks the feedback sheet.
 - **Pre-commit hook** lives in `.githooks/`. If `git config core.hooksPath` is empty in a checkout, it never runs: run the checks yourself (or set it to `.githooks`).
 - **Tests:** `tsx --test` can't use top-level `await`. Tests that wait on background work should poll for the result rather than sleep a fixed time, which flakes when the whole suite runs.
-- **Windows shell:** long inline `python - <<'EOF'` scripts can fail with "unexpected EOF". Write the script to the scratchpad and run it instead.
+- **Windows shell:** long inline `python - <<'EOF'` scripts can fail with "unexpected EOF". Write the script to the scratchpad and run it instead. Heredocs through the Bash tool can also halve backslashes (`'\\#'` landed as `'\#'`): write anything with backslashes in it (regexes, escape tests) with Write/Edit, and use `String.raw` in tests.
 
 ## Feedback tickets
 

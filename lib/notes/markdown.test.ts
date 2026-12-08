@@ -62,3 +62,30 @@ test('a text box remembers it is Markdown when it syncs', () => {
   const plain = cleanElement(base, 1);
   assert.ok(plain && !('md' in plain));
 });
+
+// Headings stopped at ### (#### showed as plain text), and \# showed the backslash and still
+// made a heading of nothing: there was no way to type a literal Markdown character.
+test('headings go down to ######, each a step smaller', () => {
+  const blocks = parseMarkdown(['#### four', '##### five', '###### six', '####### seven'].join('\n'));
+  assert.deepEqual(blocks.map((b) => (b.kind === 'heading' ? b.level : b.kind)), [4, 5, 6, 'para']);
+  const sizes = layoutMarkdown('### 3\n#### 4\n##### 5\n###### 6', { w: 200, size: 10 }, measure, 1.3).lines.map((l) => l.size);
+  assert.ok(sizes.every((size, i) => i === 0 || size < sizes[i - 1]), `smaller each level: ${sizes}`);
+  assert.ok(sizes[3] >= 8, 'h6 stays readable');
+});
+
+test('a backslash shows the next Markdown character as typed', () => {
+  const text = (line: string) => parseMarkdown(line).map((b) => (b.kind === 'code' ? b.text : 'spans' in b ? b.spans.map((s) => s.text).join('') : b.kind));
+  // String.raw, so each backslash below is one the person typed.
+  assert.deepEqual(parseMarkdown(String.raw`\# not a heading`).map((b) => b.kind), ['para']);
+  assert.deepEqual(text(String.raw`\# not a heading`), ['# not a heading']);
+  assert.deepEqual(text(String.raw`\## nor this`), ['## nor this']);
+  assert.deepEqual(text(String.raw`\- not a list`), ['- not a list']);
+  assert.deepEqual(text(String.raw`1\. not a list`), ['1. not a list']);
+  assert.deepEqual(text(String.raw`\> not a quote`), ['> not a quote']);
+  assert.deepEqual(parseInline(String.raw`\*not italic\* and \*\*not bold\*\*`), [{ text: '*not italic* and **not bold**' }]);
+  assert.deepEqual(parseInline(String.raw`a \`tick\` and \[x\](y) and \\ one slash`), [{ text: String.raw`a ${'`'}tick${'`'} and [x](y) and \ one slash` }]);
+  assert.deepEqual(parseInline(String.raw`**bold \* star**`), [{ bold: true, text: 'bold * star' }]);
+  // Inside code a backslash is just a backslash, and so is one before a letter.
+  assert.deepEqual(parseInline(String.raw`${'`'}C:\#x${'`'} C:\Users`), [{ code: true, text: String.raw`C:\#x` }, { text: String.raw` C:\Users` }]);
+  assert.deepEqual(text('```\n' + String.raw`\# kept` + '\n```'), [String.raw`\# kept`]);
+});

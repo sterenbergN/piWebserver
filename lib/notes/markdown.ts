@@ -6,9 +6,10 @@
 
 export type MdStyle = { bold?: boolean; italic?: boolean; code?: boolean; strike?: boolean; link?: boolean };
 export type MdSpan = MdStyle & { text: string };
+export type HeadingLevel = 1 | 2 | 3 | 4 | 5 | 6;
 
 export type MdBlock =
-  | { kind: 'heading'; level: 1 | 2 | 3; spans: MdSpan[] }
+  | { kind: 'heading'; level: HeadingLevel; spans: MdSpan[] }
   | { kind: 'para'; spans: MdSpan[] }
   | { kind: 'item'; marker: string; indent: number; task?: { done: boolean }; spans: MdSpan[] }
   | { kind: 'quote'; spans: MdSpan[] }
@@ -17,19 +18,32 @@ export type MdBlock =
 
 const INLINE = /(\*\*|__)(?=\S)(.+?)(?<=\S)\1|(~~)(?=\S)(.+?)(?<=\S)~~|`([^`]+)`|\[([^\]]+)\]\(([^)\s]+)\)|(?<![\w*])\*(?=[^\s*])(.+?)(?<=[^\s*])\*(?!\*)|(?<![\w_])_(?=[^\s_])(.+?)(?<=[^\s_])_(?![\w_])/;
 
+// A backslash before punctuation shows that character as typed (\# is #, \* is *), as in
+// CommonMark. Escaped characters are held as private-use stand-ins while the line is read, so
+// no rule can see them, then let go: as the character alone, or with its backslash inside code.
+const ESCAPED = /\\([!-/:-@[-`{-~])/g;
+const HELD = 0xe000;
+const hold = (line: string) => line.replace(ESCAPED, (_, char: string) => String.fromCharCode(HELD + char.charCodeAt(0)));
+const release = (text: string, keepSlash: boolean) =>
+  text.replace(/[\ue000-\ue07f]/g, (held) => (keepSlash ? '\\' : '') + String.fromCharCode(held.charCodeAt(0) - HELD));
+
 /** Bold, italic, struck-out, `code` and [links](…) in one line. Anything unmatched stays as typed. */
 export function parseInline(line: string, outer: MdStyle = {}): MdSpan[] {
+  return spansOf(hold(line), outer).map((span) => ({ ...span, text: release(span.text, !!span.code) }));
+}
+
+function spansOf(line: string, outer: MdStyle): MdSpan[] {
   const spans: MdSpan[] = [];
   let rest = line;
   while (rest) {
     const m = INLINE.exec(rest);
     if (!m) { spans.push({ ...outer, text: rest }); break; }
     if (m.index) spans.push({ ...outer, text: rest.slice(0, m.index) });
-    if (m[1]) spans.push(...parseInline(m[2], { ...outer, bold: true }));
-    else if (m[3]) spans.push(...parseInline(m[4], { ...outer, strike: true }));
+    if (m[1]) spans.push(...spansOf(m[2], { ...outer, bold: true }));
+    else if (m[3]) spans.push(...spansOf(m[4], { ...outer, strike: true }));
     else if (m[5] !== undefined) spans.push({ ...outer, code: true, text: m[5] });
-    else if (m[6]) spans.push(...parseInline(m[6], { ...outer, link: true }));
-    else spans.push(...parseInline(m[8] ?? m[9], { ...outer, italic: true }));
+    else if (m[6]) spans.push(...spansOf(m[6], { ...outer, link: true }));
+    else spans.push(...spansOf(m[8] ?? m[9], { ...outer, italic: true }));
     rest = rest.slice(m.index + m[0].length);
   }
   return spans.filter((span) => span.text);
@@ -42,8 +56,8 @@ export function parseMarkdown(text: string): MdBlock[] {
     if (/^\s*```/.test(line)) { fenced = !fenced; continue; }
     if (fenced) { blocks.push({ kind: 'code', text: line }); continue; }
     let m: RegExpExecArray | null;
-    if ((m = /^(#{1,3})\s+(.*)$/.exec(line))) {
-      blocks.push({ kind: 'heading', level: m[1].length as 1 | 2 | 3, spans: parseInline(m[2]) });
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(line))) {
+      blocks.push({ kind: 'heading', level: m[1].length as HeadingLevel, spans: parseInline(m[2]) });
     } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) {
       blocks.push({ kind: 'rule' });
     } else if ((m = /^(\s*)([-*+]|\d{1,3}[.)])\s+(?:\[([ xX])\]\s+)?(.*)$/.exec(line))) {
@@ -77,7 +91,8 @@ export type MdLayout = { lines: MdLine[]; height: number; width: number };
 
 export type Measure = (text: string, font: RunFont) => number;
 
-const HEADING_SCALE = { 1: 1.6, 2: 1.3, 3: 1.12 } as const;
+/** Each level a step smaller; #### is the text's own size, and ##### and ###### go a little under it, still bold. */
+const HEADING_SCALE = { 1: 1.6, 2: 1.3, 3: 1.12, 4: 1, 5: 0.92, 6: 0.85 } as const;
 
 export function layoutMarkdown(
   text: string,

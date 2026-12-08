@@ -883,7 +883,7 @@ function TextOptions({ style, onChange }: { style: TextStyle; onChange: (style: 
         type="button"
         className={`nt-icon-btn is-small nt-md-btn${style.md ? ' is-on' : ''}`}
         aria-label="Markdown"
-        title="Markdown: type # for headings, - for lists, - [ ] for tasks, **bold**, `code`. It shows formatted once you finish typing."
+        title="Markdown: type # to ###### for headings, - for lists, - [ ] for tasks, **bold**, `code`, and \ before a character to show it as typed (\#). It shows formatted once you finish typing."
         aria-pressed={!!style.md}
         onClick={() => onChange({ ...style, md: !style.md })}
       >
