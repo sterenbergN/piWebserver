@@ -439,3 +439,6 @@
 .cf-guide-now small { color: var(--muted); font-variant-numeric: tabular-nums; }
 .cf-guide-now small.is-late { color: var(--warning); }
 .cf-guide-actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.6rem; }
+.cf-brew-pours { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.cf-brew-pours b { color: var(--foreground); font-weight: 600; }
+.cf-brew-pours small { font-size: inherit; opacity: 0.8; }

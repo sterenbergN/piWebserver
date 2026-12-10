@@ -181,3 +181,14 @@ export function pourTargets(form: Pick<BrewForm, 'method' | 'water' | 'bloomWate
   for (let k = 1; k <= n; k++) out.push({ label: `Pour ${k}`, g: Math.round(start + ((water - start) * k) / n) });
   return out;
 }
+
+/** A brew's timed pours for the log: "Bloom 0:40 · 40s · 45 g", "Pour 1 1:30 · 50s · 150 g". */
+export function pourLines(brew: Pick<Brew, 'method' | 'pourLog'>): { label: string; at: string; takes: string; grams?: string }[] {
+  const log = brew.pourLog ?? [];
+  return log.map((p, i) => ({
+    label: pourLabel(brew.method, i, log.length),
+    at: formatDuration(p.t),
+    takes: `${p.t - (i ? log[i - 1].t : 0)}s`,
+    ...(p.g ? { grams: `${p.g} g` } : {}),
+  }));
+}

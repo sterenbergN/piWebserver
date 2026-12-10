@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import {
   brewRatio, formatDuration, formatRatio, formatTemp, methodInfo, type Brew, type BrewDraft, type MethodId, recipeOf,
 } from '@/lib/coffee/model';
+import { pourLines } from '@/lib/coffee/form';
 import { isRated, overview } from '@/lib/coffee/stats';
 import { dayLabel, Stars, timeOfDay } from './ui';
 import type { CoffeeApi } from './useCoffee';
@@ -161,6 +162,13 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
           </span>
           <span className="cf-brew-sub">{[info.short, brewer?.name, bean?.roaster].filter(Boolean).join(' · ')}</span>
           <span className="cf-brew-facts">{facts.map((f) => <span key={f}>{f}</span>)}</span>
+          {!!brew.pourLog?.length && (
+            <span className="cf-brew-pours" aria-label="Pours">
+              {pourLines(brew).map((p) => (
+                <span key={p.label}><b>{p.label}</b> {p.at} <small>({p.takes})</small>{p.grams ? ` → ${p.grams}` : ''}</span>
+              ))}
+            </span>
+          )}
           {brew.tasteNotes.length > 0 && <span className="cf-brew-tags">{brew.tasteNotes.slice(0, 6).map((t) => <span key={t}>{t}</span>)}</span>}
         </span>
         <span className="cf-brew-side">

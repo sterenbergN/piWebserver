@@ -4,7 +4,7 @@ import {
   applyCoffeeAction, brewDefaults, capacityProblem, cleanBean, cleanBrew, cleanEquipment, describeScale, emptyCoffee, filterForBrewer,
   filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, recipeOf, shiftGrind, type CoffeeData,
 } from './model';
-import { brewFromForm, formFrom, pourTargets, timerResult } from './form';
+import { brewFromForm, formFrom, pourLines, pourTargets, timerResult } from './form';
 import { pourSteps } from './stats';
 
 // Beans with best-by dates, price and tasting notes (MPV9HoWz); grinders with their own scale,
@@ -173,4 +173,14 @@ test('stopping the timer fills the time, the bloom and the number of pours', () 
   });
   assert.deepEqual(timerResult({ method: 'v60' }, 60, [{ t: 30 }]), { brewTime: '1:00', pourLog: [{ t: 30 }], pours: '1' }, 'one mark is a pour, not a bloom');
   assert.deepEqual(timerResult({ method: 'french-press' }, 240, []), { brewTime: '4:00', pourLog: [] });
+});
+
+test('the brew log lists each pour: when it ended, how long it took and the weight (iTTtPcXw)', () => {
+  assert.deepEqual(pourLines({ method: 'v60', pourLog: [{ t: 40, g: 45 }, { t: 90, g: 150 }, { t: 135 }] }), [
+    { label: 'Bloom', at: '0:40', takes: '40s', grams: '45 g' },
+    { label: 'Pour 1', at: '1:30', takes: '50s', grams: '150 g' },
+    { label: 'Pour 2', at: '2:15', takes: '45s' },
+  ]);
+  assert.deepEqual(pourLines({ method: 'v60' }), []);
+  assert.deepEqual(pourLines({ method: 'french-press', pourLog: [{ t: 30, g: 500 }] }).map((p) => p.label), ['Pour 1']);
 });
