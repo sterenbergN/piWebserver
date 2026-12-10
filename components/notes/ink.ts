@@ -4,6 +4,7 @@ import type { getStroke, StrokePoint } from 'perfect-freehand';
 import { outlineFromPoints, outlineOfLine, type Ends } from '@/lib/notes/smooth';
 import { boundsOf, turnedBounds, unpackPoints, type Box } from '@/lib/notes/geometry';
 import type { ImageElement, MarkElement, MarkRole, PageElement, StrokeElement, StrokeStyle, TextElement, TextFont } from '@/lib/notes/items';
+import { frameHeight, isFramed, TEXT_BORDER_WIDTH, textInner } from '@/lib/notes/text-frame';
 import { layoutMarkdown, type MdLayout, type RunFont } from '@/lib/notes/markdown';
 
 // Turning strokes into shapes on a canvas. A stroke's outline comes from perfect-freehand, as
@@ -165,7 +166,17 @@ export const FONT_STACKS: Record<TextFont, string> = {
 
 export const TEXT_LINE_HEIGHT = 1.3;
 
-type TextLook = Pick<TextElement, 'text' | 'w' | 'size' | 'font' | 'bold' | 'italic' | 'md'>;
+type TextLook = Pick<TextElement, 'text' | 'w' | 'size' | 'font' | 'bold' | 'italic' | 'md' | 'fill' | 'border' | 'minH'>;
+
+/** The words of a box as laid out: inside its padding, if it has a fill or border. */
+export function textWords<T extends TextLook & { x?: number; y?: number }>(element: T): T {
+  if (!isFramed(element)) return element;
+  const inner = textInner({ ...element, x: element.x ?? 0, y: element.y ?? 0 });
+  return { ...element, x: inner.x, y: inner.y, w: inner.w } as T;
+}
+
+/** The corner rounding of a framed box, in points. */
+export const frameRadius = (box: { w: number; h: number }) => Math.max(0, Math.min(4, box.w / 4, box.h / 4));
 
 /** The canvas font for one run of a Markdown box: its own font, or monospace for code. */
 export const runFont = (font: TextFont, run: RunFont, scale = 1) =>
@@ -191,6 +202,8 @@ function measuring() {
 
 /** Where a text box's words are: its box can be far wider than what's written in it. */
 export function textBox(element: TextElement): Box & { rot: number } {
+  // A box you can see is all of it, not only its words.
+  if (isFramed(element)) return { x: element.x, y: element.y, w: element.w, h: element.h, rot: element.rot };
   if (element.md) {
     const layout = markdownLayout(element);
     return { x: element.x, y: element.y, w: layout.width, h: layout.height, rot: element.rot };
@@ -232,8 +245,41 @@ export function layoutText(element: Pick<TextElement, 'text' | 'w' | 'size' | 'f
   return lines;
 }
 
-export const textHeight = (element: TextLook) =>
-  element.md ? markdownLayout(element).height : layoutText(element).length * element.size * TEXT_LINE_HEIGHT;
+/** A text box's whole height: its words, the room round them if it's framed, and at least the height it was drawn to. */
+export function textHeight(element: TextLook) {
+  const words = textWords(element);
+  const content = words.md ? markdownLayout(words).height : layoutText(words).length * words.size * TEXT_LINE_HEIGHT;
+  return frameHeight(content, element);
+}
+
+/** A box's fill and border, under its words. */
+function drawFrame(ctx: CanvasRenderingContext2D, element: TextElement) {
+  if (!isFramed(element)) return;
+  const radius = frameRadius(element);
+  const shape = (inset: number) => {
+    ctx.beginPath();
+    const x = element.x + inset;
+    const y = element.y + inset;
+    const w = Math.max(0, element.w - inset * 2);
+    const h = Math.max(0, element.h - inset * 2);
+    if (ctx.roundRect) ctx.roundRect(x, y, w, h, Math.max(0, radius - inset));
+    else ctx.rect(x, y, w, h);
+  };
+  ctx.save();
+  if (element.fill) {
+    ctx.fillStyle = element.fill;
+    shape(0);
+    ctx.fill();
+  }
+  if (element.border) {
+    // Inside the box's edge, as the editor's inset shadow draws it while typing.
+    ctx.strokeStyle = element.border;
+    ctx.lineWidth = TEXT_BORDER_WIDTH;
+    shape(TEXT_BORDER_WIDTH / 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
 
 /** Turned about their middle, so a box's x and y stay where they'd be without the turn. */
 function withTurn(ctx: CanvasRenderingContext2D, box: { x: number; y: number; w: number; h: number; rot: number }, draw: () => void) {
@@ -305,8 +351,10 @@ function drawMarkdown(ctx: CanvasRenderingContext2D, element: TextElement) {
   }
 }
 
-export function drawText(ctx: CanvasRenderingContext2D, element: TextElement) {
-  withTurn(ctx, element, () => {
+export function drawText(ctx: CanvasRenderingContext2D, box: TextElement) {
+  withTurn(ctx, box, () => {
+    drawFrame(ctx, box);
+    const element = textWords(box);
     if (element.md) { drawMarkdown(ctx, element); return; }
     ctx.font = textFont(element);
     ctx.fillStyle = element.color;

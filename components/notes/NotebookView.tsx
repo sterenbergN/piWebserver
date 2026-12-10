@@ -19,6 +19,7 @@ import { keepNewFile, newFileId, scheduleSync, syncNow, watchNews, watchSync, ty
 import { TemplateGrid, PaperSwatches } from './TemplatePicker';
 import FeedbackLink from '@/components/tickets/FeedbackLink';
 import { keepsTextFocus } from '@/lib/notes/fields';
+import { TEXT_FILLS } from '@/lib/notes/text-frame';
 
 // A notebook, full screen: the canvas (engine.ts), with the toolbar, tool settings and panels
 // around it. The canvas draws outside React and tells this what's changed through its events.
@@ -119,15 +120,17 @@ const SHAPE_KINDS: { kind: 'auto' | ShapeKind; label: string }[] = [
   { kind: 'auto', label: 'Auto' }, { kind: 'line', label: 'Line' }, { kind: 'arrow', label: 'Arrow' }, { kind: 'rect', label: 'Box' }, { kind: 'ellipse', label: 'Oval' }, { kind: 'triangle', label: 'Triangle' },
 ];
 
+/** `value` empty: none of them is chosen (a text box's fill or border left off). */
 function Swatches({ colors, value, onPick }: { colors: string[]; value: string; onPick: (color: string) => void }) {
+  const known = !value || colors.includes(value.toLowerCase());
   return (
     <>
       {colors.map((color) => (
         <button key={color} type="button" className={`nt-swatch${value.toLowerCase() === color ? ' is-on' : ''}`} aria-label={`Colour ${color}`} aria-pressed={value.toLowerCase() === color} style={{ background: color }} onClick={() => onPick(color)} />
       ))}
-      <label className={`nt-swatch is-custom${colors.includes(value.toLowerCase()) ? '' : ' is-on'}`} style={{ background: colors.includes(value.toLowerCase()) ? undefined : value }} title="Any colour">
+      <label className={`nt-swatch is-custom${known ? '' : ' is-on'}`} style={{ background: known ? undefined : value }} title="Any colour">
         <span className="sr-only">Any colour</span>
-        <input type="color" value={value} onChange={(e) => onPick(e.target.value)} />
+        <input type="color" value={value || '#000000'} onChange={(e) => onPick(e.target.value)} />
       </label>
     </>
   );
@@ -172,6 +175,8 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   const [panel, setPanel] = useState<Panel>(null);
   const [selection, setSelection] = useState<SelectionInfo | null>(null);
   const [editing, setEditing] = useState<TextStyle | null>(null);
+  /** The text bar's fill or border colours, opened in a row under it. */
+  const [boxPicker, setBoxPicker] = useState(false);
   const [toast, setToast] = useState('');
   const [undoState, setUndoState] = useState({ undo: false, redo: false, paste: false });
   const [chrome, setChrome] = useState(true);
@@ -548,10 +553,15 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   };
 
   const setText = (next: TextStyle) => {
+    const before = editing ?? selection?.text ?? toolsRef.current.text;
     applyTools({ ...toolsRef.current, text: next });
     if (editing) {
       setEditing(next);
       engine?.setTextStyle(next);
+    } else if (selection?.text) {
+      // A text box picked with the Text tool takes what was just changed, as one step to undo.
+      const changed = (Object.keys({ ...before, ...next }) as (keyof TextStyle)[]).filter((key) => before[key] !== next[key]);
+      engine?.restyleSelectedText(next, changed);
     }
   };
 
@@ -566,7 +576,8 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   }, [selection]);
 
   const canvasTool = tools.tool;
-  const textStyle = editing ?? tools.text;
+  const textStyle = editing ?? selection?.text ?? tools.text;
+  const showBoxPicker = boxPicker && chrome && (editing || (optionsOpen && canvasTool === 'text'));
   const totalPages = pageCount;
   const title = info?.title ?? 'Notebook';
 
@@ -668,14 +679,20 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
               <span className="nt-options-note">Cover an answer, then tap it to peek.</span>
             </>
           )}
-          {canvasTool === 'text' && <TextOptions style={textStyle} onChange={setText} />}
+          {canvasTool === 'text' && <TextOptions style={textStyle} onChange={setText} boxOpen={boxPicker} onBox={() => setBoxPicker((open) => !open)} />}
         </div>
       )}
 
       {chrome && editing && (
         <div className="nt-options" role="toolbar" aria-label="Text style" onPointerDown={(e) => { if (keepsTextFocus(e.target as Element)) e.preventDefault(); }}>
-          <TextOptions style={textStyle} onChange={setText} />
-          <button type="button" className="nt-btn is-small is-primary" onClick={() => engine?.finishEditing()}>Done</button>
+          <TextOptions style={textStyle} onChange={setText} boxOpen={boxPicker} onBox={() => setBoxPicker((open) => !open)} />
+          <button type="button" className="nt-btn is-small is-primary nt-options-done" onClick={() => engine?.finishEditing()}>Done</button>
+        </div>
+      )}
+
+      {showBoxPicker && (
+        <div className="nt-options is-sub" role="toolbar" aria-label="Box fill and border" onPointerDown={(e) => { if (editing && keepsTextFocus(e.target as Element)) e.preventDefault(); }}>
+          <BoxPicker style={textStyle} onChange={setText} />
         </div>
       )}
 
@@ -878,7 +895,38 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   );
 }
 
-function TextOptions({ style, onChange }: { style: TextStyle; onChange: (style: TextStyle) => void }) {
+type FramePart = 'fill' | 'border';
+const FRAME_LABELS: Record<FramePart, string> = { fill: 'Fill', border: 'Border' };
+
+/** The text bar's button for a box's fill and border: a little box that looks like it. */
+function BoxButton({ style, open, onClick }: { style: TextStyle; open: boolean; onClick: () => void }) {
+  const label = `Box: fill ${style.fill ?? 'none'}, border ${style.border ?? 'none'}`;
+  return (
+    <button type="button" className={`nt-icon-btn is-small nt-frame-btn${open ? ' is-on' : ''}`} aria-label={label} title="Box fill and border" aria-expanded={open} onClick={onClick}>
+      <span className={`nt-frame-chip${style.fill || style.border ? '' : ' is-none'}`} style={{ ...(style.fill ? { background: style.fill } : {}), ...(style.border ? { borderColor: style.border } : {}) }}>A</span>
+    </button>
+  );
+}
+
+/** None, or one of the colours, for a text box's fill and for its border: a row each. */
+function BoxPicker({ style, onChange }: { style: TextStyle; onChange: (style: TextStyle) => void }) {
+  return (
+    <>
+      {(['fill', 'border'] as const).map((part) => {
+        const value = style[part] ?? '';
+        return (
+          <div key={part} className="nt-frame-row" role="group" aria-label={FRAME_LABELS[part]}>
+            <span className="nt-options-note is-label">{FRAME_LABELS[part]}</span>
+            <button type="button" className={`nt-swatch is-none${value ? '' : ' is-on'}`} aria-label={`No ${part}`} title={`No ${part}`} aria-pressed={!value} onClick={() => onChange({ ...style, [part]: undefined })} />
+            <Swatches colors={part === 'fill' ? TEXT_FILLS : PEN_COLORS} value={value} onPick={(color) => onChange({ ...style, [part]: color })} />
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+function TextOptions({ style, onChange, boxOpen, onBox }: { style: TextStyle; onChange: (style: TextStyle) => void; boxOpen: boolean; onBox: () => void }) {
   const FONT_LABELS: Record<TextFont, string> = { sans: 'Sans', serif: 'Serif', mono: 'Mono', hand: 'Hand' };
   return (
     <>
@@ -907,6 +955,7 @@ function TextOptions({ style, onChange }: { style: TextStyle; onChange: (style: 
       </div>
       <span className="nt-bar-gap" />
       <Swatches colors={PEN_COLORS} value={style.color} onPick={(color) => onChange({ ...style, color })} />
+      <BoxButton style={style} open={boxOpen} onClick={onBox} />
     </>
   );
 }

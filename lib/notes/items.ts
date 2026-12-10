@@ -11,6 +11,7 @@
 
 import { isId } from '@/lib/reader/items';
 import { cleanDetail } from './smooth';
+import { cleanMinH } from './text-frame';
 
 export { isId };
 
@@ -145,6 +146,11 @@ export type TextElement = Synced & {
   text: string; size: number; color: string; font: TextFont; bold?: boolean; italic?: boolean; align?: 'left' | 'center' | 'right';
   /** Typed as Markdown and shown formatted (lib/notes/markdown.ts). */
   md?: boolean;
+  /** A colour behind the words, and a line round the box (lib/notes/text-frame.ts). Either gives the words some room. */
+  fill?: string;
+  border?: string;
+  /** The height it was drawn to: it stays at least this tall however little is written in it. */
+  minH?: number;
 };
 
 export type ImageElement = Synced & { kind: 'image'; x: number; y: number; w: number; h: number; rot: number; file: string; z?: number };
@@ -353,6 +359,9 @@ export function cleanElement(raw: unknown, now: number): PageElement | null {
     ...(r.italic === true ? { italic: true } : {}),
     ...(r.align === 'center' || r.align === 'right' ? { align: r.align } : {}),
     ...(r.md === true ? { md: true } : {}),
+    ...(isColor(r.fill) ? { fill: r.fill } : {}),
+    ...(isColor(r.border) ? { border: r.border } : {}),
+    ...(cleanMinH(r.minH) ? { minH: cleanMinH(r.minH) } : {}),
   };
 }
 

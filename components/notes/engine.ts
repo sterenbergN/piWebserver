@@ -7,11 +7,12 @@ import {
   boundsOf, boxesTouch, eraseFromStroke, lassoCatchesBox, lassoCatchesStroke, moveBox, movePoint, movePoints, NO_MOVE, packPoints, pointInBox, recognizeShape, scratchOutTargets, shapeFromDrag, stretchMove, strokeTouches, unionBoxes,
   type Box, type Move, type ShapeKind, type Side,
 } from '@/lib/notes/geometry';
-import { isDark, MAX_STROKE_POINTS, type ImageElement, type MarkElement, type MarkRole, type MarkTarget, type PageElement, type PageRecord, type StrokeElement, type StrokeStyle, type TextElement, type TextFont } from '@/lib/notes/items';
+import { BOX_DRAG_PIXELS, boxFromDrag, frameHeight, isFramed, resizedMinH, TEXT_BORDER_WIDTH, textPad } from '@/lib/notes/text-frame';
+import { isColor, isDark, MAX_STROKE_POINTS, type ImageElement, type MarkElement, type MarkRole, type MarkTarget, type PageElement, type PageRecord, type StrokeElement, type StrokeStyle, type TextElement, type TextFont } from '@/lib/notes/items';
 import { isFormField } from '@/lib/notes/fields';
 import { newId, tombstone, type NotebookDoc, type Step } from './doc';
 import { setWriting } from './sync';
-import { drawStroke, drawWet, elementBox, markBox, FONT_STACKS, strokeBox, strokePoints, TEXT_LINE_HEIGHT, textFont, textHeight, textBox, drawWetStretch, STROKE_OPTIONS } from './ink';
+import { drawStroke, drawWet, elementBox, frameRadius, markBox, FONT_STACKS, strokeBox, strokePoints, TEXT_LINE_HEIGHT, textFont, textHeight, textBox, drawWetStretch, STROKE_OPTIONS } from './ink';
 import { Assets, drawElement, drawElements, drawPaper, sortForDrawing } from './paper';
 
 // The notebook on screen. Everything is drawn in screen space on two canvases the size of the
@@ -30,7 +31,28 @@ export type ToolName = 'pen' | 'marker' | 'eraser' | 'lasso' | 'shape' | 'text' 
 export const KEY_TOOLS: Record<string, ToolName> = { p: 'pen', h: 'marker', e: 'eraser', l: 'lasso', s: 'shape', t: 'text' };
 export type EraserMode = 'partial' | 'stroke' | 'marker';
 /** `md`: typed as Markdown and shown formatted. Optional, so tools saved before it existed still load. */
-export type TextStyle = { size: number; color: string; font: TextFont; bold: boolean; italic: boolean; align: 'left' | 'center' | 'right'; md?: boolean };
+export type TextStyle = {
+  size: number; color: string; font: TextFont; bold: boolean; italic: boolean; align: 'left' | 'center' | 'right'; md?: boolean;
+  /** A colour behind the words and a line round the box: none when left out. */
+  fill?: string; border?: string;
+};
+
+/** How a text box looks, as the text bar shows it. */
+export const styleOfText = (element: TextElement): TextStyle => ({
+  size: element.size, color: element.color, font: element.font, bold: !!element.bold, italic: !!element.italic, align: element.align ?? 'left', md: !!element.md,
+  ...(element.fill ? { fill: element.fill } : {}), ...(element.border ? { border: element.border } : {}),
+});
+
+/** A text box given a look from the text bar. Only what's set is kept, as a fresh box would have it. */
+function withStyle(element: TextElement, style: TextStyle): TextElement {
+  const { bold: _b, italic: _i, align: _a, md: _m, fill: _f, border: _r, ...rest } = element;
+  return {
+    ...rest, size: style.size, color: style.color, font: style.font,
+    ...(style.bold ? { bold: true } : {}), ...(style.italic ? { italic: true } : {}), ...(style.align !== 'left' ? { align: style.align } : {}),
+    ...(style.md ? { md: true } : {}),
+    ...(isColor(style.fill) ? { fill: style.fill } : {}), ...(isColor(style.border) ? { border: style.border } : {}),
+  };
+}
 
 export type Tools = {
   tool: ToolName;
@@ -64,7 +86,11 @@ export type EngineSettings = {
   swipeNewPage: boolean;
 };
 
-export type SelectionInfo = { count: number; rect: Box; hasImage: boolean; hasText: boolean; hasStroke: boolean; mark: MarkElement | null };
+export type SelectionInfo = {
+  count: number; rect: Box; hasImage: boolean; hasText: boolean; hasStroke: boolean; mark: MarkElement | null;
+  /** The look of the one text box selected, for the text bar to show and change. */
+  text: TextStyle | null;
+};
 
 export type EngineEvents = {
   onPage: (index: number) => void;
@@ -200,7 +226,8 @@ export class NoteCanvas {
   private scratchedPointer: number | null = null;
   private erasing: { pointer: number; page: PageRecord; lastX: number; lastY: number; steps: Step[] } | null = null;
   private lasso: { pointer: number; page: PageRecord; points: number[] } | null = null;
-  private tapPointer: { pointer: number; x: number; y: number; at: number } | null = null;
+  /** A press with the Text tool: a tap places a text box, a drag draws one (`box`, in page space). */
+  private tapPointer: { pointer: number; x: number; y: number; at: number; box?: { page: PageRecord; x0: number; y0: number; x1: number; y1: number } } | null = null;
   private selection: Selection | null = null;
   private editing: Editing | null = null;
   private revealed = new Set<string>();
@@ -1022,9 +1049,34 @@ export class NoteCanvas {
       }
     }
 
+    if (this.tapPointer?.box) this.paintTextBoxDraft(ctx, this.tapPointer.box);
     if (this.selection) this.paintSelection(ctx);
     if (this.playback) this.paintPlayback(ctx);
     if (this.flashing) this.paintFlash(ctx);
+  }
+
+  /** A text box being drawn with the Text tool: its fill, if it'll have one, and a dashed edge. */
+  private paintTextBoxDraft(ctx: CanvasRenderingContext2D, draft: { page: PageRecord; x0: number; y0: number; x1: number; y1: number }) {
+    const rect = this.rectOf(draft.page.id);
+    if (!rect) return;
+    const box = boxFromDrag(draft.x0, draft.y0, draft.x1, draft.y1, rect.page);
+    const { fill, border } = this.tools.text;
+    this.pageTransform(ctx, rect);
+    ctx.save();
+    if (isColor(fill)) {
+      ctx.fillStyle = fill;
+      ctx.fillRect(box.x, box.y, box.w, box.h);
+    }
+    if (isColor(border)) {
+      ctx.strokeStyle = border;
+      ctx.lineWidth = TEXT_BORDER_WIDTH;
+      ctx.strokeRect(box.x + TEXT_BORDER_WIDTH / 2, box.y + TEXT_BORDER_WIDTH / 2, box.w - TEXT_BORDER_WIDTH, box.h - TEXT_BORDER_WIDTH);
+    }
+    ctx.lineWidth = 1.2 / this.z;
+    ctx.setLineDash([5 / this.z, 4 / this.z]);
+    ctx.strokeStyle = '#2f6fed';
+    ctx.strokeRect(box.x, box.y, box.w, box.h);
+    ctx.restore();
   }
 
   private flashing: { page: string; box: Box; until: number } | null = null;
@@ -1174,6 +1226,7 @@ export class NoteCanvas {
       hasText: elements.some((e) => e.kind === 'text'),
       hasStroke: elements.some((e) => e.kind === 'stroke'),
       mark: elements.length === 1 && elements[0].kind === 'mark' ? elements[0] : null,
+      text: elements.length === 1 && elements[0].kind === 'text' ? styleOfText(elements[0]) : null,
     });
   }
 
@@ -1260,8 +1313,8 @@ export class NoteCanvas {
   }
 
   private isMarking(penOnly = false) {
-    if (penOnly) return (!!this.wet && !this.wet.isFinger) || (!!this.erasing && this.penDown) || (!!this.lasso && this.penDown) || (!!this.selection?.drag && this.penDown) || (this.scratchedPointer !== null && this.penDown);
-    return !!this.wet || !!this.erasing || !!this.lasso || !!this.selection?.drag || this.scratchedPointer !== null;
+    if (penOnly) return (!!this.wet && !this.wet.isFinger) || (!!this.erasing && this.penDown) || (!!this.lasso && this.penDown) || (!!this.selection?.drag && this.penDown) || (this.scratchedPointer !== null && this.penDown) || (!!this.tapPointer && this.penDown);
+    return !!this.wet || !!this.erasing || !!this.lasso || !!this.selection?.drag || this.scratchedPointer !== null || !!this.tapPointer;
   }
 
   private penDown = false;
@@ -1582,6 +1635,7 @@ export class NoteCanvas {
     this.wet = null;
     this.scratchedPointer = null;
     this.lasso = null;
+    this.tapPointer = null;
     if (this.erasing) this.discardErasing();
     this.requestPaint();
   }
@@ -1670,6 +1724,7 @@ export class NoteCanvas {
       this.requestLive();
       return;
     }
+    if (this.tapPointer?.pointer === e.pointerId) { this.dragTextBox(x, y); return; }
     if (!touch) return;
     if (this.fingerHold?.pointer === e.pointerId && Math.hypot(touch.x - touch.startX, touch.y - touch.startY) > TAP_PIXELS) this.cancelFingerHold();
     if (this.pinch && this.touches.size >= 2) {
@@ -1781,6 +1836,11 @@ export class NoteCanvas {
       this.tapPointer = null;
       this.penDown = false;
       const { x, y } = this.position(e);
+      if (tap.box) {
+        this.requestLive();
+        if (!cancelled) this.drawnTextBox(tap.box);
+        return;
+      }
       if (!cancelled && Math.hypot(x - tap.x, y - tap.y) < TAP_PIXELS * 2) this.placeText(x, y);
       return;
     }
@@ -2373,7 +2433,11 @@ export class NoteCanvas {
           // Stretched, a text box wraps to its new width; its letters only grow with an even scale.
           const size = Math.min(300, Math.max(4, element.size * move.scale));
           const w = Math.max(20, placed.w);
-          moved = { ...element, ...placed, w, h: textHeight({ ...element, w, size }), size, updatedAt: now };
+          // A box drawn to a height keeps it, scaled; pulling its top or bottom sets one.
+          const minH = resizedMinH(element, move.scale, element.h > 0 ? placed.h / (element.h * move.scale) : 1);
+          const { minH: _minH, ...rest } = element;
+          const sized: TextElement = { ...rest, ...placed, w, size, ...(minH ? { minH } : {}) };
+          moved = { ...sized, h: textHeight(sized), updatedAt: now };
         } else {
           moved = { ...element, ...placed, updatedAt: now } as ImageElement;
         }
@@ -2597,6 +2661,30 @@ export class NoteCanvas {
     this.openEditor(page, this.doc.element(page, element.id) as TextElement, false);
   }
 
+  /** A new look for the selected text boxes, from the text bar: only what was changed there. */
+  restyleSelectedText(style: TextStyle, changed: (keyof TextStyle)[]) {
+    if (!this.selection || !changed.length) return;
+    this.bakeSelection(true);
+    const selection = this.selection;
+    if (!selection) return;
+    const now = Date.now();
+    const steps: Step[] = [];
+    for (const element of this.selectedElements()) {
+      if (element.kind !== 'text') continue;
+      const own = styleOfText(element);
+      const next = { ...own } as Record<keyof TextStyle, unknown>;
+      for (const key of changed) next[key] = style[key];
+      const restyled = withStyle(element, next as TextStyle);
+      steps.push({ type: 'element', page: selection.page, before: element, after: { ...restyled, h: textHeight(restyled), updatedAt: now } });
+    }
+    if (!steps.length) return;
+    const ids = [...selection.ids];
+    this.selection = null;
+    this.doc.apply(steps);
+    this.select(selection.page, ids);
+    this.events.onUndoState();
+  }
+
   /** Put a picture on the current page, and select it so it can be placed. */
   insertImage(file: string, naturalW: number, naturalH: number) {
     const rect = this.rects[Math.max(0, this.currentIndex)];
@@ -2634,14 +2722,46 @@ export class NoteCanvas {
     const style = this.tools.text;
     const now = Date.now();
     const w = Math.min(rect.page.w - px - 12, Math.max(220, rect.page.w * 0.5));
-    const element: TextElement = {
-      id: newId(), kind: 'text', x: px, y: py - (style.size * TEXT_LINE_HEIGHT) / 2, w: Math.max(60, w), h: style.size * TEXT_LINE_HEIGHT, rot: 0,
+    const pad = textPad({ size: style.size, fill: isColor(style.fill) ? style.fill : undefined, border: isColor(style.border) ? style.border : undefined });
+    const h = style.size * TEXT_LINE_HEIGHT + pad * 2;
+    const element = withStyle({
+      id: newId(), kind: 'text', x: px, y: py - h / 2, w: Math.max(60, w), h, rot: 0,
       text: '', size: style.size, color: style.color, font: style.font,
-      ...(style.bold ? { bold: true } : {}), ...(style.italic ? { italic: true } : {}), ...(style.align !== 'left' ? { align: style.align } : {}),
-      ...(style.md ? { md: true } : {}),
       createdAt: now, updatedAt: now,
-    };
+    }, style);
     this.openEditor(rect.page.id, element, true);
+  }
+
+  /** A press with the Text tool that's moving: past a few pixels on empty paper, it's drawing a box. */
+  private dragTextBox(x: number, y: number) {
+    const tap = this.tapPointer!;
+    if (!tap.box) {
+      if (Math.hypot(x - tap.x, y - tap.y) < BOX_DRAG_PIXELS) return;
+      const rect = this.pageAt(tap.x, tap.y);
+      if (!rect) return;
+      const [px, py] = this.toPage(rect, tap.x, tap.y);
+      // Pressing on a text box that's there already is for that box, not for a new one.
+      if (this.doc.elementsOf(rect.page.id).some((element) => element.kind === 'text' && pointInBox(px, py, element, 4))) return;
+      tap.box = { page: rect.page, x0: px, y0: py, x1: px, y1: py };
+    }
+    const rect = this.rectOf(tap.box.page.id);
+    if (!rect) return;
+    [tap.box.x1, tap.box.y1] = this.toPage(rect, x, y);
+    this.requestLive();
+  }
+
+  /** A box drawn with the Text tool, opened for typing: as wide as drawn, and never shorter than drawn. */
+  private drawnTextBox(draft: { page: PageRecord; x0: number; y0: number; x1: number; y1: number }) {
+    if (this.editing) { this.finishEditing(); return; }
+    const page = this.rectOf(draft.page.id)?.page ?? draft.page;
+    const box = boxFromDrag(draft.x0, draft.y0, draft.x1, draft.y1, page);
+    const now = Date.now();
+    const style = this.tools.text;
+    const element = withStyle({
+      id: newId(), kind: 'text', x: box.x, y: box.y, w: box.w, h: box.h, minH: box.h, rot: 0,
+      text: '', size: style.size, color: style.color, font: style.font, createdAt: now, updatedAt: now,
+    }, style);
+    this.openEditor(page.id, { ...element, h: textHeight(element) }, true);
   }
 
   private openEditor(page: string, element: TextElement, isNew: boolean) {
@@ -2652,6 +2772,8 @@ export class NoteCanvas {
     box.setAttribute('aria-label', 'Text box');
     box.spellcheck = true;
     box.autocapitalize = 'sentences';
+    // One row when empty, so it's as tall as its words (a textarea starts two rows tall), as on the page.
+    box.rows = 1;
     const grip = document.createElement('div');
     grip.className = 'nt-text-grip';
     grip.setAttribute('aria-hidden', 'true');
@@ -2662,7 +2784,7 @@ export class NoteCanvas {
     box.addEventListener('input', this.onEditorInput);
     grip.addEventListener('pointerdown', this.onGripDown);
     this.positionEditor();
-    this.events.onEditing({ size: element.size, color: element.color, font: element.font, bold: !!element.bold, italic: !!element.italic, align: element.align ?? 'left', md: !!element.md });
+    this.events.onEditing(styleOfText(element));
     box.focus({ preventScroll: true });
     box.setSelectionRange(box.value.length, box.value.length);
     // Once the keyboard is up, make sure what you're typing isn't under it.
@@ -2723,26 +2845,36 @@ export class NoteCanvas {
     const { element, box, grip } = editing;
     const x = (rect.x + element.x) * this.z + this.camX;
     const y = (rect.y + element.y) * this.z + this.camY;
+    // A framed box looks the same while it's typed in as once it's done: its fill, its border
+    // (drawn inside its edge, so it takes no room) and the room round the words.
+    const pad = textPad(element) * this.z;
     box.style.left = `${x}px`;
     box.style.top = `${y}px`;
-    box.style.width = `${element.w * this.z}px`;
+    box.style.width = `${Math.max(1, element.w * this.z - pad * 2)}px`;
+    box.style.padding = pad ? `${pad}px` : '';
+    box.style.background = element.fill ?? '';
+    box.style.boxShadow = element.border ? `inset 0 0 0 ${TEXT_BORDER_WIDTH * this.z}px ${element.border}` : '';
+    box.style.borderRadius = isFramed(element) ? `${frameRadius(element) * this.z}px` : '';
     box.style.font = textFont(element, this.z);
     box.style.lineHeight = String(TEXT_LINE_HEIGHT);
     box.style.color = element.color;
     box.style.textAlign = element.align ?? 'left';
     box.style.fontFamily = FONT_STACKS[element.font];
     box.style.height = 'auto';
-    box.style.height = `${Math.max(box.scrollHeight, element.size * TEXT_LINE_HEIGHT * this.z)}px`;
+    // The words' height (scrollHeight counts the padding too), and never less than the box was drawn.
+    const words = Math.max(box.scrollHeight - pad * 2, element.size * TEXT_LINE_HEIGHT * this.z);
+    const content = frameHeight(words / this.z, element) * this.z - pad * 2;
+    box.style.height = `${content}px`;
     grip.style.left = `${x + element.w * this.z}px`;
     grip.style.top = `${y}px`;
-    grip.style.height = box.style.height;
+    grip.style.height = `${content + pad * 2}px`;
   }
 
   /** New look for what's being typed, from the bar above the keyboard. */
   setTextStyle(style: TextStyle) {
     const editing = this.editing;
     if (!editing) return;
-    editing.element = { ...editing.element, size: style.size, color: style.color, font: style.font, bold: style.bold || undefined, italic: style.italic || undefined, align: style.align === 'left' ? undefined : style.align, md: style.md || undefined };
+    editing.element = withStyle(editing.element, style);
     this.positionEditor();
     editing.box.focus({ preventScroll: true });
   }

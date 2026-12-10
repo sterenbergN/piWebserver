@@ -4,7 +4,8 @@ import type { PDFFont, PDFImage, PDFPage } from 'pdf-lib';
 import { isDark, type ImageElement, type PageElement, type PageRecord, type StrokeElement, type TextElement } from '@/lib/notes/items';
 import { markColors } from '@/lib/notes/templates';
 import { getElements, getFile } from './db';
-import { baselineIn, layoutText, markdownLayout, MARKER_ALPHA, outlineCommands, outlineOf, strokePoints, TEXT_LINE_HEIGHT } from './ink';
+import { TEXT_BORDER_WIDTH } from '@/lib/notes/text-frame';
+import { baselineIn, frameRadius, layoutText, markdownLayout, MARKER_ALPHA, outlineCommands, outlineOf, strokePoints, TEXT_LINE_HEIGHT, textWords } from './ink';
 import { Assets, marksFor, renderPage, sortForDrawing } from './paper';
 import { fetchFile } from './sync';
 
@@ -132,12 +133,33 @@ export async function exportPdf(notebook: string, title: string, pages: PageReco
     }
   };
 
+  /** A box's fill and border, as one rounded shape turned about the box's middle like the canvas does. */
+  const drawFrame = (target: PDFPage, box: TextElement, ox: number, oy: number, pageH: number) => {
+    if (!box.fill && !box.border) return;
+    const inset = box.border ? TEXT_BORDER_WIDTH / 2 : 0;
+    const w = Math.max(0, box.w - inset * 2);
+    const h = Math.max(0, box.h - inset * 2);
+    const r = Math.max(0, frameRadius(box) - inset);
+    // Drawn about the middle (the path's y runs down, as on the page), so it turns the same way the words do.
+    const [left, top] = [-w / 2, -h / 2];
+    const path = `M ${left + r} ${top} H ${left + w - r} Q ${left + w} ${top} ${left + w} ${top + r} V ${top + h - r} Q ${left + w} ${top + h} ${left + w - r} ${top + h} H ${left + r} Q ${left} ${top + h} ${left} ${top + h - r} V ${top + r} Q ${left} ${top} ${left + r} ${top} Z`;
+    const fill = box.fill ? rgbOf(box.fill) : null;
+    const line = box.border ? rgbOf(box.border) : null;
+    target.drawSvgPath(path, {
+      x: ox + box.x + box.w / 2, y: oy + pageH - (box.y + box.h / 2), rotate: degrees((-box.rot * 180) / Math.PI),
+      ...(fill ? { color: rgb(fill.r, fill.g, fill.b) } : {}),
+      ...(line ? { borderColor: rgb(line.r, line.g, line.b), borderWidth: TEXT_BORDER_WIDTH } : { borderWidth: 0 }),
+    });
+  };
+
   // A Markdown box, line by line as on the screen (markdownLayout), with each run in its own font.
-  const drawMarkdown = async (target: PDFPage, element: TextElement, ox: number, oy: number, pageH: number) => {
+  const drawMarkdown = async (target: PDFPage, box: TextElement, ox: number, oy: number, pageH: number) => {
+    const element = textWords(box);
     const c = rgbOf(element.color);
     const ink = rgb(c.r, c.g, c.b);
-    const cx = element.x + element.w / 2;
-    const cy = element.y + element.h / 2;
+    // Turned about the middle of the whole box, padding and all, as on the screen.
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
     const cos = Math.cos(element.rot);
     const sin = Math.sin(element.rot);
     const at = (lx: number, ly: number) => ({
@@ -182,14 +204,16 @@ export async function exportPdf(notebook: string, title: string, pages: PageReco
     }
   };
 
-  const drawText = async (target: PDFPage, element: TextElement, ox: number, oy: number, pageH: number) => {
-    if (element.md) return drawMarkdown(target, element, ox, oy, pageH);
+  const drawText = async (target: PDFPage, box: TextElement, ox: number, oy: number, pageH: number) => {
+    drawFrame(target, box, ox, oy, pageH);
+    if (box.md) return drawMarkdown(target, box, ox, oy, pageH);
+    const element = textWords(box);
     const { font, known } = await fontFor(element);
     const color = rgbOf(element.color);
     const lineHeight = element.size * TEXT_LINE_HEIGHT;
     const baseline = (lineHeight - element.size) / 2 + element.size * 0.82;
-    const cx = element.x + element.w / 2;
-    const cy = element.y + element.h / 2;
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
     const cos = Math.cos(element.rot);
     const sin = Math.sin(element.rot);
     layoutText(element).forEach((line, i) => {
