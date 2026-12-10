@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { brewFromForm, formFrom, formProblem, formRatio, type BrewForm } from '@/lib/coffee/form';
+import { brewFromForm, formFrom, formProblem, formRatio, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
   grindNumber, grindStep, methodInfo, METHODS, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
@@ -117,6 +117,7 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
         {brewer?.cups && <p className="cf-sub">{brewer.name} makes {describeCups(brewer.cups)}.</p>}
         <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />
         {has('temp') && info.kind !== 'cold' && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
+        <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />
         {has('filter') && (
           <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
             newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
@@ -196,16 +197,8 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
             pours={form.pourLog}
             plan={form.pourPlan}
             onPours={(pourLog) => set({ pourLog })}
-            onStop={(total, pourLog) => {
-              const bloomMark = has('bloom') && pourLog.length > 1 ? pourLog[0] : undefined;
-              const pours = pourLog.length - (bloomMark ? 1 : 0);
-              set({
-                brewTime: formatDuration(total),
-                pourLog,
-                ...(bloomMark ? { bloomTime: String(bloomMark.t), ...(bloomMark.g ? { bloomWater: String(bloomMark.g) } : {}) } : {}),
-                ...(has('pours') && pours > 0 ? { pours: String(pours) } : {}),
-              });
-            }}
+            method={form.method}
+            onStop={(total, pourLog) => set(timerResult(form, total, pourLog))}
           />
         )}
       </section>
@@ -238,13 +231,13 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
 }
 
 /** How far "finer" or "coarser" moves this grinder's number: one mark on a grinder with a scale. */
-function finerDelta(grinder: Equipment | undefined, setting: string, finer: boolean) {
+export function finerDelta(grinder: Equipment | undefined, setting: string, finer: boolean) {
   const step = grinder?.scale ? 1 / grinder.scale.marks : grindStep(grindNumber(setting) ?? 10);
   return finer === (grinder?.higherIsFiner === true) ? step : -step;
 }
 
 /** Keep the screen on while a new brew is being made (released when the sheet closes). */
-function useWakeLock(on: boolean) {
+export function useWakeLock(on: boolean) {
   useEffect(() => {
     if (!on || !('wakeLock' in navigator)) return;
     let lock: WakeLockSentinel | null = null;
@@ -263,7 +256,7 @@ function useWakeLock(on: boolean) {
 
 // ---- Pickers ------------------------------------------------------------------------
 
-function GearPicker({ api, kind, label, value, onChange, method, items: only, newFits }: {
+export function GearPicker({ api, kind, label, value, onChange, method, items: only, newFits }: {
   api: CoffeeApi; kind: EquipmentKind; label: string; value: string; onChange: (id: string) => void; method?: MethodId;
   /** The choices, when not every item of this kind fits. */
   items?: Equipment[];
@@ -309,7 +302,7 @@ function GearPicker({ api, kind, label, value, onChange, method, items: only, ne
   );
 }
 
-function BeanPicker({ api, value, onChange }: { api: CoffeeApi; value: string; onChange: (id: string) => void }) {
+export function BeanPicker({ api, value, onChange }: { api: CoffeeApi; value: string; onChange: (id: string) => void }) {
   const [adding, setAdding] = useState(false);
   const [draft, setDraft] = useState({ name: '', roaster: '', roastDate: '' });
   // Most recently brewed first.
@@ -452,8 +445,9 @@ function PhotoPicker({ value, onChange }: { value: string; onChange: (id: string
  * Start, mark each pour (the first is the bloom on methods that have one) with the scale's
  * weight after it, stop: fills the brew time, the bloom, the number of pours and the pour log.
  */
-function BrewTimer({ bloom, pours, plan, onPours, onStop }: {
+function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
   bloom: boolean;
+  method: MethodId;
   pours: PourMark[];
   /** Last time's pours, shown as targets. */
   plan: PourMark[];
@@ -485,7 +479,8 @@ function BrewTimer({ bloom, pours, plan, onPours, onStop }: {
     const g = Math.round(Number(v));
     onPours(pours.map((p, j) => (j === i ? (g > 0 ? { t: p.t, g } : { t: p.t }) : p)));
   };
-  const name = (i: number) => (bloom && i === 0 ? 'Bloom' : `Pour ${bloom ? i : i + 1}`);
+  // While timing, a first mark on a blooming method is the bloom.
+  const name = (i: number) => pourLabel(method, i, running || pours.length > 1 ? Math.max(2, pours.length) : pours.length);
   const next = plan[pours.length];
   return (
     <div className={`cf-timer${running ? ' is-running' : ''}`}>

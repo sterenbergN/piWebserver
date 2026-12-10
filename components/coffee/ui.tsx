@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { lowerKey } from '@/lib/keys';
 import { nextSheetFit, type SheetFit } from '@/lib/tickets/sheet-fit';
@@ -17,10 +17,30 @@ export function Sheet({ title, onClose, children, footer, wide }: { title: strin
     panel.current?.focus();
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
   }, [onClose]);
-  // On iPhone the keyboard shrinks the visual viewport but not the layout one, so a sheet pinned to
-  // the bottom of the screen ended up behind the keyboard. Size the overlay to what is visible, and
-  // bring the focused field into view only when that space changes size (never on iOS's own scrolls).
   const overlay = useRef<HTMLDivElement>(null);
+  useVisibleViewport(overlay);
+  return createPortal(
+    <div ref={overlay} className="cf-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={panel} tabIndex={-1} className={`cf-sheet${wide ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
+        <div className="cf-sheet-head">
+          <h2 id={titleId}>{title}</h2>
+          <button type="button" className="cf-x" onClick={onClose} aria-label="Close">×</button>
+        </div>
+        <div className="cf-sheet-body">{children}</div>
+        {footer && <div className="cf-sheet-foot">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/**
+ * On iPhone the keyboard shrinks the visual viewport but not the layout one, so a sheet pinned
+ * to the bottom of the screen ended up behind the keyboard. This sizes the overlay to what is
+ * visible, and brings the focused field into view only when that space changes size (never on
+ * iOS's own caret-following scrolls, which froze typing when the two fought).
+ */
+export function useVisibleViewport(overlay: RefObject<HTMLDivElement | null>) {
   useEffect(() => {
     const vv = window.visualViewport;
     const el = overlay.current;
@@ -42,20 +62,7 @@ export function Sheet({ title, onClose, children, footer, wide }: { title: strin
     vv.addEventListener('resize', fit);
     vv.addEventListener('scroll', fit);
     return () => { cancelAnimationFrame(frame); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
-  }, []);
-  return createPortal(
-    <div ref={overlay} className="cf-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={panel} tabIndex={-1} className={`cf-sheet${wide ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
-        <div className="cf-sheet-head">
-          <h2 id={titleId}>{title}</h2>
-          <button type="button" className="cf-x" onClick={onClose} aria-label="Close">×</button>
-        </div>
-        <div className="cf-sheet-body">{children}</div>
-        {footer && <div className="cf-sheet-foot">{footer}</div>}
-      </div>
-    </div>,
-    document.body,
-  );
+  }, [overlay]);
 }
 
 /** Five stars in half steps. Tapping the left half of a star gives the half. */

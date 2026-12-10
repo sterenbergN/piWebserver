@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formFrom, type BrewForm } from '@/lib/coffee/form';
 import { brewDefaults, type Brew, type BrewDraft } from '@/lib/coffee/model';
+import BrewGuide from './BrewGuide';
 import BrewLog from './BrewLog';
 import BrewSheet from './BrewSheet';
 import CoachView from './CoachView';
@@ -25,12 +26,15 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
   const api = useCoffee();
   const [tab, setTab] = useState<Tab>('log');
   const [sheet, setSheet] = useState<{ form: BrewForm; isNew: boolean } | null>(null);
+  const [guide, setGuide] = useState<BrewForm | null>(null);
+  /** Bumped on every hash change, so a #new or #brew link opens its sheet on this page too. */
+  const [hashTick, setHashTick] = useState(0);
   // The time is read after the first render (the server can't know it), and again when the log changes.
   const [now, setNow] = useState<Date | null>(null);
   useEffect(() => { setNow(new Date()); }, [api.data]);
 
   useEffect(() => {
-    const fromHash = () => { const h = window.location.hash.slice(1); if (isTab(h)) setTab(h); };
+    const fromHash = () => { const h = window.location.hash.slice(1); if (isTab(h)) setTab(h); setHashTick((n) => n + 1); };
     fromHash();
     window.addEventListener('hashchange', fromHash);
     return () => window.removeEventListener('hashchange', fromHash);
@@ -46,20 +50,25 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
   const openNew = useCallback((draft?: BrewDraft) => {
     setSheet({ form: formFrom(draft ?? brewDefaults(api.data), { id: newCoffeeId(), at: new Date(), unit }), isNew: true });
   }, [api.data, unit]);
+  const openGuide = useCallback(() => {
+    setGuide(formFrom(brewDefaults(api.data), { id: newCoffeeId(), at: new Date(), unit }));
+  }, [api.data, unit]);
   const openEdit = useCallback((brew: Brew) => setSheet({ form: formFrom(brew, { id: brew.id, at: new Date(), unit }), isNew: false }), [unit]);
 
   // A link ending in #new (Today's "Log a brew") opens the new-brew sheet once the log has loaded.
   useEffect(() => {
-    if (api.status !== 'ready' || window.location.hash !== '#new') return;
+    const hash = window.location.hash;
+    if (api.status !== 'ready' || (hash !== '#new' && hash !== '#brew')) return;
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
-    openNew();
-  }, [api.status, openNew]);
+    if (hash === '#brew') openGuide(); else openNew();
+  }, [api.status, openNew, openGuide, hashTick]);
 
   return (
     <div className="cf-page">
       {embedded ? (
         api.status === 'ready' && (
-          <div className="cf-embedded-bar" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+          <div className="cf-embedded-bar">
+            <button type="button" className="btn btn-secondary" onClick={openGuide}>▶ Brew step by step</button>
             <button type="button" className="btn btn-primary" onClick={() => openNew()}>＋ New brew</button>
           </div>
         )
@@ -70,7 +79,10 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
           <p>Every brew, what you used, how it tasted, and what to change next.</p>
         </div>
         {api.status === 'ready' && (
-          <button type="button" className="btn btn-primary cf-hero-new" onClick={() => openNew()}>＋ New brew</button>
+          <span className="cf-embedded-bar">
+            <button type="button" className="btn btn-secondary" onClick={openGuide}>▶ Brew step by step</button>
+            <button type="button" className="btn btn-primary cf-hero-new" onClick={() => openNew()}>＋ New brew</button>
+          </span>
         )}
       </header>
       )}
@@ -106,6 +118,7 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
         </>
       )}
 
+      {guide && <BrewGuide key={guide.id} api={api} initial={guide} onClose={() => setGuide(null)} />}
       {sheet && <BrewSheet key={sheet.form.id} api={api} initial={sheet.form} isNew={sheet.isNew} onClose={() => setSheet(null)} />}
     </div>
   );

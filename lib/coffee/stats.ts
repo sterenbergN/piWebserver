@@ -218,3 +218,49 @@ export function brewsFor(data: CoffeeData, opts: { method?: MethodId; beanId?: s
 
 /** The method label, for tables. */
 export const methodLabel = (id: string) => methodInfo(id).label;
+
+// ---- Pours ----------------------------------------------------------------------
+
+export type PourStep = {
+  /** "Bloom", "Pour 1"… */
+  label: string;
+  /** How many brews had this step. */
+  count: number;
+  /** Average time from the start when it ended, seconds. */
+  endsAt: number;
+  /** Average length of the step itself, seconds. */
+  takes: number;
+  /** Average scale weight after it, grams (when typed). */
+  grams?: number;
+  /** Average end time in the brews rated 4 or more, when there are any. */
+  bestEndsAt?: number;
+};
+
+/**
+ * The timer's pour marks for one method, step by step: when each pour ended on average, how
+ * long it took, the weight it went to, and the same timing in the best-rated brews.
+ */
+export function pourSteps(brews: Brew[], method: MethodId): { brews: number; steps: PourStep[] } {
+  const logged = brews.filter((b) => b.method === method && b.pourLog?.length);
+  const bloom = methodInfo(method).fields.includes('bloom');
+  const longest = Math.max(0, ...logged.map((b) => b.pourLog!.length));
+  const steps: PourStep[] = [];
+  for (let i = 0; i < longest; i++) {
+    const at = logged.filter((b) => b.pourLog!.length > i);
+    // A first mark is the bloom only when the brew went on to pour after it.
+    const isBloom = bloom && i === 0 && at.some((b) => b.pourLog!.length > 1);
+    const ends = at.map((b) => b.pourLog![i].t);
+    const lengths = at.map((b) => b.pourLog![i].t - (i ? b.pourLog![i - 1].t : 0));
+    const grams = at.map((b) => b.pourLog![i].g).filter((g): g is number => g !== undefined);
+    const best = at.filter((b) => (b.rating ?? 0) >= 4).map((b) => b.pourLog![i].t);
+    steps.push({
+      label: isBloom ? 'Bloom' : `Pour ${bloom && longest > 1 ? i : i + 1}`,
+      count: at.length,
+      endsAt: Math.round(mean(ends)),
+      takes: Math.round(mean(lengths)),
+      ...(grams.length ? { grams: Math.round(mean(grams)) } : {}),
+      ...(best.length ? { bestEndsAt: Math.round(mean(best)) } : {}),
+    });
+  }
+  return { brews: logged.length, steps };
+}

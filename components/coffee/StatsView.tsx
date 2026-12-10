@@ -6,7 +6,7 @@ import {
   beanLabel, brewRatio, formatDuration, formatRatio, formatTemp, grindNumber, methodInfo, recipeOf, tasteSignal, type BrewDraft, type MethodId,
 } from '@/lib/coffee/model';
 import {
-  averageBy, bestRecipes, brewsPerWeek, freshnessRatings, grindPoints, isRated, overview, ratioPoints, tasteTrends,
+  averageBy, bestRecipes, brewsPerWeek, freshnessRatings, grindPoints, isRated, overview, pourSteps, ratioPoints, tasteTrends,
 } from '@/lib/coffee/stats';
 import { suggestNext } from '@/lib/coffee/suggest';
 import { Stars } from './ui';
@@ -42,6 +42,9 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
   // Insights need a method: the chosen one, or the one used most in this selection.
   const insightMethod = method || (averageBy(brews, (b) => b.method)[0]?.key as MethodId | undefined) || methods[0];
   const insights = insightMethod ? suggestNext(data, { method: insightMethod, beanId: beanId || undefined, now }) : [];
+  // Pour timing for the chosen method, or the one with the most timed pours.
+  const pourMethod = method || (averageBy(brews.filter((b) => b.pourLog?.length), (b) => b.method)[0]?.key as MethodId | undefined);
+  const pours = pourMethod ? pourSteps(brews, pourMethod) : { brews: 0, steps: [] };
   const ratingWord = (avg?: number) => (avg === undefined ? '—' : `${avg.toFixed(1)}★`);
 
   return (
@@ -148,6 +151,26 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
         <AverageTable title="By beans" rows={byBean} />
         <AverageTable title="By method" rows={byMethod} />
       </div>
+      {pours.steps.length > 0 && pourMethod && (
+        <section className="cf-card">
+          <h2 className="cf-card-title">Pours{method ? '' : ` · ${methodInfo(pourMethod).label}`}</h2>
+          <p className="cf-sub">From the timer’s “Pour done” marks in {pours.brews} brew{pours.brews === 1 ? '' : 's'}: when each step ended on average, how long it took, and the weight it went to.</p>
+          <table className="cf-table cf-pour-table">
+            <thead><tr><th scope="col">Step</th><th scope="col">Ends at</th><th scope="col">Takes</th><th scope="col">To</th><th scope="col">Best brews</th></tr></thead>
+            <tbody>
+              {pours.steps.map((p) => (
+                <tr key={p.label}>
+                  <th scope="row">{p.label}{p.count < pours.brews ? <small className="cf-sub"> ({p.count})</small> : null}</th>
+                  <td>{formatDuration(p.endsAt)}</td>
+                  <td>{p.takes}s</td>
+                  <td>{p.grams !== undefined ? `${p.grams} g` : '—'}</td>
+                  <td title="Average end time in brews rated 4★ or more">{p.bestEndsAt !== undefined ? formatDuration(p.bestEndsAt) : '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </section>
+      )}
       {byGrind.length > 1 && <AverageTable title={`By grind setting${method ? ` (${methodInfo(method).label})` : ''}`} rows={byGrind} />}
 
       {trends.length > 0 && (

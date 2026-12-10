@@ -4,7 +4,8 @@ import {
   applyCoffeeAction, brewDefaults, capacityProblem, cleanBean, cleanBrew, cleanEquipment, describeScale, emptyCoffee, filterForBrewer,
   filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, recipeOf, shiftGrind, type CoffeeData,
 } from './model';
-import { brewFromForm, formFrom } from './form';
+import { brewFromForm, formFrom, pourTargets, timerResult } from './form';
+import { pourSteps } from './stats';
 
 // Beans with best-by dates, price and tasting notes (MPV9HoWz); grinders with their own scale,
 // hand or electric (1X-ZxySl); brewers with a cup range (72a4onaQ); filters tied to brewers
@@ -81,6 +82,7 @@ function gear(): CoffeeData {
     { id: 'p-chemex', kind: 'filter', name: 'Chemex papers', fits: ['chemex'] },
     { id: 'metal', kind: 'filter', name: 'Metal mesh' },
     { id: 'tap', kind: 'water', name: 'Filtered tap' },
+    { id: 'acaia', kind: 'scale', name: 'Acaia Pearl' },
   );
   return data;
 }
@@ -96,6 +98,7 @@ test('filters follow the brewer: only the ones that fit are offered, and the tie
   assert.equal(draft.brewerId, 'chemex');
   assert.equal(draft.filterId, 'p-chemex');
   assert.equal(draft.waterId, 'tap', 'the only water is the one used');
+  assert.equal(draft.scaleId, 'acaia', 'and the only scale (VMeRjoRW)');
   assert.equal(brewDefaults(data, { method: 'espresso' }).filterId, undefined, 'espresso has no paper filter');
 });
 
@@ -118,9 +121,56 @@ test('a brew keeps the water, whether the filter was rinsed, and its pours', () 
   assert.deepEqual(formFrom(b, { id: 'b1', at: new Date(), unit: 'C' }).pourLog, b.pourLog);
 });
 
+test('a brew keeps the scale it was weighed on, and that scale is put away rather than deleted', () => {
+  const data = gear();
+  applyCoffeeAction(data, { type: 'save-brew', brew: { id: 'b1', at: '2026-12-01T08:00:00Z', method: 'v60', dose: 15, water: 250, scaleId: 'acaia', tasteNotes: [] } });
+  assert.equal(data.brews[0].scaleId, 'acaia');
+  assert.equal(recipeOf(data.brews[0]).scaleId, 'acaia', 'brewing it again keeps the scale');
+  applyCoffeeAction(data, { type: 'remove-equipment', id: 'acaia' });
+  assert.equal(data.equipment.find((e) => e.id === 'acaia')?.retired, true);
+});
+
 test('water that a brew used is put away, not deleted', () => {
   const data = gear();
   applyCoffeeAction(data, { type: 'save-brew', brew: { id: 'b1', at: '2026-12-01T08:00:00Z', method: 'v60', dose: 15, water: 250, waterId: 'tap', tasteNotes: [] } });
   applyCoffeeAction(data, { type: 'remove-equipment', id: 'tap' });
   assert.equal(data.equipment.find((e) => e.id === 'tap')?.retired, true);
+});
+
+test('pour stats: when each step ends, how long it takes, the weight, and the best brews (zkNyrWeY)', () => {
+  const at = '2026-12-01T08:00:00.000Z';
+  const brews = [
+    { id: 'a', at, method: 'v60' as const, dose: 15, water: 250, tasteNotes: [], rating: 4.5, pourLog: [{ t: 40, g: 45 }, { t: 90, g: 150 }, { t: 130, g: 250 }] },
+    { id: 'b', at, method: 'v60' as const, dose: 15, water: 250, tasteNotes: [], rating: 3, pourLog: [{ t: 50, g: 45 }, { t: 110, g: 160 }] },
+    { id: 'c', at, method: 'v60' as const, dose: 15, water: 250, tasteNotes: [] },
+    { id: 'd', at, method: 'chemex' as const, dose: 30, water: 500, tasteNotes: [], pourLog: [{ t: 60 }] },
+  ];
+  const { brews: n, steps } = pourSteps(brews, 'v60');
+  assert.equal(n, 2, 'only brews with timed pours, of this method');
+  assert.deepEqual(steps.map((s) => s.label), ['Bloom', 'Pour 1', 'Pour 2']);
+  assert.deepEqual(steps[0], { label: 'Bloom', count: 2, endsAt: 45, takes: 45, grams: 45, bestEndsAt: 40 });
+  assert.deepEqual(steps[1], { label: 'Pour 1', count: 2, endsAt: 100, takes: 55, grams: 155, bestEndsAt: 90 });
+  assert.equal(steps[2].count, 1);
+  assert.equal(steps[2].takes, 40);
+  assert.deepEqual(pourSteps(brews, 'espresso'), { brews: 0, steps: [] });
+});
+
+test('the guided brew aims at last time’s pours, or the recipe split evenly after the bloom', () => {
+  const at = new Date('2026-12-02T08:00:00Z');
+  const fresh = formFrom({ method: 'v60', dose: 15, water: 250, bloomWater: 40, pours: 3 }, { id: 'n', at, unit: 'C' });
+  assert.deepEqual(pourTargets(fresh), [
+    { label: 'Bloom', g: 40 }, { label: 'Pour 1', g: 110 }, { label: 'Pour 2', g: 180 }, { label: 'Pour 3', g: 250 },
+  ]);
+  const again = formFrom({ method: 'v60', dose: 15, water: 250, pourLog: [{ t: 40, g: 45 }, { t: 100, g: 250 }] }, { id: 'n', at, unit: 'C' });
+  assert.deepEqual(pourTargets(again), [{ label: 'Bloom', g: 45, t: 40 }, { label: 'Pour 1', g: 250, t: 100 }]);
+  assert.deepEqual(pourTargets(formFrom({ method: 'espresso', dose: 18, water: 36 }, { id: 'n', at, unit: 'C' })), [], 'no pours for espresso');
+  assert.deepEqual(pourTargets(formFrom({ method: 'french-press', dose: 30, water: 500 }, { id: 'n', at, unit: 'C' })), [{ label: 'Pour 1', g: 500 }]);
+});
+
+test('stopping the timer fills the time, the bloom and the number of pours', () => {
+  assert.deepEqual(timerResult({ method: 'v60' }, 185, [{ t: 40, g: 45 }, { t: 95, g: 150 }, { t: 130, g: 250 }]), {
+    brewTime: '3:05', pourLog: [{ t: 40, g: 45 }, { t: 95, g: 150 }, { t: 130, g: 250 }], bloomTime: '40', bloomWater: '45', pours: '2',
+  });
+  assert.deepEqual(timerResult({ method: 'v60' }, 60, [{ t: 30 }]), { brewTime: '1:00', pourLog: [{ t: 30 }], pours: '1' }, 'one mark is a pour, not a bloom');
+  assert.deepEqual(timerResult({ method: 'french-press' }, 240, []), { brewTime: '4:00', pourLog: [] });
 });

@@ -21,10 +21,15 @@ test('every field in a coffee sheet is at least 16px on touch screens', () => {
 
 test('the coffee sheet follows the visible part of the screen, above the iPhone keyboard', () => {
   const src = read('components/coffee/ui.tsx');
-  const sheet = src.slice(src.indexOf('export function Sheet'), src.indexOf('export function Stars'));
-  assert.match(sheet, /window\.visualViewport/);
-  assert.match(sheet, /nextSheetFit\(/, 'size it with nextSheetFit, which never scrolls on iOS caret moves');
-  assert.match(sheet, /ref=\{overlay\}/);
+  const hook = src.slice(src.indexOf('export function useVisibleViewport'), src.indexOf('/** Five stars'));
+  assert.match(hook, /window\.visualViewport/);
+  assert.match(hook, /nextSheetFit\(/, 'size it with nextSheetFit, which never scrolls on iOS caret moves');
+  // Every full-screen coffee overlay uses it: the sheets and the guided brew.
+  const sheet = src.slice(src.indexOf('export function Sheet'), src.indexOf('export function useVisibleViewport'));
+  for (const [name, code] of [['Sheet', sheet], ['BrewGuide', read('components/coffee/BrewGuide.tsx')]]) {
+    assert.match(code, /useVisibleViewport\(overlay\)/, name);
+    assert.match(code, /ref=\{overlay\}/, name);
+  }
 });
 
 // lQwfrntK: on Stats, "By beans" ran out of its card with a long bean name. The table's

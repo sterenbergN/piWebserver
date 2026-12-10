@@ -409,3 +409,33 @@
 .cf-pour-t { font-variant-numeric: tabular-nums; font-weight: 700; }
 .cf-pour-g input { padding: 0.4rem 2rem 0.4rem 0.6rem; }
 .cf-stack > .cf-seg { align-self: flex-start; }
+.cf-pour-table th:nth-child(n+2), .cf-pour-table td { width: auto; text-align: right; }
+.cf-pour-table tr > :first-child { text-align: left; }
+
+/* ---- Guided brew (BrewGuide.tsx) ------------------------------------------------ */
+.cf-embedded-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+.cf-guide { align-items: stretch; padding: 0; }
+.cf-guide-panel { width: 100%; max-width: 720px; margin: 0 auto; display: flex; flex-direction: column; background: var(--background); color: var(--foreground); min-height: 0; height: 100%; }
+.cf-guide-head { display: flex; align-items: center; gap: 0.5rem; padding: 0.6rem 0.9rem calc(0.6rem); padding-top: calc(0.6rem + env(safe-area-inset-top)); border-bottom: 1px solid var(--surface-border); }
+.cf-guide-steps { list-style: none; display: flex; gap: 0.3rem; margin: 0; padding: 0; flex: 1; justify-content: center; }
+.cf-guide-steps button { display: flex; align-items: center; gap: 0.35rem; border: 0; background: none; color: var(--muted); font: inherit; font-size: 0.85rem; font-weight: 700; padding: 0.35rem 0.55rem; border-radius: 999px; cursor: pointer; }
+.cf-guide-steps button:disabled { cursor: default; opacity: 0.6; }
+.cf-guide-steps .is-on button { background: var(--cf-accent); color: var(--cf-on-accent); }
+.cf-guide-steps .is-done button { color: var(--cf-accent); }
+@media (max-width: 480px) { .cf-guide-steps li:not(.is-on) span { display: none; } }
+.cf-guide-body { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: 0.8rem 1.1rem 1.2rem; }
+.cf-guide-foot { border-top: 1px solid var(--surface-border); padding: 0.7rem 1.1rem calc(0.7rem + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 0.4rem; background: var(--card-bg); }
+.cf-guide-lead { margin: 0; font-size: 1rem; }
+.cf-guide-plan ol { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.3rem; }
+.cf-guide-plan li { display: flex; gap: 0.6rem; align-items: baseline; padding: 0.35rem 0.6rem; border-radius: 10px; background: var(--surface-glass); border: 1px solid var(--surface-border); }
+.cf-guide-plan li span { flex: 1; }
+.cf-guide-plan small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cf-guide-ready, .cf-guide-run { display: flex; flex-direction: column; gap: 1rem; align-items: stretch; padding-top: 0.5rem; }
+.cf-guide-prep { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; font-size: 1rem; }
+.cf-guide-big { min-height: 3.6rem; font-size: 1.15rem; border-radius: 16px; }
+.cf-guide-clock { text-align: center; font-size: clamp(4rem, 22vw, 7.5rem); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.03em; color: var(--cf-accent); line-height: 1; }
+.cf-guide-now { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; text-align: center; }
+.cf-guide-now strong { font-size: 1.5rem; }
+.cf-guide-now small { color: var(--muted); font-variant-numeric: tabular-nums; }
+.cf-guide-now small.is-late { color: var(--warning); }
+.cf-guide-actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.6rem; }

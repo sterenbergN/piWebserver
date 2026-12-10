@@ -13,6 +13,7 @@ export type BrewForm = {
   brewerId: string;
   grinderId: string;
   kettleId: string;
+  scaleId: string;
   filterId: string;
   waterId: string;
   beanId: string;
@@ -58,6 +59,7 @@ export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date;
     brewerId: source.brewerId ?? '',
     grinderId: source.grinderId ?? '',
     kettleId: source.kettleId ?? '',
+    scaleId: source.scaleId ?? '',
     filterId: source.filterId ?? '',
     waterId: source.waterId ?? '',
     beanId: source.beanId ?? '',
@@ -100,6 +102,7 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
     brewerId: form.brewerId || undefined,
     grinderId: form.grinderId || undefined,
     kettleId: form.kettleId || undefined,
+    scaleId: form.scaleId || undefined,
     filterId: form.filterId || undefined,
     waterId: form.waterId || undefined,
     beanId: form.beanId || undefined,
@@ -138,4 +141,43 @@ export function formRatio(form: Pick<BrewForm, 'dose' | 'water'>): number {
   const dose = num(form.dose);
   const water = num(form.water);
   return dose && water && dose > 0 ? Math.round((water / dose) * 10) / 10 : 0;
+}
+
+/** What stopping the timer fills in: the time, the pour log, and from it the bloom and the number of pours. */
+export function timerResult(form: Pick<BrewForm, 'method'>, total: number, pourLog: PourMark[]): Partial<BrewForm> {
+  const info = methodInfo(form.method);
+  const bloom = info.fields.includes('bloom') && pourLog.length > 1 ? pourLog[0] : undefined;
+  const pours = pourLog.length - (bloom ? 1 : 0);
+  return {
+    brewTime: formatDuration(total),
+    pourLog,
+    ...(bloom ? { bloomTime: String(bloom.t), ...(bloom.g ? { bloomWater: String(bloom.g) } : {}) } : {}),
+    ...(info.fields.includes('pours') && pours > 0 ? { pours: String(pours) } : {}),
+  };
+}
+
+/** A step of the guided brew: what to pour to, and when it ended last time. */
+export type PourTarget = { label: string; g?: number; t?: number };
+
+/** "Bloom", "Pour 1"… for the `i`th of `total` timer marks on this method. */
+export function pourLabel(method: MethodId, i: number, total: number): string {
+  const bloom = methodInfo(method).fields.includes('bloom') && total > 1;
+  return bloom && i === 0 ? 'Bloom' : `Pour ${bloom ? i : i + 1}`;
+}
+
+/**
+ * The pours to aim for: last time's (times and weights), else the recipe split evenly, the
+ * bloom first, each pour to the scale weight it should reach.
+ */
+export function pourTargets(form: Pick<BrewForm, 'method' | 'water' | 'bloomWater' | 'pours' | 'pourPlan'>): PourTarget[] {
+  if (form.pourPlan.length) return form.pourPlan.map((p, i) => ({ label: pourLabel(form.method, i, form.pourPlan.length), ...(p.g ? { g: p.g } : {}), t: p.t }));
+  const info = methodInfo(form.method);
+  const water = num(form.water);
+  if (!water || info.kind === 'espresso' || info.kind === 'cold') return [];
+  const bloomWater = info.fields.includes('bloom') ? num(form.bloomWater) : undefined;
+  const start = bloomWater && bloomWater < water ? bloomWater : 0;
+  const n = Math.max(1, Math.min(10, Math.round(num(form.pours) ?? (info.fields.includes('pours') ? 3 : 1))));
+  const out: PourTarget[] = start ? [{ label: 'Bloom', g: Math.round(start) }] : [];
+  for (let k = 1; k <= n; k++) out.push({ label: `Pour ${k}`, g: Math.round(start + ((water - start) * k) / n) });
+  return out;
 }

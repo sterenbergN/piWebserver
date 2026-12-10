@@ -130,6 +130,8 @@ export type Brew = {
   brewerId?: string;
   grinderId?: string;
   kettleId?: string;
+  /** The scale it was weighed on. */
+  scaleId?: string;
   filterId?: string;
   /** The water used (tap, filtered, a mineral recipe), kept as gear of kind 'water'. */
   waterId?: string;
@@ -366,6 +368,7 @@ export function cleanBrew(value: unknown): Brew | null {
     brewerId: ref(raw.brewerId),
     grinderId: ref(raw.grinderId),
     kettleId: ref(raw.kettleId),
+    scaleId: ref(raw.scaleId),
     filterId: ref(raw.filterId),
     waterId: ref(raw.waterId),
     beanId: ref(raw.beanId),
@@ -633,7 +636,7 @@ export function capacityProblem(brewer: Pick<Equipment, 'cups' | 'name'> | undef
 }
 
 /** Every piece of gear a brew used. */
-export const gearOf = (b: Brew) => [b.brewerId, b.grinderId, b.kettleId, b.filterId, b.waterId].filter((id): id is string => !!id);
+export const gearOf = (b: Brew) => [b.brewerId, b.grinderId, b.kettleId, b.scaleId, b.filterId, b.waterId].filter((id): id is string => !!id);
 
 /** Filters to offer for a brewer: the ones tied to it, and those not tied to any brewer. */
 export function filtersFor(data: CoffeeData, brewerId: string | undefined, keep?: string): Equipment[] {
@@ -701,7 +704,7 @@ export function parseDuration(value: string, hours = false): number | undefined 
 /** What the brew form starts from: everything but the id, time, tasting and photo. */
 export type BrewDraft = Omit<Brew, 'id' | 'at' | 'rating' | 'tasteNotes' | 'notes' | 'photo'>;
 
-const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'filterId', 'waterId', 'rinsed', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure', 'pourLog'] as const;
+const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'scaleId', 'filterId', 'waterId', 'rinsed', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure', 'pourLog'] as const;
 
 /** A brew's recipe, ready to brew again. */
 export function recipeOf(brew: Brew): BrewDraft {
@@ -746,6 +749,7 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
   if (!active(draft.brewerId, 'brewer')) delete draft.brewerId;
   if (!active(draft.grinderId, 'grinder')) delete draft.grinderId;
   if (!active(draft.kettleId, 'kettle')) delete draft.kettleId;
+  if (!active(draft.scaleId, 'scale')) delete draft.scaleId;
   if (!active(draft.filterId, 'filter')) delete draft.filterId;
   if (!active(draft.waterId, 'water')) delete draft.waterId;
   if (draft.beanId && !data.beans.some((b) => b.id === draft.beanId && !b.finished)) delete draft.beanId;
@@ -756,6 +760,7 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
   };
   draft.grinderId ??= only('grinder');
   draft.kettleId ??= only('kettle');
+  draft.scaleId ??= only('scale');
   draft.waterId ??= only('water');
   // So is an only open bag.
   if (!draft.beanId) {
