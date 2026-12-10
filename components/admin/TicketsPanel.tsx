@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildPrompt, displayName, otherTickets, parseReport, type ParsedReport } from '@/lib/tickets/prompt';
 import type { LinkRelation, TicketEvent } from '@/lib/tickets/history';
-import type { Ticket } from '@/lib/tickets/tickets';
+import type { Ticket, TicketStatus } from '@/lib/tickets/tickets';
+import { areaOf } from '@/lib/tickets/insights';
+import { allPlaces, navGroups } from '@/components/nav-links';
+import { BoardView, GraphView, InsightsView, MapView } from './TicketViews';
 import './TicketsPanel.css';
 
 // Admin: review what came in, copy it for Claude Code, paste Claude's JSON report back, and
@@ -13,6 +16,10 @@ import './TicketsPanel.css';
 type Account = { id: string; username: string };
 type Filter = 'open' | 'in_progress' | 'done' | 'wontfix' | 'all';
 type Scope = 'active' | 'all' | 'selected';
+type View = 'list' | 'insights' | 'map' | 'graph' | 'board';
+const VIEWS: { id: View; label: string }[] = [
+  { id: 'list', label: '☰ List' }, { id: 'insights', label: '📈 Insights' }, { id: 'map', label: '🗺️ Site map' }, { id: 'graph', label: '🕸️ Links' }, { id: 'board', label: '🗂️ Board' },
+];
 
 const STATUSES: { id: Exclude<Filter, 'all'>; label: string }[] = [
   { id: 'open', label: 'Open' }, { id: 'in_progress', label: 'In progress' }, { id: 'done', label: 'Done' }, { id: 'wontfix', label: 'Won’t fix' },
@@ -73,6 +80,10 @@ export default function TicketsPanel() {
   const [filter, setFilter] = useState<Filter>('open');
   const pickedFilter = useRef(false);
   const [kind, setKind] = useState('all');
+  const [view, setView] = useState<View>('list');
+  /** From the site map: only the tickets about one part of the site. */
+  const [area, setArea] = useState<{ id: string; label: string } | null>(null);
+  const places = useMemo(() => allPlaces(navGroups(true)), []);
   const [openId, setOpenId] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [scope, setScope] = useState<Scope>('active');
@@ -137,7 +148,8 @@ export default function TicketsPanel() {
   function openTicket(id: string) {
     const t = tickets.find((x) => x.id === id);
     if (!t) { setNotice({ kind: 'error', text: 'That ticket is gone' }); return; }
-    if (!shown.some((x) => x.id === id)) { setFilter('all'); setKind('all'); }
+    setView('list');
+    if (!shown.some((x) => x.id === id)) { setFilter('all'); setKind('all'); setArea(null); }
     if (openId !== id) void toggleOpen(t);
     // After the previous card has closed, so the position is right.
     setTimeout(() => document.getElementById(`tkp-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }), 80);
@@ -159,7 +171,7 @@ export default function TicketsPanel() {
   }, [tickets]);
   const newCount = tickets.filter((t) => !t.seenAt).length;
   const kindMatches = (t: Ticket) => kind === 'all' || (kind === 'auto' ? !!t.auto : kind === 'people' ? !t.auto : t.kind === kind);
-  const shown = tickets.filter((t) => (filter === 'all' || t.status === filter) && kindMatches(t));
+  const shown = tickets.filter((t) => (filter === 'all' || t.status === filter) && kindMatches(t) && (!area || areaOf(t, places).id === area.id));
 
   const forScope = (s: Scope) => tickets.filter((t) => (s === 'all' ? true : s === 'selected' ? selected.has(t.id) : t.status === 'open' || t.status === 'in_progress'));
   const toCopy = forScope(scope);
@@ -205,6 +217,24 @@ export default function TicketsPanel() {
           <button type="button" className="tkp-btn" onClick={() => void load()}>Refresh</button>
         </div>
 
+        <div className="tkp-views" role="tablist" aria-label="View">
+          {VIEWS.map((v) => (
+            <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className={view === v.id ? 'is-on' : ''} onClick={() => setView(v.id)}>{v.label}</button>
+          ))}
+        </div>
+
+        {view === 'insights' && <InsightsView tickets={tickets} />}
+        {view === 'map' && <MapView tickets={tickets} places={places} onArea={(id, label) => { setArea({ id, label }); setFilter('all'); setView('list'); }} />}
+        {view === 'graph' && <GraphView tickets={tickets} places={places} onOpen={openTicket} />}
+        {view === 'board' && (
+          <BoardView tickets={tickets} places={places} onOpen={openTicket}
+            onStatus={(t: Ticket, status: TicketStatus, reason?: string) => save(t, reason ? { status, reason } : { status }, `Moved to ${STATUS_LABEL[status]}`)} />
+        )}
+
+        {view === 'list' && <>
+        {area && (
+          <div className="tkp-area"><span>Only <strong>{area.label}</strong></span><button type="button" className="tkp-btn" onClick={() => setArea(null)}>Show all</button></div>
+        )}
         <div className="tkp-filters" role="tablist" aria-label="Status">
           {([...STATUSES, { id: 'all', label: 'All' }] as { id: Filter; label: string }[]).map((f) => (
             <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'is-on' : ''} onClick={() => setFilter(f.id)}>
@@ -244,6 +274,7 @@ export default function TicketsPanel() {
             </article>
           ))}
         </div>
+        </>}
       </section>
 
       <ReportCard tickets={tickets} onApplied={(changed, text) => { merge(changed); setNotice({ kind: 'success', text }); }} onError={(text) => setNotice({ kind: 'error', text })} />

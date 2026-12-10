@@ -104,3 +104,74 @@
 
 .tkp-chip.is-pending { border-color: var(--accent-light); }
 .tkp-reopen { display: grid; gap: 0.5rem; padding: 0.6rem; border-radius: 10px; border: 1px solid var(--accent-light); }
+
+/* ─── Views: list, insights, site map, links, board (TicketViews.tsx) ─── */
+.tkp-views { display: flex; gap: 0.3rem; overflow-x: auto; padding: 0.25rem; margin-bottom: 0.8rem; border-radius: 14px; background: var(--card-bg); border: 1px solid var(--surface-border); -webkit-overflow-scrolling: touch; }
+.tkp-views button { flex: 1 0 auto; font: inherit; font-size: 0.85rem; font-weight: 600; padding: 0.45rem 0.8rem; min-height: 40px; border-radius: 10px; border: 0; background: none; color: var(--muted); cursor: pointer; white-space: nowrap; }
+.tkp-views button.is-on { background: var(--primary-bg); color: var(--primary-fg); }
+.tkp-area { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; margin-bottom: 0.6rem; padding: 0.4rem 0.4rem 0.4rem 0.8rem; border-radius: 12px; border: 1px solid var(--accent-light); font-size: 0.9rem; }
+
+.tkv-insights { display: grid; gap: 1rem; }
+.tkv-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.6rem; }
+.tkv-stats div { display: grid; gap: 0.1rem; padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--card-bg); }
+.tkv-stats strong { font-size: 1.6rem; line-height: 1.1; }
+.tkv-stats span { font-size: 0.78rem; color: var(--muted); }
+.tkv-chart { margin: 0; padding: 0.7rem 0.4rem 0.3rem; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--card-bg); }
+.tkv-chart figcaption { font-size: 0.8rem; color: var(--muted); padding: 0 0.5rem 0.4rem; }
+.tkv-split { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; }
+.tkv-split section { padding: 0.7rem 0.8rem; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--card-bg); display: grid; gap: 0.35rem; align-content: start; }
+.tkv-split h3 { margin: 0 0 0.2rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); }
+.tkv-bar { display: grid; grid-template-columns: minmax(110px, 48%) 1fr auto; align-items: center; gap: 0.5rem; font-size: 0.85rem; }
+.tkv-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tkv-bar i { display: block; height: 8px; min-width: 4px; border-radius: 999px; background: var(--accent-light); }
+.tkv-row { display: flex; align-items: baseline; gap: 0.5rem; font-size: 0.85rem; }
+.tkv-row span { flex: 1; }
+.tkv-row small { color: var(--muted); }
+
+.tkv-map { display: grid; gap: 0.6rem; }
+.tkv-map > p { margin: 0; font-size: 0.85rem; }
+.tkv-tiles { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.tkv-tile { display: grid; gap: 0.35rem; align-content: start; text-align: left; font: inherit; color: var(--foreground); padding: 0.8rem; min-height: 112px; border-radius: 14px; border: 1px solid var(--surface-border); background: var(--card-bg); cursor: pointer; transition: transform 0.12s ease, border-color 0.12s ease; }
+.tkv-tile:hover, .tkv-tile:focus-visible { transform: translateY(-2px); border-color: var(--accent-light); }
+.tkv-tile.has-open { border-color: color-mix(in srgb, var(--warning) 45%, var(--surface-border)); }
+.tkv-tile-head { font-size: 1rem; }
+.tkv-tile-num { font-size: 0.85rem; }
+.tkv-tile-num b { font-size: 1.15rem; color: var(--warning); }
+.tkv-tile-foot { font-size: 0.75rem; color: var(--muted); }
+.tkv-stack { display: flex; height: 8px; border-radius: 999px; overflow: hidden; background: var(--surface-border); }
+.tkv-stack i { display: block; min-width: 3px; }
+.tkv-stack .is-open { background: var(--warning); }
+.tkv-stack .is-inProgress { background: var(--info); }
+.tkv-stack .is-done { background: var(--success); }
+.tkv-stack .is-wontfix { background: var(--muted); opacity: 0.6; }
+
+.tkv-graph { display: grid; gap: 0.5rem; }
+.tkv-graph-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 1rem; }
+.tkv-graph-bar p { margin: 0; flex: 1 1 320px; font-size: 0.85rem; }
+.tkv-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 0.9rem; font-size: 0.8rem; color: var(--muted); }
+.tkv-legend i, .tkv-col h3 i { display: inline-block; width: 10px; height: 10px; border-radius: 999px; vertical-align: -1px; }
+.tkv-svg { width: 100%; height: auto; border-radius: 14px; border: 1px solid var(--surface-border); background: radial-gradient(ellipse at center, var(--card-bg), transparent 75%); touch-action: manipulation; }
+.tkv-cluster { fill: var(--muted); font-size: 13px; font-weight: 600; pointer-events: none; }
+.tkv-edge { stroke: var(--accent-light); stroke-width: 1.6; opacity: 0.7; transition: opacity 0.15s ease; }
+.tkv-edge.is-dup { stroke-dasharray: 5 4; }
+.tkv-edge.is-dim { opacity: 0.12; }
+.tkv-node { cursor: pointer; transition: opacity 0.15s ease; outline: none; }
+.tkv-node circle:first-child { stroke: var(--background); stroke-width: 1.5; }
+.tkv-node:hover circle:first-child, .tkv-node:focus-visible circle:first-child { stroke: var(--foreground); stroke-width: 2.5; }
+.tkv-node.is-dim { opacity: 0.25; }
+.tkv-auto { fill: var(--background); }
+.tkv-hover { margin: 0; min-height: 1.4em; font-size: 0.85rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.tkv-board-wrap { display: grid; gap: 0.7rem; }
+.tkv-reopen { display: grid; gap: 0.5rem; padding: 0.8rem; border-radius: 12px; border: 1px solid var(--warning); }
+.tkv-board { display: grid; grid-template-columns: repeat(4, minmax(220px, 1fr)); gap: 0.6rem; overflow-x: auto; padding-bottom: 0.4rem; -webkit-overflow-scrolling: touch; }
+.tkv-col { display: grid; gap: 0.45rem; align-content: start; padding: 0.6rem; min-height: 160px; border-radius: 14px; background: var(--card-bg); border: 2px dashed transparent; transition: border-color 0.12s ease; }
+.tkv-col.is-over { border-color: var(--accent-light); }
+.tkv-col h3 { margin: 0 0 0.2rem; font-size: 0.85rem; display: flex; align-items: center; gap: 0.4rem; }
+.tkv-col h3 span { margin-left: auto; color: var(--muted); font-weight: 600; }
+.tkv-card { display: grid; gap: 0.35rem; padding: 0.55rem 0.6rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--background); cursor: grab; }
+.tkv-card.is-dragging { opacity: 0.45; }
+.tkv-card-main { display: grid; gap: 0.2rem; text-align: left; font: inherit; font-size: 0.86rem; color: var(--foreground); background: none; border: 0; padding: 0; cursor: pointer; overflow-wrap: anywhere; }
+.tkv-card-main small { color: var(--muted); font-size: 0.74rem; }
+.tkv-card select { justify-self: start; font: inherit; font-size: 0.78rem; padding: 0.15rem 0.3rem; border-radius: 8px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); }
+.tkv-empty { font-size: 0.8rem; margin: 0; }
