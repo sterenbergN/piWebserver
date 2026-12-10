@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import GenerateReply from '@/components/ai/GenerateReply';
 import { buildCoachPrompt, CoachReplyError, parseCoachReply, type CoachAdvice } from '@/lib/coffee/ai';
-import { formatDuration, formatRatio, formatTemp, methodInfo, METHODS, type BrewDraft, type MethodId } from '@/lib/coffee/model';
+import { formatDuration, formatRatio, formatTemp, methodInfo, methodList, type BrewDraft, type MethodId } from '@/lib/coffee/model';
 import { suggestNext } from '@/lib/coffee/suggest';
 import { SuggestionList } from './StatsView';
 import type { CoffeeApi } from './useCoffee';
@@ -23,7 +23,7 @@ export default function CoachView({ api, now, onBrew }: { api: CoffeeApi; now: D
   const promptBox = useRef<HTMLTextAreaElement>(null);
 
   const used = [...new Set(data.brews.map((b) => b.method))];
-  const methodOptions = [...used, ...METHODS.map((m) => m.id).filter((m) => !used.includes(m))];
+  const methodOptions = [...used, ...methodList().map((m) => m.id).filter((m) => !used.includes(m))];
   const beans = data.beans.filter((b) => !b.finished || b.id === beanId);
   const suggestions = useMemo(() => suggestNext(data, { method, beanId: beanId || undefined, now }), [data, method, beanId, now]);
   const prompt = useMemo(() => buildCoachPrompt(data, { method, beanId: beanId || undefined, suggestions, question }), [data, method, beanId, suggestions, question]);

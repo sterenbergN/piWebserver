@@ -29,6 +29,7 @@ function brewLine(data: CoffeeData, b: Brew, unit: 'C' | 'F'): string {
     b.bloomWater || b.bloomTime ? `bloom ${b.bloomWater ? `${b.bloomWater} g` : ''}${b.bloomTime ? ` for ${b.bloomTime} s` : ''}`.replace('bloom  for', 'bloom for') : '',
     b.pourLog?.length ? `pours ended ${b.pourLog.map((p) => `${formatDuration(p.t)}${p.g ? `→${p.g} g` : ''}`).join(', ')}` : b.pours ? `${b.pours} pours` : '',
     b.rinsed ? 'filter rinsed' : '',
+    b.setting ? `machine setting ${b.setting}` : '',
     water ? `water: ${water.name}` : '',
     b.brewTime ? `${info.timeLabel.toLowerCase()} ${formatDuration(b.brewTime, info.timeInHours)}` : '',
     b.drawdown ? `drawdown ${formatDuration(b.drawdown)}` : '',

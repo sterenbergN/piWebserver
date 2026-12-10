@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { brewFromForm, editPour, formFrom, formProblem, formRatio, pourFields, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
-  grindNumber, grindStep, methodInfo, METHODS, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
+  grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
   roastText,
 } from '@/lib/coffee/model';
 import { lowerKey } from '@/lib/keys';
@@ -99,7 +99,7 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
       <section className="cf-sec">
         <h3>{form.cafe ? 'How it was made' : 'Method'}</h3>
         <div className="cf-methods" role="group" aria-label="Brew method">
-          {METHODS.map((m) => (
+          {methodList().concat(methodList({ hidden: true }).filter((m) => m.hidden && m.id === form.method)).map((m) => (
             <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => follow(m.id, form.beanId)}>
               <span className="cf-method-icon" aria-hidden>{m.icon}</span>
               <span>{m.short}</span>
@@ -129,9 +129,9 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
             if (picked?.method && picked.method !== form.method) { follow(picked.method, form.beanId); setForm((f) => ({ ...f, brewerId: id, filterId })); } else set({ brewerId: id, filterId }, false);
           }} />
         {brewer?.cups && <p className="cf-sub">{brewer.name} makes {describeCups(brewer.cups)}.</p>}
-        <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />
-        {has('temp') && info.kind !== 'cold' && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
-        <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />
+        {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />}
+        {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
+        {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />}
         {has('filter') && (
           <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
             newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
@@ -163,26 +163,38 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
         </div>
         {tooMuch && <p className="cf-warn" role="status">{tooMuch}</p>}
         <div className="cf-grid">
-          <Field label="Grind setting" className="cf-span-2" hint={grinder?.scale ? `${grinder.name}: ${describeScale(grinder.scale)}` : undefined}>
-            <span className="cf-stepper">
-              <button type="button" className="cf-step" aria-label="Finer" title="Finer"
-                disabled={grindNumber(form.grindSetting) === undefined}
-                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, true), grinder?.scale) })}>−</button>
-              <input type="text" value={form.grindSetting} placeholder={grinder?.scale ? formatGrind((grinder.scale.min + grinder.scale.max) / 2, grinder.scale.marks) : 'e.g. 22 clicks'} onChange={(e) => set({ grindSetting: e.target.value })} />
-              <button type="button" className="cf-step" aria-label="Coarser" title="Coarser"
-                disabled={grindNumber(form.grindSetting) === undefined}
-                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, false), grinder?.scale) })}>+</button>
-            </span>
-            {grinder?.scale && (
-              <input type="range" className="cf-range" aria-label={`${grinder.name} setting`}
-                min={grinder.scale.min} max={grinder.scale.max} step={1 / grinder.scale.marks}
-                value={Math.min(grinder.scale.max, Math.max(grinder.scale.min, grindNumber(form.grindSetting) ?? (grinder.scale.min + grinder.scale.max) / 2))}
-                onChange={(e) => set({ grindSetting: formatGrind(Number(e.target.value), grinder.scale!.marks) })} />
-            )}
-          </Field>
+          {has('grind') && (
+            <Field label="Grind setting" className="cf-span-2" hint={grinder?.scale ? `${grinder.name}: ${describeScale(grinder.scale)}` : undefined}>
+              <span className="cf-stepper">
+                <button type="button" className="cf-step" aria-label="Finer" title="Finer"
+                  disabled={grindNumber(form.grindSetting) === undefined}
+                  onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, true), grinder?.scale) })}>−</button>
+                <input type="text" value={form.grindSetting} placeholder={grinder?.scale ? formatGrind((grinder.scale.min + grinder.scale.max) / 2, grinder.scale.marks) : 'e.g. 22 clicks'} onChange={(e) => set({ grindSetting: e.target.value })} />
+                <button type="button" className="cf-step" aria-label="Coarser" title="Coarser"
+                  disabled={grindNumber(form.grindSetting) === undefined}
+                  onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, false), grinder?.scale) })}>+</button>
+              </span>
+              {grinder?.scale && (
+                <input type="range" className="cf-range" aria-label={`${grinder.name} setting`}
+                  min={grinder.scale.min} max={grinder.scale.max} step={1 / grinder.scale.marks}
+                  value={Math.min(grinder.scale.max, Math.max(grinder.scale.min, grindNumber(form.grindSetting) ?? (grinder.scale.min + grinder.scale.max) / 2))}
+                  onChange={(e) => set({ grindSetting: formatGrind(Number(e.target.value), grinder.scale!.marks) })} />
+              )}
+            </Field>
+          )}
           {has('temp') && (
             <Field label="Water temp">
               <NumberInput value={form.temp} onChange={(v) => set({ temp: v })} unit={`°${unit}`} ariaLabel={`Water temperature, °${unit}`} />
+            </Field>
+          )}
+          {has('setting') && (
+            <Field label="Machine setting" className="cf-span-2">
+              <span className="cf-chips">
+                {(info.settings ?? []).map((o) => (
+                  <button key={o} type="button" className={`cf-chip${form.setting === o ? ' is-on' : ''}`} aria-pressed={form.setting === o} onClick={() => set({ setting: form.setting === o ? '' : o })}>{o}</button>
+                ))}
+                <input type="text" className="cf-setting-input" value={info.settings?.includes(form.setting) ? '' : form.setting} maxLength={30} placeholder={info.settings?.length ? 'or type one' : 'e.g. Bold, 8 cups'} aria-label="Machine setting" onChange={(e) => set({ setting: e.target.value })} />
+              </span>
             </Field>
           )}
         </div>

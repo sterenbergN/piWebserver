@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import {
-  beanUsage, CUP_ML, daysOffRoast, describeCups, describeScale, EQUIPMENT_KINDS, gearOf, GRIND_MARKS, METHODS, ROAST_LEVELS,
+  beanUsage, BREW_FIELDS, CUP_ML, daysOffRoast, describeCups, describeScale, EQUIPMENT_KINDS, gearOf, GRIND_MARKS, isOwnMethodId, METHOD_KINDS, methodInfo,
+  methodList, METHODS, ROAST_LEVELS, type BrewField, type MethodConfig, type MethodInfo,
   type Bean, type Equipment, type EquipmentKind, type GrindScale, type MethodId,
   roastText,
 } from '@/lib/coffee/model';
@@ -15,6 +16,10 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
   const { data } = api;
   const [bean, setBean] = useState<Bean | null>(null);
   const [item, setItem] = useState<Equipment | null>(null);
+  const [method, setMethod] = useState<MethodConfig | null>(null);
+  const [showHidden, setShowHidden] = useState(false);
+  const methods = methodList({ hidden: true });
+  const hiddenCount = methods.filter((m) => m.hidden).length;
   const [showDone, setShowDone] = useState(false);
   const active = data.beans.filter((b) => !b.finished);
   const finished = data.beans.filter((b) => b.finished);
@@ -61,7 +66,7 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
                           <strong>{e.name}</strong>
                           <small>
                             {[
-                              e.method ? METHODS.find((m) => m.id === e.method)?.label : '',
+                              e.method ? methodInfo(e.method).label : '',
                               e.cups ? describeCups(e.cups) : '',
                               e.grindType ? (e.grindType === 'hand' ? '✋ hand' : '🔌 electric') : '',
                               e.scale ? describeScale(e.scale) : '',
@@ -82,6 +87,28 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
       </section>
 
       <section className="cf-card">
+        <div className="cf-card-head">
+          <h2 className="cf-card-title">Methods</h2>
+          <button type="button" className="btn btn-primary cf-btn-sm" onClick={() => setMethod({ id: `m-${newCoffeeId()}`, label: '', kind: 'immersion' })}>＋ Add a method</button>
+        </div>
+        <p className="cf-sub">Choose what each method asks for: a drip machine with just a setting like Bold, a siphon with no kettle. Add your own, like French press then filtered, and hide the ones you never use.</p>
+        <ul className="cf-method-list">
+          {methods.filter((m) => showHidden || !m.hidden).map((m) => {
+            const uses = data.brews.filter((b) => b.method === m.id).length;
+            return (
+              <li key={m.id} className={m.hidden ? 'is-retired' : ''}>
+                <button type="button" className="cf-gear-item" onClick={() => setMethod(data.methods.find((c) => c.id === m.id) ?? { id: m.id })}>
+                  <strong><span aria-hidden>{m.icon}</span> {m.label}{m.own ? <> <small className="cf-chip-tag">yours</small></> : null}</strong>
+                  <small>{[fieldSummary(m), uses ? `${uses} brew${uses === 1 ? '' : 's'}` : '', m.hidden ? 'hidden' : ''].filter(Boolean).join(' · ')}</small>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+        {hiddenCount > 0 && <button type="button" className="cf-link" aria-expanded={showHidden} onClick={() => setShowHidden(!showHidden)}>{showHidden ? 'Hide' : 'Show'} hidden methods ({hiddenCount})</button>}
+      </section>
+
+      <section className="cf-card">
         <h2 className="cf-card-title">Settings</h2>
         <div className="cf-row">
           <span>Temperatures in</span>
@@ -95,6 +122,7 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
 
       {bean && <BeanSheet api={api} bean={bean} onClose={() => setBean(null)} />}
       {item && <GearSheet api={api} item={item} onClose={() => setItem(null)} />}
+      {method && <MethodSheet api={api} config={method} onClose={() => setMethod(null)} />}
     </div>
   );
 }
@@ -243,7 +271,7 @@ function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; on
           <Field label="Method" hint="Picking this brewer picks the method">
             <select value={e.method ?? ''} onChange={(ev) => setE({ ...e, method: (ev.target.value || undefined) as MethodId | undefined })}>
               <option value="">—</option>
-              {METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
+              {methodList().concat(e.method && methodInfo(e.method).hidden ? [methodInfo(e.method)] : []).map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </Field>
         )}
@@ -311,3 +339,102 @@ function RoastScale() {
     </span>
   );
 }
+
+/** "grinder, kettle, scale, bloom…": what a method asks for, shortly. */
+function fieldSummary(m: MethodInfo): string {
+  const names: Partial<Record<BrewField, string>> = { grind: 'grind', kettle: 'kettle', scale: 'scale', filter: 'filter', temp: 'temp', bloom: 'bloom', pours: 'pours', drawdown: 'drawdown', setting: 'setting', pressure: 'pressure', tds: 'TDS' };
+  return m.fields.map((f) => names[f]).filter(Boolean).join(', ') || 'just the coffee, water and time';
+}
+
+/** One method: a built-in one's name, icon, fields and settings, or one's own from scratch (NW4PTxTI). */
+function MethodSheet({ api, config, onClose }: { api: CoffeeApi; config: MethodConfig; onClose: () => void }) {
+  const { data } = api;
+  const own = isOwnMethodId(config.id);
+  const builtin = own ? undefined : METHODS.find((m) => m.id === config.id);
+  const exists = data.methods.some((m) => m.id === config.id);
+  const start = methodInfo(config.id, own && !exists ? [config] : data.methods);
+  const [label, setLabel] = useState(config.label ?? (own ? '' : start.label));
+  const [icon, setIcon] = useState(config.icon ?? start.icon);
+  const [kind, setKind] = useState(config.kind ?? start.kind);
+  const [fields, setFields] = useState<BrewField[]>(start.fields);
+  const [settings, setSettings] = useState((start.settings ?? []).join(', '));
+  const [hidden, setHidden] = useState(!!start.hidden);
+  const uses = data.brews.filter((b) => b.method === config.id).length;
+  // A new method of one's own starts with the fields of the kind it brews like, until a field is ticked.
+  const [touched, setTouched] = useState(exists || !own);
+  const pickKind = (k: typeof kind) => {
+    setKind(k);
+    if (!touched) setFields(methodInfo(METHOD_KINDS.find((x) => x.id === k)!.base).fields);
+  };
+  const toggle = (f: BrewField) => { setTouched(true); setFields((list) => (list.includes(f) ? list.filter((x) => x !== f) : [...list, f])); };
+  const save = async () => {
+    const list = settings.split(',').map((x) => x.trim()).filter(Boolean);
+    const next: MethodConfig = {
+      id: config.id,
+      // A built-in keeps no copy of what it already is, so later improvements to it still reach it.
+      label: own || label.trim() !== builtin?.label ? label.trim() : undefined,
+      icon: own || icon.trim() !== builtin?.icon ? icon.trim() || undefined : undefined,
+      kind: own ? kind : undefined,
+      fields: builtin && sameFields(fields, builtin.fields) ? undefined : fields,
+      settings: builtin && list.join(',') === (builtin.settings ?? []).join(',') ? undefined : list,
+      hidden: hidden || undefined,
+    };
+    const unchanged = builtin && !next.label && !next.icon && !next.fields && !next.settings && !next.hidden;
+    const ok = unchanged
+      ? (!exists || await api.dispatch({ type: 'remove-method', id: config.id }))
+      : await api.dispatch({ type: 'save-method', method: next });
+    if (ok) onClose();
+  };
+  const remove = async () => {
+    if (own && !uses && !window.confirm(`Delete ${label || 'this method'}?`)) return;
+    if (await api.dispatch({ type: 'remove-method', id: config.id })) onClose();
+  };
+  return (
+    <Sheet title={own ? (exists ? 'Your method' : 'New method') : `${start.label} method`} onClose={onClose} footer={(
+      <div className="cf-foot-row">
+        {own && exists && <button type="button" className="cf-link cf-danger" onClick={remove}>{uses ? 'Hide' : 'Delete'}</button>}
+        {!own && exists && <button type="button" className="cf-link" onClick={remove}>Reset to default</button>}
+        <span className="cf-grow" />
+        <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
+        <button type="button" className="btn btn-primary" disabled={!label.trim()} onClick={save}>Save</button>
+      </div>
+    )}>
+      <div className="cf-grid">
+        <Field label="Name" className="cf-span-2"><input autoFocus={own} type="text" value={label} maxLength={40} placeholder="French press, then filtered" onChange={(e) => setLabel(e.target.value)} /></Field>
+        <Field label="Icon" hint="an emoji"><input type="text" value={icon} maxLength={8} onChange={(e) => setIcon(e.target.value)} /></Field>
+      </div>
+      {own && (
+        <section className="cf-sec">
+          <h3>Brews like <span className="cf-h-note">sets its starting recipe, usual ranges and advice</span></h3>
+          <div className="cf-chips" role="group" aria-label="Brews like">
+            {METHOD_KINDS.map((k) => (
+              <button key={k.id} type="button" className={`cf-chip${kind === k.id ? ' is-on' : ''}`} aria-pressed={kind === k.id} onClick={() => pickKind(k.id)}>{k.label}</button>
+            ))}
+          </div>
+        </section>
+      )}
+      <section className="cf-sec">
+        <h3>Asks for <span className="cf-h-note">beyond the coffee, the water and the time</span></h3>
+        <div className="cf-field-toggles">
+          {BREW_FIELDS.map((f) => (
+            <label key={f.id} className="cf-check">
+              <input type="checkbox" checked={fields.includes(f.id)} onChange={() => toggle(f.id)} />
+              <span>{f.label}{f.hint ? <small className="cf-sub"> {f.hint}</small> : null}</span>
+            </label>
+          ))}
+        </div>
+        {fields.includes('setting') && (
+          <Field label="Settings to pick from" hint="separated by commas">
+            <input type="text" value={settings} maxLength={200} placeholder="Normal, Bold, Over ice" onChange={(e) => setSettings(e.target.value)} />
+          </Field>
+        )}
+      </section>
+      <label className="cf-check">
+        <input type="checkbox" checked={hidden} onChange={(e) => setHidden(e.target.checked)} />
+        Hide it from the method pickers{uses ? ` (its ${uses} brew${uses === 1 ? '' : 's'} stay)` : ''}
+      </label>
+    </Sheet>
+  );
+}
+
+const sameFields = (a: BrewField[], b: BrewField[]) => a.length === b.length && a.every((f) => b.includes(f));

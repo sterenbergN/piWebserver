@@ -463,3 +463,7 @@
 .cf-roast-dark i { background: #2e1c12; }
 .cf-bean-top strong { flex: 1; min-width: 0; }
 .cf-bean-top:has(.cf-bean-photo) { align-items: center; }
+.cf-setting-input { width: 9rem; flex: 1 1 8rem; }
+.cf-method-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem; }
+.cf-method-list .is-retired { opacity: 0.6; }
+.cf-field-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.45rem 1rem; }

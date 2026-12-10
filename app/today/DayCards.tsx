@@ -119,7 +119,7 @@ export function CoffeeCard({ signedIn }: { signedIn: boolean }) {
   if (!signedIn || !data || !now) return null;
   if (!data.brews.length && !data.beans.length && !data.equipment.length) return null;
   const last = data.brews[0];
-  const method = last ? methodInfo(last.method) : null;
+  const method = last ? methodInfo(last.method, data.methods) : null;
   const bean = last?.beanId ? data.beans.find((b) => b.id === last.beanId) : undefined;
   const week = data.brews.filter((b) => now.getTime() - new Date(b.at).getTime() < 7 * 86_400_000).length;
 

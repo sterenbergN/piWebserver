@@ -153,6 +153,7 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
     `${brew.dose} g → ${brew.water} g`,
     formatRatio(brewRatio(brew)),
     brew.grindSetting,
+    brew.setting,
     brew.waterTemp !== undefined ? formatTemp(brew.waterTemp, data.settings.tempUnit) : '',
     brew.brewTime ? formatDuration(brew.brewTime, info.timeInHours) : '',
   ].filter(Boolean);

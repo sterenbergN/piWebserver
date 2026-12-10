@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { applyCoffeeAction, CoffeeInputError, emptyCoffee, normalizeCoffee, type CoffeeAction, type CoffeeData } from '@/lib/coffee/model';
+import { applyCoffeeAction, CoffeeInputError, configureMethods, emptyCoffee, normalizeCoffee, type CoffeeAction, type CoffeeData } from '@/lib/coffee/model';
 
 // The account's coffee log for the page. A change shows at once and is saved in
 // order; if a save fails the log is reloaded from the account and the error shown.
@@ -72,6 +72,10 @@ export function useCoffee() {
   }, [load]);
 
   const clearError = useCallback(() => setState((s) => ({ ...s, error: '' })), []);
+
+  // methodInfo() and the pickers read the person's own methods from here. Only in the browser:
+  // the server's copy of the module is shared by everyone.
+  if (typeof window !== 'undefined') configureMethods(state.data.methods);
 
   return { ...state, dispatch, reload: load, clearError };
 }

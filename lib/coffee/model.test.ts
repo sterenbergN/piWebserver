@@ -8,15 +8,17 @@ import {
 
 const brew = (over: Partial<Brew> = {}): Brew => ({ id: 'b1', at: '2026-12-01T08:00:00.000Z', method: 'v60', dose: 15, water: 250, tasteNotes: [], ...over });
 
-test('a brew is cleaned and clamped, and fields its method lacks are dropped', () => {
+test('a brew is cleaned and clamped; it keeps every valid value, whatever the method', () => {
   const b = cleanBrew({
     id: 'b1', at: '2026-12-01T08:00:00Z', method: 'espresso', dose: '18.04', water: 36, waterTemp: 140, bloomWater: 40, bloomTime: 30,
     pours: 3, brewTime: 28, pressure: 9, rating: 4.3, tasteNotes: ['Sour!', 'sour', '  Chocolatey ', '', 7], notes: '  good  ', grindSetting: '  2.5  ',
   })!;
   assert.equal(b.dose, 18);
   assert.equal(b.waterTemp, 100, 'temperature clamps to boiling');
-  assert.equal(b.bloomWater, undefined, 'espresso has no bloom');
-  assert.equal(b.pours, undefined);
+  // Which fields a method shows is the person's setting, so the form drops the hidden ones
+  // (gear.test.ts) and the store keeps what it's given: changing a method never wipes old brews.
+  assert.equal(b.bloomWater, 40);
+  assert.equal(b.pours, 3);
   assert.equal(b.pressure, 9);
   assert.equal(b.rating, 4.5, 'ratings go in half steps');
   assert.deepEqual(b.tasteNotes, ['sour', 'chocolatey']);

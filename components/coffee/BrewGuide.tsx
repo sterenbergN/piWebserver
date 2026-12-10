@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { brewFromForm, formFrom, formProblem, formRatio, pourTargets, timerResult, type BrewForm } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, describeScale, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio, grindNumber,
-  methodInfo, METHODS, shiftGrind, type MethodId, type PourMark,
+  methodInfo, methodList, shiftGrind, type MethodId, type PourMark,
 } from '@/lib/coffee/model';
 import { lowerKey } from '@/lib/keys';
 import { BeanPicker, finerDelta, GearPicker, TastePicker, useWakeLock } from './BrewSheet';
@@ -90,7 +90,7 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
               <section className="cf-sec">
                 <h3>Method</h3>
                 <div className="cf-methods" role="group" aria-label="Brew method">
-                  {METHODS.map((m) => (
+                  {methodList().map((m) => (
                     <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => follow(m.id, form.beanId)}>
                       <span className="cf-method-icon" aria-hidden>{m.icon}</span><span>{m.short}</span>
                     </button>
@@ -109,13 +109,13 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
                     const filterId = filterForBrewer(data, id || undefined, form.filterId) ?? '';
                     if (picked?.method && picked.method !== form.method) { follow(picked.method, form.beanId); setForm((f) => ({ ...f, brewerId: id, filterId })); } else set({ brewerId: id, filterId }, false);
                   }} />
-                <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />
+                {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />}
                 {has('filter') && (
                   <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
                     newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
                 )}
-                {has('temp') && info.kind !== 'cold' && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
-                <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />
+                {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
+                {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />}
                 <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id }, false)} />
               </section>
             </div>
@@ -130,7 +130,7 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
                 <div className="cf-ratio-box"><span className="cf-field-label">Ratio</span><strong>{formatRatio(ratio)}</strong></div>
               </div>
               {tooMuch && <p className="cf-warn" role="status">{tooMuch}</p>}
-              <Field label="Grind setting" hint={grinder?.scale ? `${grinder.name}: ${describeScale(grinder.scale)}` : grinder ? grinder.name : undefined}>
+              {has('grind') && <Field label="Grind setting" hint={grinder?.scale ? `${grinder.name}: ${describeScale(grinder.scale)}` : grinder ? grinder.name : undefined}>
                 <span className="cf-stepper">
                   <button type="button" className="cf-step" aria-label="Finer" disabled={grindNumber(form.grindSetting) === undefined}
                     onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, true), grinder?.scale) })}>−</button>
@@ -138,11 +138,21 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
                   <button type="button" className="cf-step" aria-label="Coarser" disabled={grindNumber(form.grindSetting) === undefined}
                     onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, false), grinder?.scale) })}>+</button>
                 </span>
-              </Field>
+              </Field>}
               <div className="cf-grid">
                 {has('temp') && <Field label="Water temp"><NumberInput value={form.temp} onChange={(v) => set({ temp: v })} unit={`°${unit}`} ariaLabel={`Water temperature, °${unit}`} /></Field>}
                 {has('bloom') && <Field label="Bloom water"><NumberInput value={form.bloomWater} onChange={(v) => set({ bloomWater: v })} unit="g" ariaLabel="Bloom water, grams" /></Field>}
                 {has('pours') && <Field label="Pours"><NumberInput value={form.pours} onChange={(v) => set({ pours: v })} inputMode="numeric" ariaLabel="Number of pours" /></Field>}
+                {has('setting') && (
+                  <Field label="Machine setting" className="cf-span-2">
+                    <span className="cf-chips">
+                      {(info.settings ?? []).map((o) => (
+                        <button key={o} type="button" className={`cf-chip${form.setting === o ? ' is-on' : ''}`} aria-pressed={form.setting === o} onClick={() => set({ setting: form.setting === o ? '' : o })}>{o}</button>
+                      ))}
+                      <input type="text" className="cf-setting-input" value={info.settings?.includes(form.setting) ? '' : form.setting} maxLength={30} placeholder={info.settings?.length ? 'or type one' : 'e.g. Bold, 8 cups'} aria-label="Machine setting" onChange={(e) => set({ setting: e.target.value })} />
+                    </span>
+                  </Field>
+                )}
               </div>
               {targets.length > 0 && (
                 <div className="cf-guide-plan">
@@ -159,8 +169,8 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
               targets={targets}
               prep={[
                 has('filter') ? { label: 'Rinse the filter and preheat the brewer', done: form.rinsed, toggle: () => set({ rinsed: !form.rinsed }, false) } : null,
-                { label: `Grind ${form.dose || '?'} g${form.grindSetting ? ` at ${form.grindSetting}` : ''}`, done: undefined, toggle: undefined },
-                { label: `Heat the water${form.temp ? ` to ${form.temp}°${unit}` : ''}, put the coffee in and tare the scale`, done: undefined, toggle: undefined },
+                has('grind') ? { label: `Grind ${form.dose || '?'} g${form.grindSetting ? ` at ${form.grindSetting}` : ''}`, done: undefined, toggle: undefined } : { label: `Measure ${form.dose || '?'} g of coffee`, done: undefined, toggle: undefined },
+                { label: `${has('kettle') || has('temp') ? `Heat the water${has('temp') && form.temp ? ` to ${form.temp}°${unit}` : ''}, put` : 'Put'} the coffee in${has('scale') ? ' and tare the scale' : ''}${has('setting') && form.setting ? `; set it to ${form.setting}` : ''}`, done: undefined, toggle: undefined },
               ]}
               onDone={(total, pourLog) => { set(timerResult(form, total, pourLog)); go('taste'); }}
             />

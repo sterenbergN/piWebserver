@@ -2,7 +2,7 @@
 // as "3:05"), and the conversions to and from a stored brew.
 
 import {
-  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewDraft, type MethodId, type PourMark,
+  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewField, type BrewDraft, type MethodId, type PourMark,
 } from './model';
 
 export type BrewForm = {
@@ -18,6 +18,8 @@ export type BrewForm = {
   waterId: string;
   beanId: string;
   rinsed: boolean;
+  /** A machine's setting: "Bold"… */
+  setting: string;
   /** A café coffee: only the method, beans, place and taste. */
   cafe: boolean;
   place: string;
@@ -67,6 +69,7 @@ export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date;
     waterId: source.waterId ?? '',
     beanId: source.beanId ?? '',
     rinsed: source.rinsed === true,
+    setting: source.setting ?? '',
     cafe: brew.cafe === true,
     place: brew.place ?? '',
     // A new brew starts a fresh pour log; editing keeps the one it has.
@@ -98,7 +101,10 @@ const num = (v: string) => {
 /** The brew to save (the server cleans and clamps it again). */
 export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, unknown> {
   const info = methodInfo(form.method);
-  const temp = num(form.temp);
+  // Only what the method shows is saved: a value left over from another method (or a field
+  // switched off in the method's settings) isn't part of this brew.
+  const has = (f: BrewField) => info.fields.includes(f);
+  const temp = has('temp') ? num(form.temp) : undefined;
   const at = new Date(form.at);
   // A café coffee keeps only what the café form asks for: the hidden recipe and gear were never typed.
   if (form.cafe) {
@@ -112,27 +118,26 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
     at: Number.isNaN(at.getTime()) ? undefined : at.toISOString(),
     method: form.method,
     brewerId: form.brewerId || undefined,
-    grinderId: form.grinderId || undefined,
-    kettleId: form.kettleId || undefined,
-    scaleId: form.scaleId || undefined,
-    filterId: form.filterId || undefined,
+    grinderId: has('grind') ? form.grinderId || undefined : undefined,
+    kettleId: has('kettle') ? form.kettleId || undefined : undefined,
+    scaleId: has('scale') ? form.scaleId || undefined : undefined,
+    filterId: has('filter') ? form.filterId || undefined : undefined,
     waterId: form.waterId || undefined,
     beanId: form.beanId || undefined,
-    rinsed: form.rinsed || undefined,
-    cafe: form.cafe || undefined,
-    place: form.cafe ? form.place.trim() || undefined : undefined,
+    rinsed: has('filter') && form.rinsed ? true : undefined,
+    setting: has('setting') ? form.setting.trim() || undefined : undefined,
     pourLog: form.pourLog.length ? form.pourLog : undefined,
-    grindSetting: form.grindSetting,
+    grindSetting: has('grind') ? form.grindSetting : undefined,
     dose: num(form.dose),
     water: num(form.water),
     waterTemp: temp === undefined ? undefined : unit === 'F' ? fToC(temp) : temp,
-    bloomWater: num(form.bloomWater),
-    bloomTime: parseDuration(form.bloomTime),
-    pours: num(form.pours),
+    bloomWater: has('bloom') ? num(form.bloomWater) : undefined,
+    bloomTime: has('bloom') ? parseDuration(form.bloomTime) : undefined,
+    pours: has('pours') ? num(form.pours) : undefined,
     brewTime: parseDuration(form.brewTime, info.timeInHours),
-    drawdown: parseDuration(form.drawdown),
-    pressure: num(form.pressure),
-    tds: num(form.tds),
+    drawdown: has('drawdown') ? parseDuration(form.drawdown) : undefined,
+    pressure: has('pressure') ? num(form.pressure) : undefined,
+    tds: has('tds') ? num(form.tds) : undefined,
     rating: form.rating,
     tasteNotes: form.tasteNotes,
     notes: form.notes,

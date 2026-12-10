@@ -2,15 +2,34 @@
 // and rules only (shared by the page and the API route), so everything here can be
 // tested and the page can apply a change at once before the server saves it.
 
-export type MethodId =
-  | 'v60' | 'chemex' | 'kalita' | 'pourover' | 'aeropress' | 'french-press' | 'immersion'
+/** The methods every log starts with. */
+export type BuiltinMethodId =
+  | 'v60' | 'chemex' | 'kalita' | 'pourover' | 'aeropress' | 'french-press' | 'immersion' | 'switch' | 'siphon'
   | 'drip' | 'espresso' | 'moka' | 'cold-brew' | 'other';
+/** A built-in method, or one of the person's own ("m-…", NW4PTxTI). */
+export type MethodId = BuiltinMethodId | (string & {});
 
-/** How a method brews, which decides the fields it shows and the advice it gets. */
+/** How a method brews, which decides the fields it starts with and the advice it gets. */
 export type MethodKind = 'pourover' | 'immersion' | 'aeropress' | 'drip' | 'espresso' | 'moka' | 'cold';
 
-/** Optional fields a method can show, beyond dose, water and grind. */
-export type BrewField = 'filter' | 'bloom' | 'pours' | 'drawdown' | 'pressure' | 'temp' | 'tds';
+/** The fields a method can show, beyond the coffee, the water and the time. */
+export type BrewField = 'grind' | 'kettle' | 'scale' | 'filter' | 'bloom' | 'pours' | 'drawdown' | 'setting' | 'pressure' | 'temp' | 'tds';
+
+/** Every field a method can have, in the order the settings list them. */
+export const BREW_FIELDS: { id: BrewField; label: string; hint: string }[] = [
+  { id: 'grind', label: 'Grinder & grind', hint: 'off for pre-ground or pods' },
+  { id: 'kettle', label: 'Kettle', hint: '' },
+  { id: 'scale', label: 'Scale', hint: '' },
+  { id: 'filter', label: 'Filter', hint: 'and rinsing it' },
+  { id: 'temp', label: 'Water temperature', hint: '' },
+  { id: 'bloom', label: 'Bloom', hint: 'water and time' },
+  { id: 'pours', label: 'Pours', hint: 'and the pour timer' },
+  { id: 'drawdown', label: 'Drawdown', hint: '' },
+  { id: 'setting', label: 'Machine setting', hint: 'like Normal or Bold' },
+  { id: 'pressure', label: 'Pressure', hint: 'bar' },
+  { id: 'tds', label: 'TDS', hint: 'from a refractometer' },
+];
+export const isBrewField = (value: unknown): value is BrewField => BREW_FIELDS.some((f) => f.id === value);
 
 export type MethodInfo = {
   id: MethodId;
@@ -19,6 +38,12 @@ export type MethodInfo = {
   icon: string;
   kind: MethodKind;
   fields: BrewField[];
+  /** The choices a machine offers ("Normal", "Bold"), with the 'setting' field. */
+  settings?: string[];
+  /** One of the person's own methods. */
+  own?: boolean;
+  /** Left out of the method pickers (kept for old brews). */
+  hidden?: boolean;
   /** What the out weight is called: water poured in, or the drink that came out. */
   waterLabel: 'Water' | 'Yield';
   /** What the timed part is called. */
@@ -35,27 +60,124 @@ export type MethodInfo = {
   tempRange: [number, number];
 };
 
-const POUROVER_FIELDS: BrewField[] = ['filter', 'bloom', 'pours', 'drawdown', 'temp', 'tds'];
+const POUROVER_FIELDS: BrewField[] = ['grind', 'kettle', 'scale', 'filter', 'temp', 'bloom', 'pours', 'drawdown', 'tds'];
 
 export const METHODS: MethodInfo[] = [
   { id: 'v60', label: 'V60', short: 'V60', icon: '🔻', kind: 'pourover', fields: POUROVER_FIELDS, waterLabel: 'Water', timeLabel: 'Total brew time', preset: { dose: 15, water: 250, tempC: 94, brewTime: 180, bloomTime: 45, pours: 3 }, ratioRange: [14, 17.5], timeRange: [150, 240], tempRange: [88, 100] },
   { id: 'chemex', label: 'Chemex', short: 'Chemex', icon: '⏳', kind: 'pourover', fields: POUROVER_FIELDS, waterLabel: 'Water', timeLabel: 'Total brew time', preset: { dose: 30, water: 500, tempC: 95, brewTime: 270, bloomTime: 45, pours: 4 }, ratioRange: [14.5, 17.5], timeRange: [210, 330], tempRange: [90, 100] },
   { id: 'kalita', label: 'Kalita Wave', short: 'Kalita', icon: '〰️', kind: 'pourover', fields: POUROVER_FIELDS, waterLabel: 'Water', timeLabel: 'Total brew time', preset: { dose: 20, water: 320, tempC: 94, brewTime: 210, bloomTime: 40, pours: 4 }, ratioRange: [14.5, 17.5], timeRange: [180, 255], tempRange: [88, 100] },
   { id: 'pourover', label: 'Other pourover', short: 'Pourover', icon: '💧', kind: 'pourover', fields: POUROVER_FIELDS, waterLabel: 'Water', timeLabel: 'Total brew time', preset: { dose: 15, water: 250, tempC: 94, brewTime: 180, bloomTime: 40, pours: 3 }, ratioRange: [14, 17.5], timeRange: [150, 270], tempRange: [88, 100] },
-  { id: 'aeropress', label: 'AeroPress', short: 'AeroPress', icon: '🧪', kind: 'aeropress', fields: ['filter', 'bloom', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Steep + press', preset: { dose: 15, water: 230, tempC: 88, brewTime: 150, bloomTime: 30 }, ratioRange: [11, 17], timeRange: [60, 240], tempRange: [80, 98] },
-  { id: 'french-press', label: 'French press', short: 'French press', icon: '🫖', kind: 'immersion', fields: ['temp', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', preset: { dose: 30, water: 500, tempC: 95, brewTime: 240 }, ratioRange: [12, 17], timeRange: [180, 540], tempRange: [90, 100] },
-  { id: 'immersion', label: 'Clever / immersion dripper', short: 'Clever', icon: '🍀', kind: 'immersion', fields: ['filter', 'temp', 'drawdown', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', preset: { dose: 20, water: 320, tempC: 94, brewTime: 180 }, ratioRange: [13, 17.5], timeRange: [120, 300], tempRange: [88, 100] },
-  { id: 'drip', label: 'Drip machine', short: 'Drip', icon: '☕', kind: 'drip', fields: ['filter', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 55, water: 1000 }, ratioRange: [14, 18], timeRange: [240, 480], tempRange: [88, 98] },
-  { id: 'espresso', label: 'Espresso', short: 'Espresso', icon: '⚡', kind: 'espresso', fields: ['pressure', 'temp', 'tds'], waterLabel: 'Yield', timeLabel: 'Shot time', preset: { dose: 18, water: 36, tempC: 93, brewTime: 28 }, ratioRange: [1.5, 3], timeRange: [22, 35], tempRange: [88, 96] },
-  { id: 'moka', label: 'Moka pot', short: 'Moka', icon: '🔥', kind: 'moka', fields: ['temp'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 15, water: 150, tempC: 70, brewTime: 300 }, ratioRange: [7, 12], timeRange: [180, 480], tempRange: [20, 100] },
-  { id: 'cold-brew', label: 'Cold brew', short: 'Cold brew', icon: '🧊', kind: 'cold', fields: ['filter', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', timeInHours: true, preset: { dose: 100, water: 800, tempC: 20, brewTime: 16 * 3600 }, ratioRange: [4, 12], timeRange: [12 * 3600, 24 * 3600], tempRange: [2, 25] },
-  { id: 'other', label: 'Other', short: 'Other', icon: '🫘', kind: 'immersion', fields: ['filter', 'bloom', 'pours', 'drawdown', 'pressure', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 15, water: 250, tempC: 94, brewTime: 180 }, ratioRange: [12, 18], timeRange: [60, 600], tempRange: [80, 100] },
+  { id: 'aeropress', label: 'AeroPress', short: 'AeroPress', icon: '🧪', kind: 'aeropress', fields: ['grind', 'kettle', 'scale', 'filter', 'temp', 'bloom', 'tds'], waterLabel: 'Water', timeLabel: 'Steep + press', preset: { dose: 15, water: 230, tempC: 88, brewTime: 150, bloomTime: 30 }, ratioRange: [11, 17], timeRange: [60, 240], tempRange: [80, 98] },
+  { id: 'french-press', label: 'French press', short: 'French press', icon: '🫖', kind: 'immersion', fields: ['grind', 'kettle', 'scale', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', preset: { dose: 30, water: 500, tempC: 95, brewTime: 240 }, ratioRange: [12, 17], timeRange: [180, 540], tempRange: [90, 100] },
+  { id: 'immersion', label: 'Clever / immersion dripper', short: 'Clever', icon: '🍀', kind: 'immersion', fields: ['grind', 'kettle', 'scale', 'filter', 'temp', 'drawdown', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', preset: { dose: 20, water: 320, tempC: 94, brewTime: 180 }, ratioRange: [13, 17.5], timeRange: [120, 300], tempRange: [88, 100] },
+  { id: 'switch', label: 'Hario Switch', short: 'Switch', icon: '🔀', kind: 'immersion', fields: ['grind', 'kettle', 'scale', 'filter', 'temp', 'bloom', 'pours', 'drawdown', 'tds'], waterLabel: 'Water', timeLabel: 'Total brew time', preset: { dose: 15, water: 250, tempC: 94, brewTime: 180, bloomTime: 30, pours: 2 }, ratioRange: [13, 17], timeRange: [120, 300], tempRange: [85, 100] },
+  { id: 'siphon', label: 'Siphon', short: 'Siphon', icon: '⚗️', kind: 'immersion', fields: ['grind', 'scale', 'filter', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 20, water: 300, tempC: 92, brewTime: 120 }, ratioRange: [13, 17], timeRange: [60, 180], tempRange: [85, 96] },
+  { id: 'drip', label: 'Drip machine', short: 'Drip', icon: '☕', kind: 'drip', fields: ['grind', 'filter', 'setting', 'tds'], settings: ['Normal', 'Bold'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 55, water: 1000 }, ratioRange: [14, 18], timeRange: [240, 480], tempRange: [88, 98] },
+  { id: 'espresso', label: 'Espresso', short: 'Espresso', icon: '⚡', kind: 'espresso', fields: ['grind', 'scale', 'temp', 'pressure', 'tds'], waterLabel: 'Yield', timeLabel: 'Shot time', preset: { dose: 18, water: 36, tempC: 93, brewTime: 28 }, ratioRange: [1.5, 3], timeRange: [22, 35], tempRange: [88, 96] },
+  { id: 'moka', label: 'Moka pot', short: 'Moka', icon: '🔥', kind: 'moka', fields: ['grind', 'kettle', 'scale', 'temp'], waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 15, water: 150, tempC: 70, brewTime: 300 }, ratioRange: [7, 12], timeRange: [180, 480], tempRange: [20, 100] },
+  { id: 'cold-brew', label: 'Cold brew', short: 'Cold brew', icon: '🧊', kind: 'cold', fields: ['grind', 'scale', 'filter', 'temp', 'tds'], waterLabel: 'Water', timeLabel: 'Steep time', timeInHours: true, preset: { dose: 100, water: 800, tempC: 20, brewTime: 16 * 3600 }, ratioRange: [4, 12], timeRange: [12 * 3600, 24 * 3600], tempRange: [2, 25] },
+  { id: 'other', label: 'Other', short: 'Other', icon: '🫘', kind: 'immersion', fields: BREW_FIELDS.map((f) => f.id), waterLabel: 'Water', timeLabel: 'Brew time', preset: { dose: 15, water: 250, tempC: 94, brewTime: 180 }, ratioRange: [12, 18], timeRange: [60, 600], tempRange: [80, 100] },
 ];
 
-const METHOD_BY_ID = new Map(METHODS.map((m) => [m.id, m]));
-export const isMethodId = (value: unknown): value is MethodId => typeof value === 'string' && METHOD_BY_ID.has(value as MethodId);
-export const methodInfo = (id: MethodId | string | undefined): MethodInfo => METHOD_BY_ID.get(id as MethodId) ?? METHOD_BY_ID.get('other')!;
+const METHOD_BY_ID = new Map<string, MethodInfo>(METHODS.map((m) => [m.id, m]));
+const OWN_METHOD = /^m-[\w-]{1,38}$/;
+export const isOwnMethodId = (value: unknown): value is string => typeof value === 'string' && OWN_METHOD.test(value);
+export const isBuiltinMethodId = (value: unknown): value is BuiltinMethodId => typeof value === 'string' && METHOD_BY_ID.has(value);
+/** A method a brew can have: a built-in one or one of the person's own. */
+export const isMethodId = (value: unknown): value is MethodId => isBuiltinMethodId(value) || isOwnMethodId(value);
+
+// ---- Your own methods, and your changes to the built-in ones (NW4PTxTI, _zHvBVAV) ----
+
+/** A change to a built-in method, or one of the person's own methods. */
+export type MethodConfig = {
+  id: MethodId;
+  label?: string;
+  icon?: string;
+  /** How one's own method brews: picks its starting recipe, ranges and advice. */
+  kind?: MethodKind;
+  fields?: BrewField[];
+  settings?: string[];
+  hidden?: boolean;
+};
+export const MAX_METHODS = 40;
+
+/** How one's own method can brew, and the built-in it borrows its starting recipe and ranges from. */
+export const METHOD_KINDS: { id: MethodKind; label: string; base: BuiltinMethodId }[] = [
+  { id: 'pourover', label: 'Pour over', base: 'pourover' },
+  { id: 'immersion', label: 'Steep (immersion)', base: 'immersion' },
+  { id: 'aeropress', label: 'Steep and press', base: 'aeropress' },
+  { id: 'drip', label: 'Machine (drip)', base: 'drip' },
+  { id: 'espresso', label: 'Espresso / pressure', base: 'espresso' },
+  { id: 'moka', label: 'Stovetop', base: 'moka' },
+  { id: 'cold', label: 'Cold steep', base: 'cold-brew' },
+];
+
+/** The person's method settings the page has loaded; the server never sets them. */
+let configured: MethodConfig[] = [];
+/** The page tells the method helpers about the person's own methods (useCoffee). */
+export function configureMethods(list: MethodConfig[] | undefined) { configured = list ?? []; }
+
+/** A method as the person has it: built-in, changed, or their own. Anything unknown reads as Other. */
+export function methodInfo(id: MethodId | string | undefined, list: MethodConfig[] = configured): MethodInfo {
+  const builtin = id ? METHOD_BY_ID.get(id) : undefined;
+  const conf = id ? list.find((c) => c.id === id) : undefined;
+  if (builtin) {
+    if (!conf) return builtin;
+    return {
+      ...builtin,
+      label: conf.label || builtin.label,
+      short: conf.label || builtin.short,
+      icon: conf.icon || builtin.icon,
+      fields: conf.fields ?? builtin.fields,
+      settings: conf.settings ?? builtin.settings,
+      hidden: conf.hidden,
+    };
+  }
+  if (conf && isOwnMethodId(id)) {
+    const kind = conf.kind ?? 'immersion';
+    const base = METHOD_BY_ID.get(METHOD_KINDS.find((k) => k.id === kind)!.base)!;
+    const label = conf.label || 'My method';
+    return { ...base, id: conf.id, label, short: label, icon: conf.icon || '☕', kind, fields: conf.fields ?? base.fields, settings: conf.settings, own: true, hidden: conf.hidden };
+  }
+  return METHOD_BY_ID.get('other')!;
+}
+
+/** The methods to pick from: the built-ins, then one's own, then Other; hidden ones only when asked. */
+export function methodList(opts: { hidden?: boolean; list?: MethodConfig[] } = {}): MethodInfo[] {
+  const list = opts.list ?? configured;
+  const ids: MethodId[] = [
+    ...METHODS.filter((m) => m.id !== 'other').map((m) => m.id),
+    ...list.filter((c) => isOwnMethodId(c.id)).map((c) => c.id),
+    'other',
+  ];
+  return ids.map((id) => methodInfo(id, list)).filter((m) => opts.hidden || !m.hidden);
+}
+
 export const hasField = (method: MethodId, field: BrewField) => methodInfo(method).fields.includes(field);
+
+/** A method setting as stored, or null when it's neither a built-in method nor a named method of one's own. */
+export function cleanMethodConfig(value: unknown): MethodConfig | null {
+  if (!value || typeof value !== 'object') return null;
+  const raw = value as Record<string, unknown>;
+  const own = isOwnMethodId(raw.id);
+  if (!own && !isBuiltinMethodId(raw.id)) return null;
+  const label = line(raw.label, 40);
+  if (own && !label) return null;
+  const fields = Array.isArray(raw.fields) ? BREW_FIELDS.map((f) => f.id).filter((f) => (raw.fields as unknown[]).includes(f)) : undefined;
+  const settings = Array.isArray(raw.settings)
+    ? [...new Set(raw.settings.map((x) => line(x, 30)).filter(Boolean))].slice(0, 8)
+    : undefined;
+  const kind = METHOD_KINDS.some((k) => k.id === raw.kind) ? (raw.kind as MethodKind) : undefined;
+  return compact({
+    id: raw.id as MethodId,
+    label: label || undefined,
+    icon: line(raw.icon, 8) || undefined,
+    kind: own ? kind ?? 'immersion' : undefined,
+    fields,
+    settings: settings?.length ? settings : undefined,
+    hidden: raw.hidden === true ? true : undefined,
+  });
+}
 
 export type EquipmentKind = 'brewer' | 'grinder' | 'kettle' | 'scale' | 'filter' | 'water' | 'other';
 export const EQUIPMENT_KINDS: { id: EquipmentKind; label: string; plural: string; icon: string }[] = [
@@ -143,6 +265,8 @@ export type Brew = {
   beanId?: string;
   /** The paper filter was rinsed (and the brewer preheated) first. */
   rinsed?: boolean;
+  /** A machine's setting for this brew: "Bold", "Normal"… */
+  setting?: string;
   /** Each pour the timer marked: seconds from the start and, if typed, the scale's weight after it. */
   pourLog?: PourMark[];
   /** In the grinder's own terms: "24 clicks", "2.5", "15". */
@@ -184,6 +308,8 @@ export type CoffeeSettings = { tempUnit: 'C' | 'F' };
 
 export type CoffeeData = {
   equipment: Equipment[];
+  /** Changes to the built-in methods, and one's own methods. */
+  methods: MethodConfig[];
   beans: Bean[];
   brews: Brew[];
   settings: CoffeeSettings;
@@ -194,7 +320,7 @@ export const MAX_EQUIPMENT = 100;
 export const MAX_BEANS = 400;
 export const MAX_TAGS = 12;
 
-export const emptyCoffee = (): CoffeeData => ({ equipment: [], beans: [], brews: [], settings: { tempUnit: 'C' } });
+export const emptyCoffee = (): CoffeeData => ({ equipment: [], methods: [], beans: [], brews: [], settings: { tempUnit: 'C' } });
 
 // ---- Taste notes --------------------------------------------------------------------
 
@@ -370,9 +496,10 @@ export function cleanBrew(value: unknown): Brew | null {
   const cafe = raw.cafe === true;
   if (!isCoffeeId(raw.id) || !at || !method || (!cafe && (!dose || !water))) return null;
   const ref = (v: unknown) => (isCoffeeId(v) ? v : undefined);
-  const info = methodInfo(method);
-  const has = (f: BrewField) => info.fields.includes(f);
-  const bloomWater = has('bloom') ? positiveNumber(raw.bloomWater, 1, 2000, 1) : undefined;
+  // Every valid value is kept, whatever the method: which fields a method shows is the person's
+  // own setting, so the brew form leaves out the hidden ones (brewFromForm), and changing a
+  // method's fields never wipes old brews.
+  const bloomWater = positiveNumber(raw.bloomWater, 1, 2000, 1);
   return compact({
     id: raw.id,
     at,
@@ -384,21 +511,22 @@ export function cleanBrew(value: unknown): Brew | null {
     filterId: ref(raw.filterId),
     waterId: ref(raw.waterId),
     beanId: ref(raw.beanId),
-    rinsed: has('filter') && raw.rinsed === true ? true : undefined,
+    rinsed: raw.rinsed === true ? true : undefined,
+    setting: line(raw.setting, 30),
     pourLog: cleanPours(raw.pourLog),
     grindSetting: line(raw.grindSetting, 30),
     dose: dose ?? 0,
     water: water ?? 0,
     cafe: cafe || undefined,
     place: cafe ? line(raw.place, 80) : undefined,
-    waterTemp: has('temp') ? clampNumber(raw.waterTemp, 0, 100, 0.5) : undefined,
+    waterTemp: clampNumber(raw.waterTemp, 0, 100, 0.5),
     bloomWater,
-    bloomTime: has('bloom') ? positiveNumber(raw.bloomTime, 1, 600, 1) : undefined,
-    pours: has('pours') ? positiveNumber(raw.pours, 1, 20, 1) : undefined,
+    bloomTime: positiveNumber(raw.bloomTime, 1, 600, 1),
+    pours: positiveNumber(raw.pours, 1, 20, 1),
     brewTime: positiveNumber(raw.brewTime, 1, 48 * 3600, 1),
-    drawdown: has('drawdown') ? positiveNumber(raw.drawdown, 1, 1200, 1) : undefined,
-    pressure: has('pressure') ? positiveNumber(raw.pressure, 0.5, 20, 0.1) : undefined,
-    tds: has('tds') ? positiveNumber(raw.tds, 0.1, 25, 0.01) : undefined,
+    drawdown: positiveNumber(raw.drawdown, 1, 1200, 1),
+    pressure: positiveNumber(raw.pressure, 0.5, 20, 0.1),
+    tds: positiveNumber(raw.tds, 0.1, 25, 0.01),
     rating: cleanRating(raw.rating),
     tasteNotes: cleanTags(raw.tasteNotes),
     notes: text(raw.notes, 2000),
@@ -427,6 +555,7 @@ export function normalizeCoffee(value: unknown): CoffeeData {
   const settings = raw.settings && typeof raw.settings === 'object' ? (raw.settings as Record<string, unknown>) : {};
   return {
     equipment: uniqueById(raw.equipment, cleanEquipment, MAX_EQUIPMENT),
+    methods: uniqueById(raw.methods, cleanMethodConfig, MAX_METHODS),
     beans: uniqueById(raw.beans, cleanBean, MAX_BEANS),
     brews: uniqueById(raw.brews, cleanBrew, MAX_BREWS).sort(byNewest),
     settings: { tempUnit: settings.tempUnit === 'F' ? 'F' : 'C' },
@@ -443,6 +572,8 @@ export type CoffeeAction =
   | { type: 'remove-equipment'; id: string }
   | { type: 'save-bean'; bean: unknown }
   | { type: 'remove-bean'; id: string }
+  | { type: 'save-method'; method: unknown }
+  | { type: 'remove-method'; id: string }
   | { type: 'settings'; settings: Partial<CoffeeSettings> };
 
 function upsert<T extends { id: string }>(list: T[], item: T, max: number, what: string) {
@@ -524,6 +655,23 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
         if (gone?.photo) orphaned.push(gone.photo);
         data.beans = data.beans.filter((b) => b.id !== action.id);
       }
+      break;
+    }
+    case 'save-method': {
+      const method = cleanMethodConfig(action.method);
+      if (!method) throw new CoffeeInputError('A method of your own needs a name.');
+      data.methods ??= [];
+      upsert(data.methods, method, MAX_METHODS, 'methods');
+      break;
+    }
+    case 'remove-method': {
+      data.methods ??= [];
+      // A built-in method goes back to how it started; one's own is put away while a brew or brewer uses it.
+      const used = isOwnMethodId(action.id) && (data.brews.some((b) => b.method === action.id) || data.equipment.some((e) => e.method === action.id));
+      if (used) {
+        const method = data.methods.find((m) => m.id === action.id);
+        if (method) method.hidden = true;
+      } else data.methods = data.methods.filter((m) => m.id !== action.id);
       break;
     }
     case 'settings':
@@ -737,7 +885,7 @@ export function parseDuration(value: string, hours = false): number | undefined 
 /** What the brew form starts from: everything but the id, time, tasting and photo. */
 export type BrewDraft = Omit<Brew, 'id' | 'at' | 'rating' | 'tasteNotes' | 'notes' | 'photo'>;
 
-const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'scaleId', 'filterId', 'waterId', 'rinsed', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure', 'pourLog'] as const;
+const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'scaleId', 'filterId', 'waterId', 'rinsed', 'setting', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure', 'pourLog'] as const;
 
 /** A brew's recipe, ready to brew again. */
 export function recipeOf(brew: Brew): BrewDraft {

@@ -2,7 +2,8 @@ import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import {
   applyCoffeeAction, brewDefaults, capacityProblem, cleanBean, cleanBrew, cleanEquipment, describeScale, emptyCoffee, filterForBrewer,
-  filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, recipeOf, roastOf, roastText, shiftGrind, type CoffeeData,
+  configureMethods, filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, hasField, methodInfo, methodList, normalizeCoffee, recipeOf,
+  roastOf, roastText, shiftGrind, type CoffeeData,
 } from './model';
 import { brewFromForm, editPour, formFrom, formProblem, pourFields, pourLines, pourTargets, timerResult } from './form';
 import { bestRecipes, pourSteps, ratioPoints } from './stats';
@@ -111,7 +112,8 @@ test('a brew keeps the water, whether the filter was rinsed, and its pours', () 
   assert.equal(b.waterId, 'tap');
   assert.equal(b.rinsed, true);
   assert.deepEqual(b.pourLog, [{ t: 40, g: 50 }, { t: 95, g: 150 }, { t: 150 }]);
-  assert.equal(cleanBrew({ id: 'e', at: '2026-12-01T08:00:00Z', method: 'espresso', dose: 18, water: 36, rinsed: true, tasteNotes: [] })!.rinsed, undefined, 'no paper filter to rinse');
+  const espresso = formFrom({ method: 'espresso', dose: 18, water: 36 }, { id: 'e', at: new Date('2026-12-02T08:00:00Z'), unit: 'C' });
+  assert.equal(brewFromForm({ ...espresso, rinsed: true }, 'C').rinsed, undefined, 'no paper filter to rinse');
   // Brewing it again starts a fresh pour log, with the old one as the guide.
   const again = formFrom(recipeOf(b), { id: 'n', at: new Date('2026-12-02T08:00:00Z'), unit: 'C' });
   assert.deepEqual(again.pourLog, []);
@@ -237,4 +239,64 @@ test('beans keep a photo and the roast they look, beside the bag’s (axSvcDw0)'
   // A brew photo stays while a bean shows the same picture.
   const shared: CoffeeData = { ...emptyCoffee(), beans: [{ id: 'bean2', name: 'B', roaster: '', photo: 'p3' }], brews: [{ id: 'b2', at: '2026-12-01T08:00:00.000Z', method: 'v60', dose: 15, water: 250, tasteNotes: [], photo: 'p3' }] };
   assert.deepEqual(applyCoffeeAction(shared, { type: 'remove-brew', id: 'b2' }).orphanedPhotos, []);
+});
+
+test('your own methods, and changes to the built-in ones (NW4PTxTI, _zHvBVAV)', () => {
+  const data = gear();
+  const at = new Date('2026-12-04T08:00:00Z');
+  // Siphon and the Hario Switch come built in.
+  assert.equal(methodInfo('siphon').label, 'Siphon');
+  assert.ok(methodInfo('switch').fields.includes('drawdown'));
+  // A drip machine has a setting rather than a kettle, scale or temperature.
+  assert.deepEqual([hasField('drip', 'kettle'), hasField('drip', 'temp'), hasField('drip', 'setting')], [false, false, true]);
+  assert.deepEqual(methodInfo('drip').settings, ['Normal', 'Bold']);
+
+  // One's own method: a name, how it brews, and the fields it asks for.
+  applyCoffeeAction(data, { type: 'save-method', method: { id: 'm-fpfilter', label: '  French press, then filtered ', kind: 'immersion', fields: ['grind', 'kettle', 'filter', 'bogus', 'temp'] } });
+  assert.deepEqual(data.methods, [{ id: 'm-fpfilter', label: 'French press, then filtered', kind: 'immersion', fields: ['grind', 'kettle', 'filter', 'temp'] }]);
+  const own = methodInfo('m-fpfilter', data.methods);
+  assert.deepEqual([own.label, own.own, own.timeLabel, own.preset.dose], ['French press, then filtered', true, 'Steep time', 20], 'ranges and preset from the kind it brews like');
+  assert.ok(methodList({ list: data.methods }).some((m) => m.id === 'm-fpfilter'));
+  assert.equal(methodList({ list: data.methods }).at(-1)!.id, 'other', 'Other stays last');
+  assert.throws(() => applyCoffeeAction(data, { type: 'save-method', method: { id: 'm-nameless', kind: 'immersion' } }), /needs a name/);
+  assert.throws(() => applyCoffeeAction(data, { type: 'save-method', method: { id: 'kettle', label: 'X' } }), /needs a name/, 'not a method id');
+
+  // A brew of it is kept; the form saves only what the method shows.
+  configureMethods(data.methods);
+  try {
+    const form = { ...formFrom({ method: 'm-fpfilter', dose: 30, water: 500 }, { id: 'b9', at, unit: 'C' }), scaleId: 'acaia', temp: '95', bloomWater: '60' };
+    const raw = brewFromForm(form, 'C');
+    assert.deepEqual([raw.scaleId, raw.waterTemp, raw.bloomWater], [undefined, 95, undefined], 'no scale or bloom on this method');
+    applyCoffeeAction(data, { type: 'save-brew', brew: raw });
+    assert.equal(data.brews[0].method, 'm-fpfilter');
+    // A drip brew keeps its machine setting.
+    const drip = brewFromForm({ ...formFrom({ method: 'drip', dose: 55, water: 1000 }, { id: 'd1', at, unit: 'C' }), setting: 'Bold', temp: '93' }, 'C');
+    assert.deepEqual([drip.setting, drip.waterTemp], ['Bold', undefined]);
+    assert.equal(cleanBrew(drip)!.setting, 'Bold');
+
+    // Changing a built-in: drip gets a temperature back; its settings are the person's.
+    applyCoffeeAction(data, { type: 'save-method', method: { id: 'drip', fields: ['grind', 'filter', 'setting', 'temp'], settings: ['Light', 'Bold', 'Bold'] } });
+    configureMethods(data.methods);
+    assert.ok(hasField('drip', 'temp'));
+    assert.deepEqual(methodInfo('drip').settings, ['Light', 'Bold']);
+    // Resetting puts it back.
+    applyCoffeeAction(data, { type: 'remove-method', id: 'drip' });
+    configureMethods(data.methods);
+    assert.equal(hasField('drip', 'temp'), false);
+
+    // A used method of one's own is hidden, not deleted; an unused one goes.
+    applyCoffeeAction(data, { type: 'remove-method', id: 'm-fpfilter' });
+    assert.equal(data.methods.find((m) => m.id === 'm-fpfilter')?.hidden, true);
+    assert.ok(!methodList({ list: data.methods }).some((m) => m.id === 'm-fpfilter'));
+    assert.ok(methodList({ list: data.methods, hidden: true }).some((m) => m.id === 'm-fpfilter'));
+    applyCoffeeAction(data, { type: 'save-method', method: { id: 'm-unused', label: 'Unused' } });
+    applyCoffeeAction(data, { type: 'remove-method', id: 'm-unused' });
+    assert.ok(!data.methods.some((m) => m.id === 'm-unused'));
+  } finally {
+    configureMethods([]);
+  }
+  // Stored data keeps the methods, and a brewer can be one of one's own.
+  const stored = normalizeCoffee(JSON.parse(JSON.stringify({ ...data, equipment: [{ id: 'pot', kind: 'brewer', name: 'Pot', method: 'm-fpfilter' }] })));
+  assert.equal(stored.methods.length, 1);
+  assert.equal(stored.equipment[0].method, 'm-fpfilter');
 });
