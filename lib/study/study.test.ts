@@ -1,7 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { ankiFile } from './anki';
-import { buildTestPrompt } from './prompt';
+import { avoidTopics, buildTestPrompt, CHOICE_RULES, MAX_AVOID } from './prompt';
 import { coverageMap, emptyMap } from './coverage';
 import {
   addTest, answerReview, choiceOrder, cleanAnswer, dueMisses, emptyProgress, emptyTests, addQuestion, editQuestion, finishAttempt, parseTestReply,
@@ -151,6 +151,21 @@ test('the prompt describes a reply the parser reads', () => {
   assert.equal(pack.questions[0].whyWrong?.[4], 'Why this one is wrong.');
   assert.deepEqual(pack.problems, []);
   assert.match(buildTestPrompt({ source: 'old-test', count: 1, style: 'mixed' }), /Convert it/);
+});
+
+// Ticket KGKyKo-O: answers could be spotted by their length, and statistics kept coming up though she
+// doesn't want it tested.
+test('the test prompt asks for even, plausible choices and leaves out topics she never wants', () => {
+  const plain = buildTestPrompt({ source: 'notes', count: 10, style: 'mixed', weakTopics: ['Statistics', 'ACS'] });
+  assert.ok(plain.includes(CHOICE_RULES));
+  assert.match(plain, /same length/);
+  assert.doesNotMatch(plain, /Don’t ask anything about/);
+
+  const avoiding = buildTestPrompt({ source: 'notes', count: 10, style: 'mixed', weakTopics: ['Statistics', 'ACS'], avoid: 'statistics,  billing codes\nStatistics' });
+  assert.match(avoiding, /Don’t ask anything about statistics, billing codes, even where the notes cover it/);
+  assert.match(avoiding, /include them if the notes cover them: ACS\./, 'a weak topic she has ruled out isn’t asked for either');
+  assert.deepEqual(avoidTopics(' a ; b,,a '), ['a', 'b']);
+  assert.ok(avoidTopics('x'.repeat(1000)).join('').length <= MAX_AVOID);
 });
 
 test('organ systems match loosely, or not at all', () => {

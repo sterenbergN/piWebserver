@@ -21,7 +21,28 @@ export type PromptOptions = {
   brief?: SetBrief;
   /** Which of her results in that set to use. All of them unless she unticks some. */
   use?: Partial<ResultChoices>;
+  /** Topics she never wants asked about, like statistics, kept on her account. */
+  avoid?: string;
 };
+
+/** The longest "leave out" she can keep. */
+export const MAX_AVOID = 300;
+
+/** Her "leave out" topics, tidied: a comma or line separated list. */
+export function avoidTopics(avoid?: string): string[] {
+  const topics: string[] = [];
+  for (const raw of (avoid ?? '').slice(0, MAX_AVOID).split(/[,;\n]+/)) {
+    const topic = raw.trim();
+    if (topic && !topics.some((t) => t.toLowerCase() === topic.toLowerCase())) topics.push(topic);
+  }
+  return topics;
+}
+
+/**
+ * How the wrong choices should look, so the answer can't be spotted without knowing it: the longest,
+ * most qualified choice was usually the right one.
+ */
+export const CHOICE_RULES = 'Write the choices so the answer can’t be guessed from how they look. Every wrong choice is a plausible distractor from the same category as the answer (all diagnoses, all drugs, all tests, all values in the same units), the kind of thing a student who half-knows the topic would pick. Keep all the choices about the same length, detail and grammatical form: the right one must not be the longest, the most specific or the only one with a qualifier. No joke or obviously impossible choices, and no "none of the above".';
 export type ResultChoices = { missed: boolean; weak: boolean; unsure: boolean; strong: boolean };
 export const ALL_RESULTS: ResultChoices = { missed: true, weak: true, unsure: true, strong: true };
 
@@ -73,7 +94,8 @@ Rules for the JSON:
 export function buildTestPrompt(options: PromptOptions) {
   const course = options.course?.trim();
   const focus = options.focus?.trim();
-  const weak = (options.weakTopics ?? []).slice(0, 8);
+  const avoided = avoidTopics(options.avoid);
+  const weak = (options.weakTopics ?? []).slice(0, 8).filter((t) => !avoided.some((a) => a.toLowerCase() === t.toLowerCase()));
   const count = Math.max(1, Math.min(200, Math.round(options.count) || 20));
 
   if (options.source === 'old-test') {
@@ -93,8 +115,10 @@ export function buildTestPrompt(options: PromptOptions) {
     level.prompt,
     focus ? `Focus on: ${focus}.` : brief && usesResults(brief) ? '' : 'Cover the material evenly, and spend more questions on what the notes spend more time on.',
     weak.length ? `I’ve been missing these topics, so include them if the notes cover them: ${weak.join(', ')}.` : '',
+    avoided.length ? `Don’t ask anything about ${avoided.join(', ')}, even where the notes cover it: skip those parts and test the rest.` : '',
     ...(brief ? seriesSections(brief) : []),
     'Accuracy matters more than anything else, because I’ll be learning from this. Every question must be supported by the notes, and "quote" must copy the exact line it comes from. If the notes don’t support a question, leave it out, even if that means fewer questions. Wrong choices should be believable but clearly wrong for a stated reason.',
+    CHOICE_RULES,
     FORMAT,
   ].filter(Boolean).join('\n\n');
 }

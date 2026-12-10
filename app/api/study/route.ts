@@ -10,6 +10,7 @@ import {
   addQuestion, addTest, answerReview, cleanAnswer, dueMisses, editQuestion, finishAttempt, parseTestReply, removeQuestion, removeTest, renameTest,
   saveAttempt, startAttempt, StudyInputError, studyDays, studySummary, withQuestions,
 } from '@/lib/study/study';
+import { avoidTopics, MAX_AVOID } from '@/lib/study/prompt';
 import { createSet, dropRepeats, editSet, moveTest, removeSet, setBrief, setSummaries, testsInSet } from '@/lib/study/sets';
 
 // The signed-in account's tests and miss bank. Every request reads or writes
@@ -48,7 +49,7 @@ export async function GET(request: Request) {
     const [user, plan] = await Promise.all([findWorkoutUser(userId), readPlan(userId)]);
     const days = [...new Set([...studyDays(progress), ...Object.keys(plan.eatenOn)])];
     const summary = studySummary(tests, progress, today);
-    return NextResponse.json({ success: true, summary, sets: setSummaries(tests, summary.tests), studyDays: days, home: user?.studyHome === true }, { headers: PRIVATE });
+    return NextResponse.json({ success: true, summary, sets: setSummaries(tests, summary.tests), studyDays: days, home: user?.studyHome === true, avoid: typeof user?.studyAvoid === 'string' ? user.studyAvoid : '' }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Load study failed');
   }
@@ -77,6 +78,17 @@ export async function POST(request: Request) {
           else delete user.studyHome;
         });
         return NextResponse.json({ success: true }, { headers: PRIVATE });
+      }
+      case 'set-avoid': {
+        // Topics she never wants tests to ask about (statistics, say), kept with her account.
+        const avoid = avoidTopics(typeof body.avoid === 'string' ? body.avoid : '').join(', ').slice(0, MAX_AVOID);
+        await updateUsersData((data) => {
+          const user = data.users.find((u) => u.id === userId);
+          if (!user) throw new ApiError(404, 'Account not found');
+          if (avoid) user.studyAvoid = avoid;
+          else delete user.studyAvoid;
+        });
+        return NextResponse.json({ success: true, avoid }, { headers: PRIVATE });
       }
       case 'add-test': {
         const rawPack = parseTestReply(body.text);

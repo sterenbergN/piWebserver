@@ -7,7 +7,7 @@ import SignInPrompt from '@/components/journal/SignInPrompt';
 import { SignedOut, studyGet, studyPost } from '@/components/study/api';
 import { CopyPrompt, PasteReply } from '@/components/study/PromptSteps';
 import { InlineMath } from '@/components/study/InlineMath';
-import { ALL_RESULTS, buildTestPrompt, DIFFICULTIES, type PromptSource, type PromptStyle, type ResultChoices } from '@/lib/study/prompt';
+import { ALL_RESULTS, buildTestPrompt, DIFFICULTIES, MAX_AVOID, type PromptSource, type PromptStyle, type ResultChoices } from '@/lib/study/prompt';
 import { dropRepeats, suggestDifficulty, type SetBrief, type SetSummary } from '@/lib/study/sets';
 import { choiceLetter, parseTestReply, StudyInputError, type ParsedPack, type StudySummary } from '@/lib/study/study';
 
@@ -84,11 +84,17 @@ export default function AddTestPage() {
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  // Topics she never wants asked about, kept on her account so every new test leaves them out.
+  const [avoid, setAvoid] = useState('');
+  const savedAvoid = useRef('');
+  const [avoidNote, setAvoidNote] = useState('');
 
   useEffect(() => {
-    studyGet<{ summary: StudySummary; sets: SetSummary[] }>().then((body) => {
+    studyGet<{ summary: StudySummary; sets: SetSummary[]; avoid?: string }>().then((body) => {
       setSummary(body.summary);
       setSets(body.sets);
+      savedAvoid.current = body.avoid ?? '';
+      setAvoid(body.avoid ?? '');
     }).catch((error) => { if (error instanceof SignedOut) setSignedOut(true); });
     const params = new URLSearchParams(window.location.search);
     // The map sends you here to make a test on one organ system, and a set to make its next test.
@@ -132,10 +138,22 @@ export default function AddTestPage() {
   // A set's own trouble areas come first. Until it has some, she can still use her overall ones.
   const offerOverall = !brief?.weak.length && weakTopics.length > 0;
   const prompt = useMemo(() => buildTestPrompt({
-    source, course, focus, count, style, difficulty, use,
+    source, course, focus, count, style, difficulty, use, avoid,
     weakTopics: useWeak && offerOverall ? weakTopics : [],
     ...(brief ? { brief } : {}),
-  }), [source, course, focus, count, style, difficulty, use, useWeak, offerOverall, weakTopics, brief]);
+  }), [source, course, focus, count, style, difficulty, use, avoid, useWeak, offerOverall, weakTopics, brief]);
+
+  async function keepAvoid() {
+    if (avoid.trim() === savedAvoid.current.trim()) return;
+    try {
+      const body = await studyPost<{ avoid: string }>('set-avoid', { avoid });
+      savedAvoid.current = body.avoid;
+      setAvoid(body.avoid);
+      setAvoidNote(body.avoid ? 'Saved: new tests leave these out.' : 'Cleared.');
+    } catch {
+      setAvoidNote('Couldn’t save that. It still applies to this test.');
+    }
+  }
   const { pack, error } = useMemo(() => readPack(reply, brief?.stems ?? []), [reply, brief]);
   const keptQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !excluded.includes(q.stem)) : []), [pack, excluded]);
   const nudge = brief && !autoMoved ? suggestDifficulty(brief, difficulty) : null;
@@ -217,6 +235,10 @@ export default function AddTestPage() {
               </label>
               <label className="sd-wide">Focus on (optional)
                 <input value={focus} maxLength={200} placeholder="Heart failure and antiarrhythmics" onChange={(e) => setFocus(e.target.value)} />
+              </label>
+              <label className="sd-wide">Never ask about (saved for every test)
+                <input value={avoid} maxLength={MAX_AVOID} placeholder="Statistics, billing codes" onChange={(e) => { setAvoid(e.target.value); setAvoidNote(''); }} onBlur={keepAvoid} />
+                {avoidNote && <small className="hb-hint" role="status">{avoidNote}</small>}
               </label>
               <label className="sd-wide sd-difficulty">
                 <span className="sd-difficulty-head"><span>Difficulty</span><strong>{level.level}. {level.label}</strong></span>
