@@ -111,9 +111,43 @@ export function planRangeDates(range: PlanRange): { date: DateKey; week: DateKey
   return out;
 }
 
+/** How far back "recent meals" reaches, so a new plan doesn't repeat them. */
+export const RECENT_MEAL_DAYS = 14;
+
+/**
+ * The meals planned or cooked in the days before a plan starts, newest first, by title: given to
+ * the AI so the new week doesn't serve last week's dinners again.
+ */
+export function recentMeals(
+  kitchen: Pick<KitchenState, 'plans' | 'log'>,
+  recipes: Pick<Recipe, 'id' | 'title'>[],
+  before: DateKey,
+  days = RECENT_MEAL_DAYS,
+): string[] {
+  const from = addDays(before, -days);
+  const inWindow = (date: DateKey) => date >= from && date < before;
+  const titleOf = (id?: string, fallback?: string) => recipes.find((r) => r.id === id)?.title ?? fallback ?? '';
+  const seen: { date: DateKey; title: string }[] = [];
+  for (const [week, entries] of Object.entries(kitchen.plans)) {
+    if (!isDateKey(week)) continue;
+    for (const e of entries) {
+      const date = addDays(week, e.day ?? 0);
+      if (inWindow(date)) seen.push({ date, title: titleOf(e.recipeId) });
+    }
+  }
+  for (const entry of kitchen.log) {
+    if (entry.kind === 'cook' && isDateKey(entry.at) && inWindow(entry.at)) seen.push({ date: entry.at, title: titleOf(entry.recipeId, entry.title) });
+  }
+  const titles: string[] = [];
+  for (const { title } of seen.sort((a, b) => b.date.localeCompare(a.date))) {
+    if (title && !titles.some((t) => sameTitle(t, title))) titles.push(title);
+  }
+  return titles;
+}
+
 /** A prompt for a whole week: a plan, and any recipes it needs that I don't have yet. */
 export function buildWeekPrompt(
-  options: AiRequest & { meals: number; prep: number; weekLabel: string; range?: PlanRange },
+  options: AiRequest & { meals: number; prep: number; weekLabel: string; range?: PlanRange; recent?: string[] },
   kitchen: Pick<KitchenState, 'have' | 'pantry'> & { equipment?: string[] },
   recipes: Recipe[],
 ) {
@@ -132,6 +166,9 @@ export function buildWeekPrompt(
     opening,
     `Plan the week so ingredients overlap and little goes to waste, and put quick meals on busy-looking nights if I've said which those are.`,
     ...kitchenContext(kitchen, recipes, options),
+    ...(options.recent?.length
+      ? [`What I've eaten in the last ${RECENT_MEAL_DAYS / 7} weeks (don't plan these again, or anything too close to them, unless I ask for one): ${options.recent.join('; ')}.`]
+      : []),
     `Reply with one JSON code block and nothing else, in exactly this shape:
 
 \`\`\`json

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import GenerateReply from '@/components/ai/GenerateReply';
 import { addDays, daysBetween, isDateKey, localToday, weekStart, type DateKey } from '@/lib/habits/dates';
 import {
@@ -13,9 +13,11 @@ import {
   parseAiEditReply,
   parseAiReply,
   planRangeDates,
+  recentMeals,
   type AiReply,
   type PlanRange,
 } from '@/lib/recipes/ai';
+import { aiDraftKey, readAiDraft, type AiDraft } from '@/lib/recipes/ai-draft';
 import { currentWeek, DAY_NAMES, dayInfo, newKitchenId, weekLabel } from '@/lib/recipes/kitchen';
 import { buildSchedule, extractIngredients, resolveRecipes, type Recipe } from '@/lib/recipes/recipes';
 import { formatMinutes } from './shared';
@@ -78,12 +80,14 @@ export default function AiSheet({
   const [useMine, setUseMine] = useState(true);
   const [includeNotes, setIncludeNotes] = useState(true);
   const [useEquipment, setUseEquipment] = useState(true);
-  const [startDate, setStartDate] = useState<DateKey>(() => {
+  const [avoidRecent, setAvoidRecent] = useState(true);
+  const defaultStart = () => {
     const now = currentWeek();
     if (initialWeek > now) return initialWeek;
     // Late in the week (Fri–Sun), start from today so planning covers the next 7 days across weeks.
     return daysBetween(now, localToday()) >= 4 ? localToday() : now;
-  });
+  };
+  const [startDate, setStartDate] = useState<DateKey>(defaultStart);
 
   const today = localToday();
   const thisWeek = currentWeek(today);
@@ -104,6 +108,66 @@ export default function AiSheet({
   const [skipped, setSkipped] = useState<string[]>([]);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+
+  // What you set up for recipes or a week is kept on this device, so closing the sheet part way
+  // and opening it again carries on (it used to start from scratch). Loaded after the first render.
+  const draftMode = mode === 'edit' ? null : mode;
+  /** The mode whose draft has been read in: saving waits for it, so the defaults never overwrite a draft. */
+  const [draftLoaded, setDraftLoaded] = useState<'recipes' | 'week' | null>(null);
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    if (!draftMode) return;
+    let draft: AiDraft | null = null;
+    try {
+      draft = readAiDraft(localStorage.getItem(aiDraftKey(draftMode)));
+    } catch {}
+    if (draft) {
+      setAsk(draft.ask);
+      setCount(draft.count);
+      setMeals(draft.meals);
+      setPrep(draft.prep);
+      setServings(draft.servings);
+      setUsePantry(draft.usePantry);
+      setUseMine(draft.useMine);
+      setAvoidRecent(draft.avoidRecent);
+      if (draftMode === 'week' && draft.startDate) setStartDate(draft.startDate);
+      setReplyText(draft.replyText);
+    }
+    setRestored(Boolean(draft));
+    setDraftLoaded(draftMode);
+  }, [draftMode]);
+  useEffect(() => {
+    if (!draftMode || draftLoaded !== draftMode) return;
+    const chosenStart = draftMode === 'week' && startDate !== defaultStart() ? { startDate } : {};
+    const draft: AiDraft = { ask, count, meals, prep, servings, usePantry, useMine, avoidRecent, replyText, ...chosenStart, savedAt: localToday() };
+    // Nothing changed from how the sheet opens: nothing to keep.
+    const blank = !ask.trim() && !replyText.trim() && count === 1 && meals === 5 && prep === 0 && servings === 4 && usePantry && useMine && avoidRecent && !('startDate' in chosenStart);
+    try {
+      if (blank) localStorage.removeItem(aiDraftKey(draftMode));
+      else localStorage.setItem(aiDraftKey(draftMode), JSON.stringify(draft));
+    } catch {}
+  }, [draftMode, draftLoaded, ask, count, meals, prep, servings, usePantry, useMine, avoidRecent, replyText, startDate]);
+  const forgetDraft = () => {
+    if (!draftMode) return;
+    try {
+      localStorage.removeItem(aiDraftKey(draftMode));
+    } catch {}
+  };
+  const startOver = () => {
+    setAsk('');
+    setCount(1);
+    setMeals(5);
+    setPrep(0);
+    setServings(4);
+    setUsePantry(true);
+    setUseMine(true);
+    setAvoidRecent(true);
+    setStartDate(defaultStart());
+    setReplyText('');
+    setCopied('idle');
+    setError('');
+    setRestored(false);
+  };
 
   const selectedRecipe = useMemo(
     () => recipes.find((r) => r.id === selectedEditId) ?? initialRecipe ?? recipes[0] ?? null,
@@ -128,8 +192,13 @@ export default function AiSheet({
     const options = { ask, servings, usePantry, useMine };
     return mode === 'recipes'
       ? buildRecipePrompt({ ...options, count }, kitchen.state, recipes)
-      : buildWeekPrompt({ ...options, meals, prep, weekLabel: rangeLabel, range: planRange }, kitchen.state, recipes);
-  }, [mode, selectedRecipe, ask, servings, includeNotes, usePantry, useEquipment, useMine, count, meals, prep, rangeLabel, planRange, kitchen.state, recipes]);
+      : buildWeekPrompt(
+          { ...options, meals, prep, weekLabel: rangeLabel, range: planRange, recent: avoidRecent ? recentMeals(kitchen.state, recipes, startDate) : [] },
+          kitchen.state,
+          recipes,
+        );
+  }, [mode, selectedRecipe, ask, servings, includeNotes, usePantry, useEquipment, useMine, avoidRecent, count, meals, prep, rangeLabel, planRange, startDate, kitchen.state, recipes]);
+  const recent = useMemo(() => (mode === 'week' ? recentMeals(kitchen.state, recipes, startDate) : []), [mode, kitchen.state, recipes, startDate]);
 
   const changeStartDate = (next: DateKey) => {
     if (!isDateKey(next)) return;
@@ -268,6 +337,7 @@ export default function AiSheet({
         saved.length ? `${saved.length} ${saved.length === 1 ? 'recipe' : 'recipes'} added` : '',
         planned.length ? `${planned.length} ${planned.length === 1 ? 'meal' : 'meals'} planned` : '',
       ].filter(Boolean);
+      forgetDraft();
       onSaved(saved, parts.join(', ') || 'Nothing to add');
     } catch (err) {
       // Whatever got saved stays saved; saving again only sends the rest.
@@ -460,6 +530,15 @@ export default function AiSheet({
                 </button>
               </div>
 
+              {restored && draftMode && (
+                <p className="rc-meta rc-ai-restored">
+                  Picked up where you left off.{' '}
+                  <button type="button" className="rc-link-small" onClick={startOver}>
+                    Start over
+                  </button>
+                </p>
+              )}
+
               {mode === 'edit' && (
                 <>
                   <label className="rc-field">
@@ -611,6 +690,20 @@ export default function AiSheet({
                   <span>
                     Tell it the recipes I have
                     <small>{mode === 'week' ? 'So it mixes them in instead of rewriting them' : 'So it doesn’t write them again'}</small>
+                  </span>
+                </label>
+              )}
+
+              {mode === 'week' && (
+                <label className="rc-toggle">
+                  <input type="checkbox" checked={avoidRecent} onChange={(e) => setAvoidRecent(e.target.checked)} />
+                  <span>
+                    No repeats from the last 2 weeks
+                    <small>
+                      {recent.length
+                        ? `${recent.length} ${recent.length === 1 ? 'meal' : 'meals'} before ${monthDay(startDate)}, so it plans something else`
+                        : 'Nothing planned or cooked in the 2 weeks before'}
+                    </small>
                   </span>
                 </label>
               )}

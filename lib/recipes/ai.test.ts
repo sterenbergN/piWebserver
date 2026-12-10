@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AiReplyError, buildRecipePrompt, buildWeekPrompt, parseAiReply, planRangeDates, type PlanRange } from './ai';
+import { AiReplyError, buildRecipePrompt, buildWeekPrompt, parseAiReply, planRangeDates, recentMeals, type PlanRange } from './ai';
 import { emptyKitchen, type KitchenState } from './kitchen';
 import { DEFAULT_RECIPES, extractIngredients, resolveRecipes } from './recipes';
 
@@ -198,4 +198,28 @@ test('parseAiReply maps ISO dates and weekday names across week boundaries again
   );
   assert.equal(reply.notes.length, 1);
   assert.match(reply.notes[0], /meal prep/);
+});
+
+// Ticket L-zD781v: a new week's plan repeated last week's meals, because the prompt never said what they were.
+test('the week prompt lists the last two weeks’ meals so the plan doesn’t repeat them', () => {
+  const recipes = [
+    { id: 'tacos', title: 'Fish tacos' },
+    { id: 'soup', title: 'Leek soup' },
+    { id: 'bowls', title: 'Greek beef bowls' },
+    { id: 'old', title: 'Old lasagna' },
+    { id: 'later', title: 'Next week curry' },
+  ];
+  const k = {
+    plans: {
+      '2026-11-30': [{ id: '1', recipeId: 'tacos', servings: 2, day: 2 }, { id: '2', recipeId: 'soup', servings: 2, day: null }],
+      '2026-11-16': [{ id: '3', recipeId: 'old', servings: 2, day: 6 }],
+      '2026-12-07': [{ id: '4', recipeId: 'later', servings: 2, day: 0 }, { id: '5', recipeId: 'tacos', servings: 2, day: 6 }],
+    },
+    log: [{ id: 'l', kind: 'cook' as const, at: '2026-12-05', recipeId: 'gone', title: 'Chili' }],
+  };
+  // Planning from Monday 7 Dec: the two weeks before are 23 Nov to 6 Dec.
+  assert.deepEqual(recentMeals(k, recipes, '2026-12-07'), ['Chili', 'Fish tacos', 'Leek soup'], 'newest first, by title; not the 22nd, nor the new week');
+  const prompt = buildWeekPrompt({ ...options, meals: 5, prep: 0, weekLabel: 'Dec 7 – Dec 13', recent: ['Chili', 'Fish tacos'] }, kitchen, []);
+  assert.match(prompt, /last 2 weeks.*don't plan these again.*Chili; Fish tacos/);
+  assert.doesNotMatch(buildWeekPrompt({ ...options, meals: 5, prep: 0, weekLabel: 'x' }, kitchen, []), /last 2 weeks/);
 });
