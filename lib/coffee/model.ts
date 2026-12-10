@@ -106,7 +106,12 @@ export type Bean = {
   roaster: string;
   origin?: string;
   process?: string;
+  /** The roast the bag says. */
   roastLevel?: RoastLevel;
+  /** The roast it looks to you, from the beans or their photo (axSvcDw0): some "medium" bags are darker. */
+  actualRoast?: RoastLevel;
+  /** A picture of the beans, to judge the roast by their colour (an id under the account's photos). */
+  photo?: string;
   /** YYYY-MM-DD. */
   roastDate?: string;
   /** YYYY-MM-DD: the "best by" date, all most grocery-store bags have. */
@@ -142,10 +147,14 @@ export type Brew = {
   pourLog?: PourMark[];
   /** In the grinder's own terms: "24 clicks", "2.5", "15". */
   grindSetting?: string;
-  /** Coffee in, grams. */
+  /** Coffee in, grams (0 for a café coffee whose recipe isn't known). */
   dose: number;
-  /** Water in, grams; for espresso, the drink out (yield). */
+  /** Water in, grams; for espresso, the drink out (yield). 0 when not known (a café coffee). */
   water: number;
+  /** Bought, not brewed at home (MCP1Ot0Q): only what's known is kept, and the recipe stats leave it out. */
+  cafe?: boolean;
+  /** Where a café coffee came from. */
+  place?: string;
   /** °C, whatever unit the person types in. */
   waterTemp?: number;
   bloomWater?: number;
@@ -338,6 +347,8 @@ export function cleanBean(value: unknown): Bean | null {
     origin: line(raw.origin, 60),
     process: line(raw.process, 40),
     roastLevel: ROAST_LEVELS.includes(raw.roastLevel as RoastLevel) ? (raw.roastLevel as RoastLevel) : undefined,
+    actualRoast: ROAST_LEVELS.includes(raw.actualRoast as RoastLevel) ? (raw.actualRoast as RoastLevel) : undefined,
+    photo: isCoffeeId(raw.photo) ? raw.photo : undefined,
     roastDate: isoDay(raw.roastDate),
     bestBy: isoDay(raw.bestBy),
     tastingNotes: Array.isArray(raw.tastingNotes) && cleanTags(raw.tastingNotes).length ? cleanTags(raw.tastingNotes) : undefined,
@@ -348,7 +359,7 @@ export function cleanBean(value: unknown): Bean | null {
   });
 }
 
-/** A brew as stored, or null when it lacks what every brew needs (id, time, method, dose and water). */
+/** A brew as stored, or null when it lacks what every brew needs (id, time, method, and dose and water unless it's a café coffee). */
 export function cleanBrew(value: unknown): Brew | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -356,7 +367,8 @@ export function cleanBrew(value: unknown): Brew | null {
   const method = isMethodId(raw.method) ? raw.method : undefined;
   const dose = positiveNumber(raw.dose, 0.5, 2000, 0.1);
   const water = positiveNumber(raw.water, 1, 20_000, 1);
-  if (!isCoffeeId(raw.id) || !at || !method || !dose || !water) return null;
+  const cafe = raw.cafe === true;
+  if (!isCoffeeId(raw.id) || !at || !method || (!cafe && (!dose || !water))) return null;
   const ref = (v: unknown) => (isCoffeeId(v) ? v : undefined);
   const info = methodInfo(method);
   const has = (f: BrewField) => info.fields.includes(f);
@@ -375,8 +387,10 @@ export function cleanBrew(value: unknown): Brew | null {
     rinsed: has('filter') && raw.rinsed === true ? true : undefined,
     pourLog: cleanPours(raw.pourLog),
     grindSetting: line(raw.grindSetting, 30),
-    dose,
-    water,
+    dose: dose ?? 0,
+    water: water ?? 0,
+    cafe: cafe || undefined,
+    place: cafe ? line(raw.place, 80) : undefined,
     waterTemp: has('temp') ? clampNumber(raw.waterTemp, 0, 100, 0.5) : undefined,
     bloomWater,
     bloomTime: has('bloom') ? positiveNumber(raw.bloomTime, 1, 600, 1) : undefined,
@@ -496,6 +510,8 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
     case 'save-bean': {
       const bean = cleanBean(action.bean);
       if (!bean) throw new CoffeeInputError('Beans need a name.');
+      const old = data.beans.find((b) => b.id === bean.id);
+      if (old?.photo && old.photo !== bean.photo) orphaned.push(old.photo);
       upsert(data.beans, bean, MAX_BEANS, 'beans');
       break;
     }
@@ -503,7 +519,11 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
       if (data.brews.some((b) => b.beanId === action.id)) {
         const bean = data.beans.find((b) => b.id === action.id);
         if (bean) bean.finished = true;
-      } else data.beans = data.beans.filter((b) => b.id !== action.id);
+      } else {
+        const gone = data.beans.find((b) => b.id === action.id);
+        if (gone?.photo) orphaned.push(gone.photo);
+        data.beans = data.beans.filter((b) => b.id !== action.id);
+      }
       break;
     }
     case 'settings':
@@ -512,14 +532,27 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
     default:
       throw new CoffeeInputError('Unknown change.');
   }
-  // A photo another brew still shows stays.
-  const inUse = new Set(data.brews.map((b) => b.photo).filter(Boolean));
+  // A photo another brew or a bean still shows stays.
+  const inUse = new Set([...data.brews, ...data.beans].map((b) => b.photo).filter(Boolean));
   return { orphanedPhotos: orphaned.filter((p) => !inUse.has(p)) };
 }
 
 // ---- Derived values -----------------------------------------------------------------
 
 /** Water (or yield) per gram of coffee, to one decimal place. */
+/** The roast to go by: yours when you've judged it, else the bag's. */
+export const roastOf = (bean: Pick<Bean, 'roastLevel' | 'actualRoast'>): RoastLevel | undefined => bean.actualRoast ?? bean.roastLevel;
+
+/** "medium-dark (bag says medium)" when you see it differently from the bag, else the one roast known. */
+export function roastText(bean: Pick<Bean, 'roastLevel' | 'actualRoast'>): string {
+  const { roastLevel: bag, actualRoast: seen } = bean;
+  if (seen && bag && seen !== bag) return `${seen} (bag says ${bag})`;
+  return seen ?? bag ?? '';
+}
+
+/** Brewed at home with a known recipe: what the recipe stats, suggestions and "brew again" use. */
+export const isHomeBrew = (b: Pick<Brew, 'cafe' | 'dose' | 'water'>) => !b.cafe && b.dose > 0 && b.water > 0;
+
 export const brewRatio = (brew: Pick<Brew, 'dose' | 'water'>) => (brew.dose > 0 ? Math.round((brew.water / brew.dose) * 10) / 10 : 0);
 
 /** "1:16.0" (espresso keeps one decimal as well: "1:2.0"). */
@@ -738,7 +771,7 @@ export function presetDraft(method: MethodId, data?: CoffeeData): BrewDraft {
  */
 export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId?: string } = {}): BrewDraft {
   const { method, beanId } = opts;
-  const brews = data.brews; // newest first
+  const brews = data.brews.filter(isHomeBrew); // newest first; a café coffee is no recipe to follow
   const match = (method && beanId && brews.find((b) => b.method === method && b.beanId === beanId))
     || (method && brews.find((b) => b.method === method))
     || (!method && beanId && brews.find((b) => b.beanId === beanId))

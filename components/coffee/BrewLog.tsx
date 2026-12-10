@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import {
-  brewRatio, formatDuration, formatRatio, formatTemp, methodInfo, type Brew, type BrewDraft, type MethodId, recipeOf,
+  brewRatio, formatDuration, isHomeBrew, formatRatio, formatTemp, methodInfo, type Brew, type BrewDraft, type MethodId, recipeOf,
 } from '@/lib/coffee/model';
 import { pourLines } from '@/lib/coffee/form';
 import { isRated, overview } from '@/lib/coffee/stats';
@@ -17,7 +17,8 @@ export default function BrewLog({ api, now, onNew, onEdit }: { api: CoffeeApi; n
   const [method, setMethod] = useState<MethodId | ''>('');
   const [beanId, setBeanId] = useState('');
   const [shown, setShown] = useState(PAGE);
-  const last = data.brews[0];
+  // "Brew again" and the new brew follow the last one brewed at home, not a café coffee.
+  const last = data.brews.find(isHomeBrew) ?? data.brews[0];
   const o = overview(data, now);
 
   const brews = data.brews.filter((b) => (!method || b.method === method) && (!beanId || b.beanId === beanId));
@@ -53,6 +54,10 @@ export default function BrewLog({ api, now, onNew, onEdit }: { api: CoffeeApi; n
   return (
     <div className="cf-stack">
       <section className="cf-quick">
+        <button type="button" className="cf-quick-cafe" onClick={() => onNew({ ...recipeOf(last), cafe: true, dose: 0, water: 0 })}>
+          <span className="cf-quick-icon" aria-hidden>☕</span>
+          <span><strong>Café coffee</strong><small>log one you bought</small></span>
+        </button>
         <button type="button" className="cf-quick-new" onClick={() => onNew()}>
           <span className="cf-quick-plus" aria-hidden>＋</span>
           <span><strong>New brew</strong><small>starts from your last {methodInfo(last.method).short}</small></span>
@@ -144,7 +149,7 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
   const info = methodInfo(brew.method);
   const bean = data.beans.find((b) => b.id === brew.beanId);
   const brewer = data.equipment.find((e) => e.id === brew.brewerId);
-  const facts = [
+  const facts = brew.cafe ? [`☕ ${brew.place || 'Café'}`] : [
     `${brew.dose} g → ${brew.water} g`,
     formatRatio(brewRatio(brew)),
     brew.grindSetting,
@@ -176,7 +181,7 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
           {brew.photo && <img className="cf-brew-photo" src={`/api/coffee/photo/${brew.photo}`} alt="" loading="lazy" />}
         </span>
       </button>
-      <button type="button" className="cf-brew-again" onClick={onAgain} title="Brew this again" aria-label={`Brew this ${info.short} again`}>↻</button>
+      {!brew.cafe && <button type="button" className="cf-brew-again" onClick={onAgain} title="Brew this again" aria-label={`Brew this ${info.short} again`}>↻</button>}
     </li>
   );
 }

@@ -2,10 +2,11 @@ import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import {
   applyCoffeeAction, brewDefaults, capacityProblem, cleanBean, cleanBrew, cleanEquipment, describeScale, emptyCoffee, filterForBrewer,
-  filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, recipeOf, shiftGrind, type CoffeeData,
+  filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, recipeOf, roastOf, roastText, shiftGrind, type CoffeeData,
 } from './model';
-import { brewFromForm, formFrom, pourLines, pourTargets, timerResult } from './form';
-import { pourSteps } from './stats';
+import { brewFromForm, editPour, formFrom, formProblem, pourFields, pourLines, pourTargets, timerResult } from './form';
+import { bestRecipes, pourSteps, ratioPoints } from './stats';
+import { suggestNext } from './suggest';
 
 // Beans with best-by dates, price and tasting notes (MPV9HoWz); grinders with their own scale,
 // hand or electric (1X-ZxySl); brewers with a cup range (72a4onaQ); filters tied to brewers
@@ -183,4 +184,57 @@ test('the brew log lists each pour: when it ended, how long it took and the weig
   ]);
   assert.deepEqual(pourLines({ method: 'v60' }), []);
   assert.deepEqual(pourLines({ method: 'french-press', pourLog: [{ t: 30, g: 500 }] }).map((p) => p.label), ['Pour 1']);
+});
+
+test('pours can be changed, added and removed after the brew, in time order (TpeHN0H6)', () => {
+  const log = [{ t: 40, g: 45 }, { t: 90, g: 150 }];
+  assert.deepEqual(editPour(log, 1, '1:45', '160'), [{ t: 40, g: 45 }, { t: 105, g: 160 }], 'change a time and weight');
+  assert.deepEqual(editPour(log, 2, '2:30', '250'), [...log, { t: 150, g: 250 }], 'add one at the end');
+  assert.deepEqual(editPour(log, 2, '0:20', ''), [{ t: 20 }, ...log], 'an earlier one goes first, without a weight');
+  assert.equal(editPour(log, 0, 'soon', '45'), log, 'a time that does not read changes nothing');
+  assert.deepEqual(log, [{ t: 40, g: 45 }, { t: 90, g: 150 }], 'the old log is left alone');
+  // Changing the log refills the bloom and the number of pours, as the timer does.
+  assert.deepEqual(pourFields({ method: 'v60' }, [{ t: 35, g: 50 }, { t: 90 }, { t: 130 }]), {
+    pourLog: [{ t: 35, g: 50 }, { t: 90 }, { t: 130 }], bloomTime: '35', bloomWater: '50', pours: '2',
+  });
+});
+
+test('a café coffee keeps what is known and stays out of the recipe stats (MCP1Ot0Q)', () => {
+  const at = new Date('2026-12-03T15:00:00Z');
+  const form = { ...formFrom({ method: 'v60', dose: 15, water: 250, grinderId: 'comandante' }, { id: 'cafe1', at, unit: 'C' }), cafe: true, place: ' Blue Door ', rating: 4.5, tasteNotes: ['berry'] };
+  assert.equal(formProblem({ ...form, dose: '', water: '' }), '', 'no weights needed');
+  const raw = brewFromForm(form, 'C');
+  assert.equal(raw.dose, undefined, 'the hidden recipe is not saved');
+  assert.equal(raw.grinderId, undefined);
+  const brew = cleanBrew(raw);
+  assert.ok(brew, 'a café coffee without weights is kept');
+  assert.deepEqual([brew.cafe, brew.place, brew.dose, brew.water, brew.rating], [true, 'Blue Door', 0, 0, 4.5]);
+  assert.equal(cleanBrew({ ...raw, cafe: false }), null, 'a home brew still needs its weights');
+  assert.equal(formFrom(brew, { id: 'x', at, unit: 'C' }).dose, '', 'an unknown dose reads as blank, not 0');
+
+  const home = { id: 'home1', at: '2026-12-02T08:00:00.000Z', method: 'v60' as const, dose: 15, water: 250, tasteNotes: [], rating: 3 };
+  const data = { ...emptyCoffee(), brews: [brew, home] };
+  assert.equal(brewDefaults(data, { method: 'v60' }).dose, 15, 'the next brew follows the last home brew');
+  assert.deepEqual(ratioPoints(data.brews).map((p) => p.id), ['home1']);
+  assert.deepEqual(bestRecipes(data).map((r) => r.brew.id), ['home1']);
+  assert.ok(suggestNext(data, { method: 'v60', now: at }).every((s) => !s.why.includes(' 0 g')));
+});
+
+test('beans keep a photo and the roast they look, beside the bag’s (axSvcDw0)', () => {
+  const data: CoffeeData = { ...emptyCoffee(), beans: [] };
+  applyCoffeeAction(data, { type: 'save-bean', bean: { id: 'bean1', name: 'House', roaster: 'X', roastLevel: 'medium', actualRoast: 'medium-dark', photo: 'photo1' } });
+  assert.deepEqual([data.beans[0].roastLevel, data.beans[0].actualRoast, data.beans[0].photo], ['medium', 'medium-dark', 'photo1']);
+  assert.equal(roastText(data.beans[0]), 'medium-dark (bag says medium)');
+  assert.equal(roastText({ roastLevel: 'light', actualRoast: 'light' }), 'light');
+  assert.equal(roastText({ actualRoast: 'dark' }), 'dark');
+  assert.equal(roastOf(data.beans[0]), 'medium-dark');
+  // A replaced or deleted bean photo is cleaned up, unless something still shows it.
+  const swap = applyCoffeeAction(data, { type: 'save-bean', bean: { ...data.beans[0], photo: 'photo2' } });
+  assert.deepEqual(swap.orphanedPhotos, ['photo1']);
+  data.brews.push({ id: 'b1', at: '2026-12-01T08:00:00.000Z', method: 'v60', dose: 15, water: 250, tasteNotes: [], photo: 'photo2' });
+  data.brews = [];
+  assert.deepEqual(applyCoffeeAction(data, { type: 'remove-bean', id: 'bean1' }).orphanedPhotos, ['photo2']);
+  // A brew photo stays while a bean shows the same picture.
+  const shared: CoffeeData = { ...emptyCoffee(), beans: [{ id: 'bean2', name: 'B', roaster: '', photo: 'p3' }], brews: [{ id: 'b2', at: '2026-12-01T08:00:00.000Z', method: 'v60', dose: 15, water: 250, tasteNotes: [], photo: 'p3' }] };
+  assert.deepEqual(applyCoffeeAction(shared, { type: 'remove-brew', id: 'b2' }).orphanedPhotos, []);
 });

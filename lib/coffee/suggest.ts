@@ -5,7 +5,7 @@
 // method's usual range.
 
 import {
-  brewRatio, daysOffRoast, formatDuration, formatRatio, formatTemp, grindNumber, grinderStep, grindStep, methodInfo, recipeOf,
+  brewRatio, daysOffRoast, formatDuration, formatRatio, formatTemp, grindNumber, grinderStep, isHomeBrew, grindStep, methodInfo, recipeOf,
   shiftGrind, tasteSignal, type Brew, type BrewDraft, type CoffeeData, type MethodId,
 } from './model';
 import { bestBrew, isRated, ratingByBin, type RatedBrew } from './stats';
@@ -137,7 +137,7 @@ function clusterTip(ctx: Ctx, opts: {
 export function suggestNext(data: CoffeeData, opts: { method: MethodId; beanId?: string; now: Date; limit?: number }): Suggestion[] {
   const { method, beanId, now } = opts;
   const info = methodInfo(method);
-  const brews = data.brews.filter((b) => b.method === method && (!beanId || b.beanId === beanId));
+  const brews = data.brews.filter((b) => isHomeBrew(b) && b.method === method && (!beanId || b.beanId === beanId));
   const rated = brews.filter(isRated);
   const ctx: Ctx = { data, method, brews, rated, last: brews[0], unit: data.settings.tempUnit, now };
   const out: Suggestion[] = [];

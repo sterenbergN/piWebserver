@@ -3,7 +3,7 @@
 // ratings. Pure functions of the data, so the page and the AI coach agree.
 
 import {
-  brewRatio, daysOffRoast, grindNumber, methodInfo, type Bean, type Brew, type CoffeeData, type MethodId,
+  brewRatio, daysOffRoast, grindNumber, isHomeBrew, methodInfo, type Bean, type Brew, type CoffeeData, type MethodId,
 } from './model';
 
 export type RatedBrew = Brew & { rating: number };
@@ -91,7 +91,7 @@ export type BestRecipe = { method: MethodId; beanId?: string; brew: RatedBrew; c
 /** The best brew for each bean and method pairing that has a rated brew, best first. */
 export function bestRecipes(data: CoffeeData): BestRecipe[] {
   const groups = new Map<string, Brew[]>();
-  for (const b of data.brews) {
+  for (const b of data.brews.filter(isHomeBrew)) {
     const key = `${b.method}|${b.beanId ?? ''}`;
     groups.set(key, [...(groups.get(key) ?? []), b]);
   }
@@ -106,7 +106,7 @@ export function bestRecipes(data: CoffeeData): BestRecipe[] {
 export type Point = { x: number; y: number; id: string };
 
 /** Ratio against rating for rated brews. */
-export const ratioPoints = (brews: Brew[]): Point[] => brews.filter(isRated).map((b) => ({ x: brewRatio(b), y: b.rating, id: b.id }));
+export const ratioPoints = (brews: Brew[]): Point[] => brews.filter(isRated).filter(isHomeBrew).map((b) => ({ x: brewRatio(b), y: b.rating, id: b.id }));
 
 /** Grind (its number) against rating for rated brews whose setting has a number. */
 export function grindPoints(brews: Brew[]): Point[] {

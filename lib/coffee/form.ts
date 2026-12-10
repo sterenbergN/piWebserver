@@ -18,6 +18,9 @@ export type BrewForm = {
   waterId: string;
   beanId: string;
   rinsed: boolean;
+  /** A café coffee: only the method, beans, place and taste. */
+  cafe: boolean;
+  place: string;
   pourLog: PourMark[];
   /** The pours of the brew this one starts from, as a guide while timing (not saved). */
   pourPlan: PourMark[];
@@ -64,12 +67,14 @@ export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date;
     waterId: source.waterId ?? '',
     beanId: source.beanId ?? '',
     rinsed: source.rinsed === true,
+    cafe: brew.cafe === true,
+    place: brew.place ?? '',
     // A new brew starts a fresh pour log; editing keeps the one it has.
     pourLog: brew.id && source.pourLog ? source.pourLog.map((p) => ({ ...p })) : [],
     pourPlan: !brew.id && source.pourLog ? source.pourLog.map((p) => ({ ...p })) : [],
     grindSetting: source.grindSetting ?? '',
-    dose: s(source.dose),
-    water: s(source.water),
+    dose: source.dose ? s(source.dose) : '',
+    water: source.water ? s(source.water) : '',
     temp: source.waterTemp === undefined ? '' : s(opts.unit === 'F' ? cToF(source.waterTemp) : source.waterTemp),
     bloomWater: s(source.bloomWater),
     bloomTime: s(source.bloomTime),
@@ -95,6 +100,13 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
   const info = methodInfo(form.method);
   const temp = num(form.temp);
   const at = new Date(form.at);
+  // A café coffee keeps only what the café form asks for: the hidden recipe and gear were never typed.
+  if (form.cafe) {
+    return {
+      id: form.id, at: Number.isNaN(at.getTime()) ? undefined : at.toISOString(), method: form.method, beanId: form.beanId || undefined,
+      cafe: true, place: form.place.trim() || undefined, rating: form.rating, tasteNotes: form.tasteNotes, notes: form.notes, photo: form.photo || undefined,
+    };
+  }
   return {
     id: form.id,
     at: Number.isNaN(at.getTime()) ? undefined : at.toISOString(),
@@ -107,6 +119,8 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
     waterId: form.waterId || undefined,
     beanId: form.beanId || undefined,
     rinsed: form.rinsed || undefined,
+    cafe: form.cafe || undefined,
+    place: form.cafe ? form.place.trim() || undefined : undefined,
     pourLog: form.pourLog.length ? form.pourLog : undefined,
     grindSetting: form.grindSetting,
     dose: num(form.dose),
@@ -130,6 +144,7 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
 export function formProblem(form: BrewForm): string {
   const dose = num(form.dose);
   const water = num(form.water);
+  if (form.cafe) return Number.isNaN(new Date(form.at).getTime()) ? 'Pick when you had it.' : '';
   if (!dose || dose <= 0) return 'Add how much coffee went in.';
   if (!water || water <= 0) return `Add the ${methodInfo(form.method).waterLabel === 'Yield' ? 'yield' : 'water'}.`;
   if (Number.isNaN(new Date(form.at).getTime())) return 'Pick when it was brewed.';
@@ -143,17 +158,34 @@ export function formRatio(form: Pick<BrewForm, 'dose' | 'water'>): number {
   return dose && water && dose > 0 ? Math.round((water / dose) * 10) / 10 : 0;
 }
 
-/** What stopping the timer fills in: the time, the pour log, and from it the bloom and the number of pours. */
-export function timerResult(form: Pick<BrewForm, 'method'>, total: number, pourLog: PourMark[]): Partial<BrewForm> {
+/** What a pour log fills in: the log itself, and from it the bloom and the number of pours. */
+export function pourFields(form: Pick<BrewForm, 'method'>, pourLog: PourMark[]): Partial<BrewForm> {
   const info = methodInfo(form.method);
   const bloom = info.fields.includes('bloom') && pourLog.length > 1 ? pourLog[0] : undefined;
   const pours = pourLog.length - (bloom ? 1 : 0);
   return {
-    brewTime: formatDuration(total),
     pourLog,
     ...(bloom ? { bloomTime: String(bloom.t), ...(bloom.g ? { bloomWater: String(bloom.g) } : {}) } : {}),
     ...(info.fields.includes('pours') && pours > 0 ? { pours: String(pours) } : {}),
   };
+}
+
+/** What stopping the timer fills in: the time, and everything the pour log does. */
+export function timerResult(form: Pick<BrewForm, 'method'>, total: number, pourLog: PourMark[]): Partial<BrewForm> {
+  return { brewTime: formatDuration(total), ...pourFields(form, pourLog) };
+}
+
+/**
+ * A pour typed or changed after the brew (TpeHN0H6): set mark `i` to a new time and weight,
+ * or add one past the end, keeping the log in time order. A time that doesn't read is ignored.
+ */
+export function editPour(log: PourMark[], i: number, time: string, grams: string): PourMark[] {
+  const t = parseDuration(time);
+  const g = Math.round(Number(grams));
+  if (t === undefined || !(t >= 0) || t > 6 * 3600) return log;
+  const mark: PourMark = { t: Math.round(t), ...(g > 0 && g < 10000 ? { g } : {}) };
+  const next = i >= log.length ? [...log, mark] : log.map((p, j) => (j === i ? mark : p));
+  return next.sort((a, b) => a.t - b.t).slice(0, 20);
 }
 
 /** A step of the guided brew: what to pour to, and when it ended last time. */

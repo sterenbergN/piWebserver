@@ -4,7 +4,9 @@ import { useState } from 'react';
 import {
   beanUsage, CUP_ML, daysOffRoast, describeCups, describeScale, EQUIPMENT_KINDS, gearOf, GRIND_MARKS, METHODS, ROAST_LEVELS,
   type Bean, type Equipment, type EquipmentKind, type GrindScale, type MethodId,
+  roastText,
 } from '@/lib/coffee/model';
+import { PhotoPicker } from './BrewSheet';
 import { Field, Sheet } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
 
@@ -105,10 +107,11 @@ function BeanCard({ api, bean, now, onEdit }: { api: CoffeeApi; bean: Bean; now:
     <li>
       <button type="button" className="cf-bean" onClick={onEdit}>
         <span className="cf-bean-top">
+          {bean.photo && <img className="cf-bean-photo" src={`/api/coffee/photo/${bean.photo}`} alt="" loading="lazy" />}
           <strong>{bean.name}</strong>
           {days !== undefined && <span className={`cf-fresh ${days < 4 ? 'is-new' : days > 35 ? 'is-old' : 'is-ok'}`}>{days}d off roast</span>}
         </span>
-        <span className="cf-sub">{[bean.roaster, bean.origin, bean.process, bean.roastLevel].filter(Boolean).join(' · ') || 'No details yet'}</span>
+        <span className="cf-sub">{[bean.roaster, bean.origin, bean.process, roastText(bean)].filter(Boolean).join(' · ') || 'No details yet'}</span>
         {!!bean.tastingNotes?.length && <span className="cf-sub">{bean.tastingNotes.join(' · ')}</span>}
         {(bean.bestBy || bean.price !== undefined) && (
           <span className="cf-sub">{[bean.bestBy && `best by ${bean.bestBy}`, bean.price !== undefined && (bean.bagGrams ? `${bean.price} a bag (${(bean.price / bean.bagGrams * 15).toFixed(2)} a 15 g cup)` : `${bean.price} a bag`)].filter(Boolean).join(' · ')}</span>
@@ -150,12 +153,23 @@ function BeanSheet({ api, bean, onClose }: { api: CoffeeApi; bean: Bean; onClose
         <Field label="Roaster"><input type="text" value={b.roaster} maxLength={60} onChange={(e) => setB({ ...b, roaster: e.target.value })} /></Field>
         <Field label="Origin"><input type="text" value={b.origin ?? ''} maxLength={60} placeholder="Guji, Ethiopia" onChange={(e) => setB({ ...b, origin: e.target.value })} /></Field>
         <Field label="Process"><input type="text" value={b.process ?? ''} maxLength={40} placeholder="Washed, natural…" list="cf-processes" onChange={(e) => setB({ ...b, process: e.target.value })} /></Field>
-        <Field label="Roast">
+        <Field label="Roast" hint="what the bag says">
           <select value={b.roastLevel ?? ''} onChange={(e) => setB({ ...b, roastLevel: (e.target.value || undefined) as Bean['roastLevel'] })}>
             <option value="">—</option>
             {ROAST_LEVELS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </Field>
+        <Field label="Actual roast" hint="how dark they look to you">
+          <select value={b.actualRoast ?? ''} onChange={(e) => setB({ ...b, actualRoast: (e.target.value || undefined) as Bean['actualRoast'] })}>
+            <option value="">Same as the bag</option>
+            {ROAST_LEVELS.map((r) => <option key={r} value={r}>{r}</option>)}
+          </select>
+        </Field>
+        <div className="cf-span-2 cf-bean-photo-pick">
+          <span className="cf-field-label">Photo of the beans <span className="cf-h-note">in daylight, on something white, to judge the roast by colour</span></span>
+          <PhotoPicker value={b.photo ?? ''} alt={`${b.name || 'The beans'}: photo`} onChange={(photo) => setB({ ...b, photo: photo || undefined })} />
+          <RoastScale />
+        </div>
         <Field label={dateKind === 'best' ? 'Best by' : 'Roast date'} hint={(
           <span className="cf-seg" role="group" aria-label="Date on the bag">
             <button type="button" className={dateKind === 'roast' ? 'is-on' : ''} aria-pressed={dateKind === 'roast'} onClick={() => setDateKind('roast')}>Roasted</button>
@@ -286,5 +300,14 @@ function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; on
         <Field label="Notes"><textarea rows={2} value={e.notes ?? ''} maxLength={500} placeholder={e.kind === 'grinder' ? 'Zero point, burr set, how you count clicks…' : ''} onChange={(ev) => setE({ ...e, notes: ev.target.value })} /></Field>
       </div>
     </Sheet>
+  );
+}
+
+/** What each roast looks like, to hold the photo against: whole beans from light to dark. */
+function RoastScale() {
+  return (
+    <span className="cf-roast-scale" aria-label="Roast colours, light to dark">
+      {ROAST_LEVELS.map((r) => <span key={r} className={`cf-roast-${r}`}><i aria-hidden />{r}</span>)}
+    </span>
   );
 }

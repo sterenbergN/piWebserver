@@ -86,7 +86,7 @@
 .cf-empty-art { font-size: 3rem; width: 5rem; height: 5rem; display: grid; place-items: center; border-radius: 50%; background: rgba(var(--cf-accent-rgb), 0.15); }
 
 /* ---- Quick start --------------------------------------------------------------- */
-.cf-quick { display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; }
+.cf-quick { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
 .cf-quick button {
   display: flex; align-items: center; gap: 0.8rem; text-align: left; padding: 0.9rem 1rem; border-radius: var(--cf-radius); cursor: pointer; min-width: 0;
   border: 1px solid var(--surface-border); background: var(--card-bg); color: var(--foreground); font: inherit; transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
@@ -442,3 +442,24 @@
 .cf-brew-pours { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cf-brew-pours b { color: var(--foreground); font-weight: 600; }
 .cf-brew-pours small { font-size: inherit; opacity: 0.8; }
+.cf-pours li.is-editable { grid-template-columns: minmax(4.5rem, 1fr) 4.6rem minmax(5.5rem, 8rem) 2rem; }
+.cf-pour-time { text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; padding: 0.4rem 0.3rem; }
+.cf-pour-x { width: 2rem; height: 2rem; font-size: 1.1rem; }
+.cf-pour-add { align-self: flex-start; }
+.cf-pour-new { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; width: 100%; }
+.cf-pour-new > input { width: 5.5rem; text-align: center; font-variant-numeric: tabular-nums; }
+.cf-pour-new .cf-pour-g { width: 7rem; }
+.cf-cafe-toggle { align-self: flex-start; }
+.cf-bean-photo { width: 2.2rem; height: 2.2rem; border-radius: 8px; object-fit: cover; flex-shrink: 0; }
+.cf-bean-photo-pick { display: flex; flex-direction: column; gap: 0.4rem; }
+.cf-roast-scale { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.3rem; font-size: 0.72rem; color: var(--muted); text-align: center; }
+.cf-roast-scale > span { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+.cf-roast-scale i { display: block; width: 100%; height: 0.9rem; border-radius: 999px; }
+/* Typical whole-bean colours (roughly Agtron 75, 65, 55, 45, 35). */
+.cf-roast-light i { background: #a9744a; }
+.cf-roast-medium-light i { background: #8a5a35; }
+.cf-roast-medium i { background: #6b4227; }
+.cf-roast-medium-dark i { background: #4d2e1c; }
+.cf-roast-dark i { background: #2e1c12; }
+.cf-bean-top strong { flex: 1; min-width: 0; }
+.cf-bean-top:has(.cf-bean-photo) { align-items: center; }
