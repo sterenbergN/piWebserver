@@ -1,6 +1,10 @@
 /* Feedback button in the footer and its sheet. Uses the site's theme variables. */
 .tk-footer-btn { background: none; border: 0; color: var(--muted); font: inherit; font-size: 0.8rem; opacity: 0.7; cursor: pointer; padding: 0.5rem 0.75rem; min-height: 44px; }
 .tk-footer-btn:hover, .tk-footer-btn:focus-visible { opacity: 1; text-decoration: underline; }
+/* A reply they haven't read: the button stands out, with how many. */
+.tk-footer-btn.has-news { opacity: 1; color: var(--foreground); }
+.tk-news { display: inline-block; margin-left: 0.45rem; padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--accent, #4f8cff); color: #fff; font-size: 0.72rem; font-weight: 700; vertical-align: 1px; }
+.tk-new { font-size: 0.7rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--accent, #4f8cff); color: #fff; }
 
 .tk-backdrop { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 1000; overscroll-behavior: contain; background: rgba(0, 0, 0, 0.5); display: flex; align-items: flex-end; justify-content: center; }
 .tk-sheet { width: 100%; max-width: 560px; max-height: calc(100% - 8px); min-height: 0; display: flex; flex-direction: column; background: var(--background); color: var(--foreground); border: 1px solid var(--surface-border); border-radius: 18px 18px 0 0; text-align: left; overflow: hidden; }

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { recentErrors } from './error-buffer';
+import { markTicketsRead } from './unread';
 import { pastedImage } from '@/lib/tickets/paste';
 import { messageMaxHeight, nextSheetFit, type SheetFit } from '@/lib/tickets/sheet-fit';
 import type { ReporterEvent } from '@/lib/tickets/history';
@@ -29,6 +30,8 @@ type Mine = {
   hasImage: boolean; page: string; reply?: { text: string; at: string }; comments?: { text: string; at: string }[];
   /** Already stripped by the server: no private notes, no commit hashes, links only to your own tickets. */
   history?: ReporterEvent[]; links?: { id: string; rel: string }[]; canReopen?: boolean;
+  /** A reply or status change since they last looked. */
+  unread?: boolean;
 };
 const REL_LABEL: Record<string, string> = { related: 'Related to', duplicate_of: 'Same as', duplicated_by: 'Same as' };
 const firstLine = (text: string, max = 50) => {
@@ -76,9 +79,9 @@ function detailRows(c: Ctx): [string, string][] {
 
 const when = (iso: string) => new Date(iso).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function TicketSheet({ onClose }: { onClose: () => void }) {
+export default function TicketSheet({ onClose, initialTab = 'new' }: { onClose: () => void; initialTab?: 'new' | 'mine' }) {
   const [ctx] = useState(collectContext);
-  const [tab, setTab] = useState<'new' | 'mine'>('new');
+  const [tab, setTab] = useState<'new' | 'mine'>(initialTab);
   const [kind, setKind] = useState<string>('bug');
   const [severity, setSeverity] = useState('');
   const [message, setMessage] = useState('');
@@ -152,6 +155,8 @@ export default function TicketSheet({ onClose }: { onClose: () => void }) {
       const body = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(body.message || 'Could not load your tickets');
       setMine(body.tickets);
+      // Seen now: the ones that were new keep their "New" mark in this sheet, and the badges clear.
+      if ((body.tickets as Mine[]).some((t) => t.unread)) void markTicketsRead();
     } catch (e) {
       setMineError(e instanceof Error ? e.message : 'Could not load your tickets');
     }
@@ -296,6 +301,7 @@ export default function TicketSheet({ onClose }: { onClose: () => void }) {
               <article key={t.id} id={`tk-mine-${t.id}`} className="tk-ticket">
                 <div className="tk-ticket-top">
                   <span className={`tk-status is-${t.status}`}>{STATUS_LABEL[t.status] ?? t.status}</span>
+                  {t.unread && <span className="tk-new">New</span>}
                   <span className="tk-muted">{KINDS.find((k) => k.id === t.kind)?.label ?? t.kind} · {when(t.createdAt)}</span>
                 </div>
                 <p className="tk-msg">{t.message}</p>

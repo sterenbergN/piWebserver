@@ -15,6 +15,7 @@ import { REVIEW_DAY_ANSWERS } from '@/lib/skills/xp';
 import QuickNotesList, { QuickNoteInput } from '@/components/quick-notes/QuickNotesList';
 import { useQuickNotes } from '@/components/quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
+import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 
 const MOOD_NAMES = ['Rough', 'Meh', 'Okay', 'Good', 'Great'];
 
@@ -69,6 +70,22 @@ export function SkillsCard() {
       <Link className={`btn ${done ? 'btn-secondary' : 'btn-primary'}`} href={board.due > 0 ? '/skills/review' : '/skills/review?mode=weak'}>
         {board.due > 0 ? `Review ${board.due}` : 'Weak spots'}
       </Link>
+    </section>
+  );
+}
+
+/** A reply to their feedback they haven't read. Shows only while there's one. */
+export function TicketRepliesCard({ signedIn }: { signedIn: boolean }) {
+  const unread = useUnreadTickets(signedIn);
+  if (!unread) return null;
+  return (
+    <section className="td-card td-ticket-replies">
+      <div className="td-card-head">
+        <h2><span aria-hidden>💬</span> Your feedback</h2>
+        <span className="td-chip">{unread} new</span>
+      </div>
+      <p className="hb-hint">{unread === 1 ? 'One of your tickets has a reply or an update.' : `${unread} of your tickets have replies or updates.`}</p>
+      <button type="button" className="btn btn-primary" onClick={openMyTickets}>Read {unread === 1 ? 'it' : 'them'}</button>
     </section>
   );
 }

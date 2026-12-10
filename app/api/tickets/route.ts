@@ -4,22 +4,26 @@ import { createLimiter } from '@/lib/security/rate-limit';
 import { ApiError, handleApiError } from '@/lib/workout/api';
 import { generateId } from '@/lib/workout/data';
 import { MAX_IMAGE_BYTES, currentBuild, deleteTicketImage, saveTicketImage, ticketsFile } from '@/lib/tickets/store';
-import { buildTicket, dropLinksTo, emptyTickets, enforceCap, normalizeTickets, toMineAmong, TicketInputError, type TicketsData } from '@/lib/tickets/tickets';
+import { buildTicket, dropLinksTo, emptyTickets, enforceCap, isUnreadByReporter, markReadByReporter, normalizeTickets, toMineAmong, TicketInputError, type TicketsData } from '@/lib/tickets/tickets';
 import { requireReporter } from '@/lib/tickets/who';
 
 // Tickets for the signed-in account: file one (multipart: "data" JSON + optional "image"),
-// or list your own. Only accounts the admin turned tickets on for (or the admin) get in.
+// or list your own (`?unread=1`: just how many have news you haven't read; PATCH { read: true }
+// marks them read). Only accounts the admin turned tickets on for (or the admin) get in.
 
 export const dynamic = 'force-dynamic';
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
 // 10 an hour per account is plenty for a person, and stops a stuck button flooding the admin.
 const limiter = createLimiter({ max: 10, windowMs: 60 * 60_000 });
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const who = await requireReporter();
     const data = normalizeTickets(await readJson(ticketsFile(), emptyTickets()));
     const own = data.tickets.filter((t) => t.userId === who.userId);
+    if (new URL(request.url).searchParams.get('unread') !== null) {
+      return NextResponse.json({ success: true, unread: own.filter(isUnreadByReporter).length }, { headers: PRIVATE });
+    }
     // Links show only between tickets this person filed; others' tickets stay out of sight.
     const ownIds = new Set(own.map((t) => t.id));
     return NextResponse.json({ success: true, tickets: own.map((t) => toMineAmong(t, ownIds)) }, { headers: PRIVATE });
@@ -83,5 +87,26 @@ export async function POST(request: Request) {
   } catch (error) {
     await deleteTicketImage(imageId);
     return handleApiError(error, 'File ticket failed');
+  }
+}
+
+/** `{ read: true }`: they've opened their tickets, so replies and status changes so far are read. */
+export async function PATCH(request: Request) {
+  try {
+    const who = await requireReporter();
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== 'object' || (body as { read?: unknown }).read !== true) throw new ApiError(400, 'Invalid request');
+    const now = new Date();
+    const marked = await updateJson<TicketsData, number | false>(ticketsFile(), emptyTickets(), (stored) => {
+      const list = normalizeTickets(stored).tickets;
+      let count = 0;
+      for (const t of list) if (t.userId === who.userId && markReadByReporter(t, now)) count++;
+      if (!count) return false; // nothing to write
+      stored.tickets = list;
+      return count;
+    });
+    return NextResponse.json({ success: true, marked: marked || 0 }, { headers: PRIVATE });
+  } catch (error) {
+    return handleApiError(error, 'Mark tickets read failed');
   }
 }

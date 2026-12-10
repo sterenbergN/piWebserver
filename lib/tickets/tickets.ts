@@ -67,6 +67,8 @@ export type Ticket = {
   note?: string;
   /** When the admin first opened it; absent means new. */
   seenAt?: string;
+  /** When the person who filed it last looked at their tickets: news after this is unread for them. */
+  readAt?: string;
   /** Filed by the site itself (lib/tickets/auto.ts): how often, where and on which builds. */
   auto?: AutoInfo;
   /** What happened, oldest first (lib/tickets/history.ts). Absent on tickets stored before timelines. */
@@ -323,7 +325,35 @@ export function toMineAmong(t: Ticket, ownIds: ReadonlySet<string>, now = new Da
     history: reporterHistory(t, ownIds),
     links: (t.links ?? []).filter((l) => ownIds.has(l.id) && l.id !== t.id).map((l) => ({ id: l.id, rel: l.rel })),
     canReopen: canReporterReopen(t, now),
+    unread: isUnreadByReporter(t),
   };
+}
+
+const REPORTER_NEWS = new Set(['reply', 'status', 'reopened']);
+
+/**
+ * When the person who filed it last had something new to read: a reply, or a status change
+ * someone else made. Their own follow-ups and reopens aren't news to them. Null when nothing yet.
+ */
+export function reporterNewsAt(t: Ticket): string | null {
+  let latest: string | null = null;
+  for (const e of reporterHistory(t, new Set())) {
+    if (e.by === 'admin' && REPORTER_NEWS.has(e.kind) && (!latest || e.at > latest)) latest = e.at;
+  }
+  return latest;
+}
+
+/** Something has happened on it since its filer last looked. */
+export function isUnreadByReporter(t: Ticket): boolean {
+  const news = reporterNewsAt(t);
+  return !!news && news > (t.readAt ?? t.createdAt);
+}
+
+/** They've looked: everything so far is read. Leaves updatedAt and the timeline alone. Returns whether it changed. */
+export function markReadByReporter(t: Ticket, now = new Date()): boolean {
+  if (!isUnreadByReporter(t)) return false;
+  t.readAt = now.toISOString();
+  return true;
 }
 
 /** The reporter's view without any links (when the rest of their tickets aren't at hand). */

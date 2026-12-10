@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { addComment, applyBulk, applyPatch, buildTicket, canReporterReopen, cleanContext, dropLinksTo, enforceCap, linkTickets, normalizeSettings, reopenByReporter, toMine, TicketInputError, unlinkTickets, type Ticket } from './tickets';
+import { addComment, applyBulk, applyPatch, buildTicket, canReporterReopen, cleanContext, dropLinksTo, enforceCap, isUnreadByReporter, linkTickets, markReadByReporter, normalizeSettings, reopenByReporter, toMine, TicketInputError, unlinkTickets, type Ticket } from './tickets';
 
 const who = { userId: 'u1', username: 'sam' };
 const mk = (over: Record<string, unknown> = {}, id = 'a') =>
@@ -210,4 +210,31 @@ test('a report can mark a duplicate: linked both ways as one, replacing a "relat
   const before = a.history!.length;
   applyBulk(list, [{ id: 'a', duplicateOf: 'b' }], 'claude', day(3));
   assert.equal(a.history!.length, before);
+});
+
+// A reply only showed if the person happened to open My tickets: nothing said one had come.
+test('a reply or status change is unread for the filer until they look, and their own changes never are', () => {
+  const t = mk();
+  assert.equal(isUnreadByReporter(t), false, 'just filed: nothing new');
+  addComment(t, 'more detail', new Date('2026-01-01T01:00:00Z'));
+  assert.equal(isUnreadByReporter(t), false, 'their own follow-up isn’t news to them');
+
+  applyPatch(t, { status: 'done', reply: 'Fixed it' }, new Date('2026-01-02T00:00:00Z'));
+  assert.equal(isUnreadByReporter(t), true);
+  assert.equal(toMine(t).unread, true);
+  const updated = t.updatedAt;
+  assert.equal(markReadByReporter(t, new Date('2026-01-03T00:00:00Z')), true);
+  assert.equal(isUnreadByReporter(t), false);
+  assert.equal(t.updatedAt, updated, 'reading it doesn’t move it up the admin list');
+  assert.equal(markReadByReporter(t, new Date('2026-01-04T00:00:00Z')), false, 'nothing to mark');
+
+  reopenByReporter(t, 'still broken', new Date('2026-01-05T00:00:00Z'));
+  assert.equal(isUnreadByReporter(t), false, 'their own reopen isn’t news either');
+  applyPatch(t, { status: 'in_progress' }, new Date('2026-01-06T00:00:00Z'));
+  assert.equal(isUnreadByReporter(t), true, 'a status change from the admin is');
+
+  // A note stays private and isn't news.
+  const quiet = mk({}, 'b');
+  applyPatch(quiet, { note: 'look at the router' }, new Date('2026-01-02T00:00:00Z'));
+  assert.equal(isUnreadByReporter(quiet), false);
 });

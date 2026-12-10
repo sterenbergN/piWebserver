@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { installErrorBuffer } from './error-buffer';
+import { useUnreadTickets } from './unread';
 import './tickets.css';
 
 // The footer's "Feedback" button. The layout only renders this for accounts that can
@@ -13,20 +14,25 @@ import './tickets.css';
 const TicketSheet = dynamic(() => import('./TicketSheet'), { ssr: false });
 
 export default function FeedbackButton() {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState<false | 'new' | 'mine'>(false);
+  // A reply or status change they haven't read: a dot here, and the sheet opens on My tickets.
+  const unread = useUnreadTickets();
   useEffect(() => installErrorBuffer(), []);
   // Menus on any page (account menu, Reader, Notes) open this sheet with the
   // `site:feedback` event; the marker tells them this account can send feedback.
   useEffect(() => {
-    const show = () => setOpen(true);
+    const show = (e: Event) => setOpen((e as CustomEvent<{ tab?: string }>).detail?.tab === 'mine' ? 'mine' : 'new');
     window.addEventListener('site:feedback', show);
     document.documentElement.dataset.feedback = '1';
     return () => { window.removeEventListener('site:feedback', show); delete document.documentElement.dataset.feedback; };
   }, []);
   return (
     <>
-      <button type="button" className="tk-footer-btn" onClick={() => setOpen(true)}>💬 Feedback</button>
-      {open && createPortal(<TicketSheet onClose={() => setOpen(false)} />, document.body)}
+      <button type="button" className={`tk-footer-btn${unread ? ' has-news' : ''}`} onClick={() => setOpen(unread ? 'mine' : 'new')}>
+        💬 Feedback
+        {unread > 0 && <span className="tk-news">{unread} new {unread === 1 ? 'reply' : 'replies'}</span>}
+      </button>
+      {open && createPortal(<TicketSheet initialTab={open} onClose={() => setOpen(false)} />, document.body)}
     </>
   );
 }
