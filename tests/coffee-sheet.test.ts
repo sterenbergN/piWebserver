@@ -26,3 +26,13 @@ test('the coffee sheet follows the visible part of the screen, above the iPhone 
   assert.match(sheet, /nextSheetFit\(/, 'size it with nextSheetFit, which never scrolls on iOS caret moves');
   assert.match(sheet, /ref=\{overlay\}/);
 });
+
+// lQwfrntK: on Stats, "By beans" ran out of its card with a long bean name. The table's
+// automatic layout sized it to the one-line name; a fixed layout keeps it inside and cuts
+// the name with "…".
+test('the coffee stats tables keep to their card whatever the names', () => {
+  const css = read('components/coffee/coffee.css');
+  const table = css.match(/\.cf-table \{([^}]*)\}/)?.[1] ?? '';
+  assert.match(table, /table-layout:\s*fixed/);
+  assert.match(table, /width:\s*100%/);
+});

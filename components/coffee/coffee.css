@@ -277,12 +277,16 @@
 .cf-tip { background: var(--background); border: 1px solid var(--surface-border); border-radius: 10px; padding: 0.45rem 0.65rem; font-size: 0.82rem; display: flex; flex-direction: column; gap: 0.1rem; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.2); }
 .cf-tip span { color: var(--muted); }
 .cf-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-.cf-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+/* Fixed layout: in the automatic one a long one-line name ("Ethiopian Heirloom Varietals…")
+   set the table's width, so it ran past its card and squeezed the count bar to a dot. */
+.cf-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; table-layout: fixed; }
 .cf-table th, .cf-table td { padding: 0.4rem 0.3rem; text-align: left; border-bottom: 1px solid var(--surface-border); }
 .cf-table thead th { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); font-weight: 700; }
-.cf-table tbody th { font-weight: 600; max-width: 12rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cf-table tbody th { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cf-table td { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.cf-table td:nth-child(2) { width: 40%; }
+.cf-table th:nth-child(2) { width: 38%; }
+.cf-table th:nth-child(3) { width: 3.8rem; }
+.cf-table tr > :nth-child(3) { text-align: right; }
 .cf-table tr:last-child th, .cf-table tr:last-child td { border-bottom: 0; }
 .cf-bar { display: inline-block; height: 0.5rem; max-width: calc(100% - 2rem); margin-right: 0.4rem; border-radius: 4px; background: var(--cf-accent); opacity: 0.75; vertical-align: middle; }
 .cf-best { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; }
