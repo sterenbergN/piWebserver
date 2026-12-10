@@ -671,27 +671,37 @@ export type ShoppingList = {
   /** Ran out or running low, whether or not a recipe wants them. */
   restock: RestockItem[];
   recipeCount: number;
-  /** Uncooked planned meals the list covers: this week's, and late in the week the days just after it. */
+  /** Uncooked planned meals the list covers: this week's, and next week's that fall in the next 7 days. */
   planCount: number;
   /** Set when the list reaches into next week: that week, and the last day it covers. */
   spills: { week: DateKey; through: DateKey } | null;
 };
 
-/** Friday on (the same rule the AI planner uses), this week's list also covers the next 7 days. */
+/** Friday on (the same rule the AI planner uses), next week's meal prep joins this week's list. */
 const SPILL_FROM_DAY = 4;
 
+export type ShoppingReach = {
+  /** Off: just the week's own meals, even if next week's start within 7 days. */
+  ahead?: boolean;
+};
+
 /**
- * The planned meals a week's shopping list is for. Normally that week's uncooked meals, but on
- * Friday to Sunday of the current week also the next week's, through 6 days from today, and its
- * meal prep: a Sunday shop for meals planned Monday on otherwise left them off every list.
+ * The planned meals a week's shopping list is for: that week's uncooked meals and, on the current
+ * week, next week's meals through 6 days from today, so a plan for "the next 7 days" made on any
+ * day is on one list (it used to reach ahead only Friday to Sunday, and a Thursday plan for the next
+ * 7 days was split over two lists). Next week's meal prep comes too when one of its meals does, or
+ * from Friday on.
  */
-export function shoppingPlan(kitchen: KitchenState, week: DateKey, today = localToday()) {
+export function shoppingPlan(kitchen: KitchenState, week: DateKey, today = localToday(), reach: ShoppingReach = {}) {
   const entries = (kitchen.plans[week] || []).filter((e) => !e.cooked);
-  if (week !== currentWeek(today) || daysBetween(week, today) < SPILL_FROM_DAY) return { entries, spills: null };
+  if (reach.ahead === false || week !== currentWeek(today)) return { entries, spills: null };
   const next = addDays(week, 7);
   const through = addDays(today, 6);
   const lastDay = daysBetween(next, through);
-  const later = (kitchen.plans[next] || []).filter((e) => !e.cooked && (e.day === null || e.day <= lastDay));
+  const open = (kitchen.plans[next] || []).filter((e) => !e.cooked);
+  const dated = open.filter((e) => e.day !== null && e.day <= lastDay);
+  const prep = dated.length || daysBetween(week, today) >= SPILL_FROM_DAY ? open.filter((e) => e.day === null) : [];
+  const later = open.filter((e) => dated.includes(e) || prep.includes(e));
   return { entries: [...entries, ...later], spills: later.length ? { week: next, through } : null };
 }
 
@@ -703,10 +713,10 @@ export const gotKeysFor = (list: Pick<ShoppingList, 'spills'>, week: DateKey, ke
 export const restockKey = (key: string) => `restock|${key}`;
 
 /** The week's plan plus any one-off recipes, merged, less what's at home, plus what's run out. */
-export function buildShoppingList(rawRecipes: Recipe[], kitchen: KitchenState, week: DateKey, today = localToday()): ShoppingList {
+export function buildShoppingList(rawRecipes: Recipe[], kitchen: KitchenState, week: DateKey, today = localToday(), reach: ShoppingReach = {}): ShoppingList {
   const recipes = recipesFor(rawRecipes, kitchen);
   const byId = new Map(recipes.map((r) => [r.id, r]));
-  const plan = shoppingPlan(kitchen, week, today);
+  const plan = shoppingPlan(kitchen, week, today, reach);
   const wanted = [
     ...plan.entries,
     ...kitchen.listRecipes,

@@ -10,6 +10,7 @@ import {
   gotKeysFor,
   isPantryFood,
   restockKey,
+  shoppingPlan,
   shoppingSections,
   weekLabel,
   type PutAwayItem,
@@ -18,6 +19,8 @@ import {
 import { canonicalIngredientKey, formatBomAmount, parseIngredientLine, type Recipe, type UnitMode } from '@/lib/recipes/recipes';
 import { ChoreSyncNotice, fetchHouseholdChores, saveHouseholdChore, stockLabel, type ChoreSyncStatus } from './shared';
 import type { Kitchen } from './useKitchen';
+
+const AHEAD_KEY = 'recipes:list-ahead';
 
 /** Plan items are checked off per week, so buying beef this week doesn't tick next week's. */
 const gotKey = (week: DateKey, key: string) => `${week}|${key}`;
@@ -57,7 +60,21 @@ export default function ShoppingView({
   }, [week]);
   /** Who else put something on the list. */
   const addedBy = (id?: string) => (id && id !== household?.me ? household?.members.find((m) => m.id === id)?.name : undefined);
-  const list = useMemo(() => buildShoppingList(recipes, state, week), [recipes, state, week]);
+  // Whether the list reaches into next week's first days; "Just this week" turns it off on this device.
+  const [ahead, setAhead] = useState(true);
+  useEffect(() => {
+    setAhead(localStorage.getItem(AHEAD_KEY) !== 'off');
+  }, []);
+  const toggleAhead = () => {
+    const next = !ahead;
+    setAhead(next);
+    try {
+      localStorage.setItem(AHEAD_KEY, next ? 'on' : 'off');
+    } catch {}
+  };
+  const list = useMemo(() => buildShoppingList(recipes, state, week, undefined, { ahead }), [recipes, state, week, ahead]);
+  /** What the list would reach to if it could: shown so "Just this week" can be undone. */
+  const reach = useMemo(() => shoppingPlan(state, week).spills, [state, week]);
 
   const got = useMemo(() => new Set(state.got), [state.got]);
   // What you typed in is filed into the same aisles as the recipes' ingredients.
@@ -106,8 +123,9 @@ export default function ShoppingView({
     setChoreStatus({ kind: 'synced', message: '✓ Synced to Chores' });
   };
   const planCount = list.planCount;
-  // Late in the week the list also covers the next week's first days (see shoppingPlan).
-  const through = list.spills ? new Date(`${list.spills.through}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' }) : '';
+  // The list also covers next week's meals in the next 7 days (see shoppingPlan).
+  const dateLabel = (key: DateKey) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  const through = list.spills ? dateLabel(list.spills.through) : '';
   const oneOffs = state.listRecipes.flatMap((r) => {
     const recipe = recipes.find((x) => x.id === r.recipeId);
     return recipe ? [{ recipe, servings: r.servings }] : [];
@@ -213,6 +231,11 @@ export default function ShoppingView({
           {planCount > 0 && (
             <button type="button" className="rc-source-chip" onClick={onShowWeek}>
               {through ? `Plan through ${through}` : 'Week’s plan'} · {planCount} {planCount === 1 ? 'meal' : 'meals'}
+            </button>
+          )}
+          {reach && (
+            <button type="button" className="rc-link-small" aria-pressed={!ahead} onClick={toggleAhead}>
+              {ahead ? 'Just this week' : `Add next week’s through ${dateLabel(reach.through)}`}
             </button>
           )}
           {oneOffs.map(({ recipe, servings }) => (

@@ -622,10 +622,10 @@ test('late in the week the shopping list also covers the next week’s first day
   assert.equal(sunday.planCount, 3);
   assert.deepEqual(sunday.spills, { week: nextWeek, through: '2026-12-05' });
 
-  // Midweek the list is just the week, as before; and next week's own list is just that week.
-  const wednesday = buildShoppingList(recipes, kitchen, thisWeek, '2026-11-25');
-  assert.deepEqual(keys(wednesday), ['beef', 'olive oil', 'rice', 'salt']);
-  assert.equal(wednesday.spills, null);
+  // Monday's list doesn't reach into next week (its 7 days end on Sunday), and next week's own list is just that week.
+  const monday = buildShoppingList(recipes, kitchen, thisWeek, '2026-11-23');
+  assert.deepEqual(keys(monday), ['beef', 'olive oil', 'rice', 'salt']);
+  assert.equal(monday.spills, null);
   assert.deepEqual(keys(buildShoppingList(recipes, kitchen, nextWeek, '2026-11-29')), ['beef', 'leek', 'olive oil', 'stock', 'tortilla']);
 
   // A tick on Sunday's list counts on next week's list too, so Monday doesn't ask for it again.
@@ -634,4 +634,43 @@ test('late in the week the shopping list also covers the next week’s first day
   const after = { ...kitchen, got: ticked };
   assert.equal(groceriesLeft(recipes, after, thisWeek, '2026-11-29'), 5);
   assert.equal(groceriesLeft(recipes, after, nextWeek, '2026-11-30'), 4);
+});
+
+// Thursday 10 Dec, a plan for "the next 7 days" (Thu to Wed): the list only reached into next week
+// from Friday on, so Monday to Wednesday's meals were on next week's list and the shop was split.
+test('a plan for the next 7 days made midweek is on one shopping list', () => {
+  const [thisWeek, nextWeek] = ['2026-12-07', '2026-12-14'];
+  const tacos = recipe('tacos', ['Warm [8 tortillas].']);
+  const soup = recipe('soup', ['Simmer [2 leeks] in [1 cup stock].']);
+  const kitchen: KitchenState = {
+    ...emptyKitchen(),
+    plans: {
+      [thisWeek]: [
+        { id: 'a', recipeId: 'stew', servings: 2, day: 3 },
+        { id: 'x', recipeId: 'soup', servings: 2, day: 1, cooked: true },
+      ],
+      [nextWeek]: [
+        { id: 'b', recipeId: 'stir-fry', servings: 4, day: 0 },
+        { id: 'c', recipeId: 'soup', servings: 2, day: 2 },
+        { id: 'd', recipeId: 'tacos', servings: 2, day: 3 },
+      ],
+    },
+  };
+  const recipes = [stew, stirFry, soup, tacos];
+  const keys = (list: { need: { key: string }[] }) => list.need.map((i) => i.key).sort();
+
+  const thursday = buildShoppingList(recipes, kitchen, thisWeek, '2026-12-10');
+  assert.deepEqual(keys(thursday), ['beef', 'leek', 'olive oil', 'rice', 'salt', 'stock'], 'through Wednesday, not Thursday’s tacos');
+  assert.equal(thursday.planCount, 3);
+  assert.deepEqual(thursday.spills, { week: nextWeek, through: '2026-12-16' });
+
+  // "Just this week" keeps it to the week's own meals.
+  const own = buildShoppingList(recipes, kitchen, thisWeek, '2026-12-10', { ahead: false });
+  assert.deepEqual(keys(own), ['beef', 'olive oil', 'rice', 'salt']);
+  assert.equal(own.spills, null);
+
+  // Next week's meal prep comes along with its meals, but not on its own before Friday.
+  const prep = { ...kitchen, plans: { ...kitchen.plans, [nextWeek]: [{ id: 'p', recipeId: 'tacos', servings: 2, day: null }] } };
+  assert.equal(buildShoppingList(recipes, prep, thisWeek, '2026-12-08').spills, null, 'Tuesday: prep alone stays on next week');
+  assert.equal(buildShoppingList(recipes, prep, thisWeek, '2026-12-11').spills?.week, nextWeek, 'Friday: it joins');
 });
