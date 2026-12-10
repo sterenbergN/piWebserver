@@ -2,7 +2,8 @@
 
 import { useState } from 'react';
 import {
-  beanUsage, daysOffRoast, EQUIPMENT_KINDS, METHODS, ROAST_LEVELS, type Bean, type Equipment, type EquipmentKind, type MethodId,
+  beanUsage, CUP_ML, daysOffRoast, describeCups, describeScale, EQUIPMENT_KINDS, gearOf, GRIND_MARKS, METHODS, ROAST_LEVELS,
+  type Bean, type Equipment, type EquipmentKind, type GrindScale, type MethodId,
 } from '@/lib/coffee/model';
 import { Field, Sheet } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
@@ -50,13 +51,22 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
                 <h3><span aria-hidden>{k.icon}</span> {k.plural}</h3>
                 <ul>
                   {items.map((e) => {
-                    const uses = data.brews.filter((b) => [b.brewerId, b.grinderId, b.kettleId, b.filterId].includes(e.id)).length;
+                    const uses = data.brews.filter((b) => gearOf(b).includes(e.id)).length;
+                    const fits = e.fits?.map((id) => data.equipment.find((x) => x.id === id)?.name).filter(Boolean);
                     return (
                       <li key={e.id} className={e.retired ? 'is-retired' : ''}>
                         <button type="button" className="cf-gear-item" onClick={() => setItem(e)}>
                           <strong>{e.name}</strong>
                           <small>
-                            {[e.method ? METHODS.find((m) => m.id === e.method)?.label : '', e.kind === 'grinder' ? (e.higherIsFiner ? 'higher = finer' : 'lower = finer') : '', `${uses} brew${uses === 1 ? '' : 's'}`, e.retired ? 'put away' : ''].filter(Boolean).join(' · ')}
+                            {[
+                              e.method ? METHODS.find((m) => m.id === e.method)?.label : '',
+                              e.cups ? describeCups(e.cups) : '',
+                              e.grindType ? (e.grindType === 'hand' ? '✋ hand' : '🔌 electric') : '',
+                              e.scale ? describeScale(e.scale) : '',
+                              e.kind === 'grinder' ? (e.higherIsFiner ? 'higher = finer' : 'lower = finer') : '',
+                              fits?.length ? `fits ${fits.join(', ')}` : '',
+                              `${uses} brew${uses === 1 ? '' : 's'}`, e.retired ? 'put away' : '',
+                            ].filter(Boolean).join(' · ')}
                           </small>
                         </button>
                       </li>
@@ -99,6 +109,10 @@ function BeanCard({ api, bean, now, onEdit }: { api: CoffeeApi; bean: Bean; now:
           {days !== undefined && <span className={`cf-fresh ${days < 4 ? 'is-new' : days > 35 ? 'is-old' : 'is-ok'}`}>{days}d off roast</span>}
         </span>
         <span className="cf-sub">{[bean.roaster, bean.origin, bean.process, bean.roastLevel].filter(Boolean).join(' · ') || 'No details yet'}</span>
+        {!!bean.tastingNotes?.length && <span className="cf-sub">{bean.tastingNotes.join(' · ')}</span>}
+        {(bean.bestBy || bean.price !== undefined) && (
+          <span className="cf-sub">{[bean.bestBy && `best by ${bean.bestBy}`, bean.price !== undefined && (bean.bagGrams ? `${bean.price} a bag (${(bean.price / bean.bagGrams * 15).toFixed(2)} a 15 g cup)` : `${bean.price} a bag`)].filter(Boolean).join(' · ')}</span>
+        )}
         <span className="cf-bean-use">
           {use.brews} brew{use.brews === 1 ? '' : 's'} · {use.used} g used{use.left !== undefined ? ` · ${use.left} g left` : ''}
         </span>
@@ -110,6 +124,9 @@ function BeanCard({ api, bean, now, onEdit }: { api: CoffeeApi; bean: Bean; now:
 
 function BeanSheet({ api, bean, onClose }: { api: CoffeeApi; bean: Bean; onClose: () => void }) {
   const [b, setB] = useState(bean);
+  const [dateKind, setDateKind] = useState<'roast' | 'best'>(bean.bestBy && !bean.roastDate ? 'best' : 'roast');
+  const [price, setPrice] = useState(bean.price === undefined ? '' : String(bean.price));
+  const [tasting, setTasting] = useState((bean.tastingNotes ?? []).join(', '));
   const exists = api.data.beans.some((x) => x.id === bean.id);
   const used = api.data.brews.some((x) => x.beanId === bean.id);
   const save = async () => { if (await api.dispatch({ type: 'save-bean', bean: b })) onClose(); };
@@ -139,9 +156,20 @@ function BeanSheet({ api, bean, onClose }: { api: CoffeeApi; bean: Bean; onClose
             {ROAST_LEVELS.map((r) => <option key={r} value={r}>{r}</option>)}
           </select>
         </Field>
-        <Field label="Roast date"><input type="date" value={b.roastDate ?? ''} onChange={(e) => setB({ ...b, roastDate: e.target.value || undefined })} /></Field>
+        <Field label={dateKind === 'best' ? 'Best by' : 'Roast date'} hint={(
+          <span className="cf-seg" role="group" aria-label="Date on the bag">
+            <button type="button" className={dateKind === 'roast' ? 'is-on' : ''} aria-pressed={dateKind === 'roast'} onClick={() => setDateKind('roast')}>Roasted</button>
+            <button type="button" className={dateKind === 'best' ? 'is-on' : ''} aria-pressed={dateKind === 'best'} onClick={() => setDateKind('best')}>Best by</button>
+          </span>
+        )}>
+          {dateKind === 'best'
+            ? <input type="date" value={b.bestBy ?? ''} onChange={(e) => setB({ ...b, bestBy: e.target.value || undefined })} />
+            : <input type="date" value={b.roastDate ?? ''} onChange={(e) => setB({ ...b, roastDate: e.target.value || undefined })} />}
+        </Field>
+        <Field label="Price" hint="for the whole bag"><input type="text" inputMode="decimal" value={price} onChange={(e) => { setPrice(e.target.value); const n = Number(e.target.value.replace(',', '.')); setB({ ...b, price: e.target.value.trim() && n > 0 ? n : undefined }); }} /></Field>
         <Field label="Bag size" hint="to see what's left"><span className="cf-num"><input type="text" inputMode="numeric" value={b.bagGrams ?? ''} onChange={(e) => setB({ ...b, bagGrams: e.target.value ? Number(e.target.value) || undefined : undefined })} /><span className="cf-unit">g</span></span></Field>
-        <Field label="Notes" className="cf-span-2"><textarea rows={2} value={b.notes ?? ''} maxLength={1000} placeholder="Tasting notes on the bag, price, where it's from…" onChange={(e) => setB({ ...b, notes: e.target.value })} /></Field>
+        <Field label="Tasting notes" hint="from the bag, separated by commas" className="cf-span-2"><input type="text" value={tasting} maxLength={400} placeholder="Blueberry, jasmine, cocoa" onChange={(e) => { setTasting(e.target.value); setB({ ...b, tastingNotes: e.target.value.split(',').map((t) => t.trim()).filter(Boolean) }); }} /></Field>
+        <Field label="Notes" className="cf-span-2"><textarea rows={2} value={b.notes ?? ''} maxLength={1000} placeholder="Where it's from, what you thought…" onChange={(e) => setB({ ...b, notes: e.target.value })} /></Field>
       </div>
       <datalist id="cf-processes">{['Washed', 'Natural', 'Honey', 'Anaerobic', 'Wet-hulled', 'Decaf'].map((p) => <option key={p} value={p} />)}</datalist>
     </Sheet>
@@ -151,7 +179,29 @@ function BeanSheet({ api, bean, onClose }: { api: CoffeeApi; bean: Bean; onClose
 function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; onClose: () => void }) {
   const [e, setE] = useState(item);
   const exists = api.data.equipment.some((x) => x.id === item.id);
-  const used = api.data.brews.some((b) => [b.brewerId, b.grinderId, b.kettleId, b.filterId].includes(item.id));
+  const used = api.data.brews.some((b) => gearOf(b).includes(item.id));
+  const brewers = api.data.equipment.filter((x) => x.kind === 'brewer' && (!x.retired || e.fits?.includes(x.id)));
+  const [markCount, setMarkCount] = useState(item.scale?.marks ?? 1);
+  const [scaleText, setScaleText] = useState({ min: item.scale ? String(item.scale.min) : '', max: item.scale ? String(item.scale.max) : '' });
+  const [cupsText, setCupsText] = useState({ min: item.cups ? String(item.cups.min) : '', max: item.cups ? String(item.cups.max) : '' });
+  const setScale = (patch: Partial<{ min: string; max: string; marks: number }>) => {
+    const next = { ...scaleText, ...patch };
+    setScaleText({ min: next.min, max: next.max });
+    const min = Number(next.min.replace(',', '.'));
+    const max = Number(next.max.replace(',', '.'));
+    const marks = patch.marks ?? markCount;
+    const scale: GrindScale | undefined = next.min.trim() && next.max.trim() && max > min ? { min, max, marks } : undefined;
+    setE({ ...e, scale });
+    setMarkCount(marks);
+  };
+
+  const setCups = (patch: Partial<{ min: string; max: string }>) => {
+    const next = { ...cupsText, ...patch };
+    setCupsText(next);
+    const min = Number(next.min.replace(',', '.')) || 0;
+    const max = Number(next.max.replace(',', '.')) || 0;
+    setE({ ...e, cups: min || max ? { min: min || max, max: max || min } : undefined });
+  };
   const save = async () => { if (await api.dispatch({ type: 'save-equipment', item: e })) onClose(); };
   return (
     <Sheet title={exists ? e.name || 'Equipment' : 'New equipment'} onClose={onClose} footer={(
@@ -174,7 +224,7 @@ function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; on
             <button key={k.id} type="button" className={`cf-chip${e.kind === k.id ? ' is-on' : ''}`} aria-pressed={e.kind === k.id} onClick={() => setE({ ...e, kind: k.id as EquipmentKind })}><span aria-hidden>{k.icon}</span>{k.label}</button>
           ))}
         </div>
-        <Field label="Name"><input autoFocus type="text" value={e.name} maxLength={60} placeholder={e.kind === 'grinder' ? 'Comandante C40' : e.kind === 'brewer' ? 'Hario V60 02' : e.kind === 'kettle' ? 'Fellow Stagg EKG' : ''} onChange={(ev) => setE({ ...e, name: ev.target.value })} /></Field>
+        <Field label="Name"><input autoFocus type="text" value={e.name} maxLength={60} placeholder={e.kind === 'grinder' ? 'Comandante C40' : e.kind === 'brewer' ? 'Hario V60 02' : e.kind === 'kettle' ? 'Fellow Stagg EKG' : e.kind === 'water' ? 'Filtered tap, Third Wave Water…' : e.kind === 'filter' ? 'V60 02 papers' : ''} onChange={(ev) => setE({ ...e, name: ev.target.value })} /></Field>
         {e.kind === 'brewer' && (
           <Field label="Method" hint="Picking this brewer picks the method">
             <select value={e.method ?? ''} onChange={(ev) => setE({ ...e, method: (ev.target.value || undefined) as MethodId | undefined })}>
@@ -182,6 +232,50 @@ function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; on
               {METHODS.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
             </select>
           </Field>
+        )}
+        {e.kind === 'brewer' && (
+          <Field label="Cup capacity" hint={`A cup is ${CUP_ML} ml, as brewer makers count them. The brew form warns you when the water is outside this range.`}>
+            <span className="cf-range-pair">
+              <span className="cf-num"><input type="text" inputMode="decimal" value={cupsText.min} placeholder="1" aria-label="Fewest cups" onChange={(ev) => setCups({ min: ev.target.value })} /><span className="cf-unit">cups</span></span>
+              <span aria-hidden>to</span>
+              <span className="cf-num"><input type="text" inputMode="decimal" value={cupsText.max} placeholder="4" aria-label="Most cups" onChange={(ev) => setCups({ max: ev.target.value })} /><span className="cf-unit">cups</span></span>
+            </span>
+          </Field>
+        )}
+        {e.kind === 'grinder' && (
+          <div className="cf-seg" role="group" aria-label="Hand or electric">
+            {(['hand', 'electric'] as const).map((t) => (
+              <button key={t} type="button" className={e.grindType === t ? 'is-on' : ''} aria-pressed={e.grindType === t} onClick={() => setE({ ...e, grindType: e.grindType === t ? undefined : t })}>{t === 'hand' ? '✋ Hand' : '🔌 Electric'}</button>
+            ))}
+          </div>
+        )}
+        {e.kind === 'grinder' && (
+          <Field label="Settings" hint={e.scale ? `${describeScale(e.scale)}: the brew form's − and + move one mark, and a slider covers the range.` : 'The lowest and highest numbers on the dial, and how many marks each number is split into.'}>
+            <span className="cf-range-pair">
+              <span className="cf-num"><input type="text" inputMode="decimal" value={scaleText.min} placeholder="0" aria-label="Lowest setting" onChange={(ev) => setScale({ min: ev.target.value })} /></span>
+              <span aria-hidden>to</span>
+              <span className="cf-num"><input type="text" inputMode="decimal" value={scaleText.max} placeholder="40" aria-label="Highest setting" onChange={(ev) => setScale({ max: ev.target.value })} /></span>
+              <select aria-label="Steps between numbers" value={markCount} onChange={(ev) => setScale({ marks: Number(ev.target.value) })}>
+                {GRIND_MARKS.map((m) => <option key={m} value={m}>{m === 1 ? 'Whole numbers' : { 2: 'Halves', 3: 'Thirds', 4: 'Quarters', 5: 'Fifths', 6: 'Sixths', 8: 'Eighths', 10: 'Tenths' }[m]}</option>)}
+              </select>
+            </span>
+          </Field>
+        )}
+        {e.kind === 'filter' && brewers.length > 0 && (
+          <div className="cf-pick">
+            <span className="cf-pick-label">Fits {e.fits?.length ? '' : '(any brewer until you pick)'}</span>
+            <div className="cf-chips">
+              {brewers.map((b) => {
+                const on = !!e.fits?.includes(b.id);
+                return (
+                  <button key={b.id} type="button" className={`cf-chip${on ? ' is-on' : ''}`} aria-pressed={on}
+                    onClick={() => { const fits = on ? (e.fits ?? []).filter((id) => id !== b.id) : [...(e.fits ?? []), b.id]; setE({ ...e, fits: fits.length ? fits : undefined }); }}>
+                    {b.name}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         )}
         {e.kind === 'grinder' && (
           <label className="cf-check">

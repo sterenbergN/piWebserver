@@ -3,8 +3,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { brewFromForm, formFrom, formProblem, formRatio, type BrewForm } from '@/lib/coffee/form';
 import {
-  brewDefaults, daysOffRoast, extractionYield, formatDuration, formatRatio, grindNumber, grindStep, methodInfo, METHODS,
-  shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type EquipmentKind, type MethodId,
+  brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
+  grindNumber, grindStep, methodInfo, METHODS, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
 } from '@/lib/coffee/model';
 import { lowerKey } from '@/lib/keys';
 import { Field, NumberInput, Sheet, Stars } from './ui';
@@ -36,7 +36,7 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
     if (!isNew || touched.current) { setForm((f) => ({ ...f, method, beanId })); return; }
     const draft = brewDefaults(data, { method, beanId: beanId || undefined });
     const next = formFrom(draft, { id: form.id, at: new Date(), unit });
-    setForm((f) => ({ ...next, at: f.at, beanId, method, rating: f.rating, tasteNotes: f.tasteNotes, notes: f.notes, photo: f.photo }));
+    setForm((f) => ({ ...next, at: f.at, beanId, method, rating: f.rating, tasteNotes: f.tasteNotes, notes: f.notes, photo: f.photo, pourLog: f.pourLog }));
   };
 
   const ratio = formRatio(form);
@@ -51,6 +51,10 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
 
   const bean = data.beans.find((b) => b.id === form.beanId);
   const days = bean ? daysOffRoast({ at: new Date(form.at).toISOString() }, bean) : undefined;
+  const brewer = data.equipment.find((e) => e.id === form.brewerId);
+  const grinder = data.equipment.find((e) => e.id === form.grinderId);
+  const tooMuch = capacityProblem(brewer, Number(form.water), form.method);
+  useWakeLock(isNew);
   const ey = extractionYield({ method: form.method, dose: Number(form.dose), water: Number(form.water), tds: Number(form.tds) || undefined });
 
   return (
@@ -105,12 +109,25 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
         <h3>Gear</h3>
         <GearPicker api={api} kind="brewer" label="Brewer" value={form.brewerId} method={form.method}
           onChange={(id) => {
-            const brewer = data.equipment.find((e) => e.id === id);
-            if (brewer?.method && brewer.method !== form.method) { follow(brewer.method, form.beanId); setForm((f) => ({ ...f, brewerId: id })); } else set({ brewerId: id }, false);
+            const picked = data.equipment.find((e) => e.id === id);
+            // A filter that doesn't fit the new brewer gives way to the one that does.
+            const filterId = filterForBrewer(data, id || undefined, form.filterId) ?? '';
+            if (picked?.method && picked.method !== form.method) { follow(picked.method, form.beanId); setForm((f) => ({ ...f, brewerId: id, filterId })); } else set({ brewerId: id, filterId }, false);
           }} />
+        {brewer?.cups && <p className="cf-sub">{brewer.name} makes {describeCups(brewer.cups)}.</p>}
         <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />
         {has('temp') && info.kind !== 'cold' && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
-        {has('filter') && <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} onChange={(id) => set({ filterId: id }, false)} />}
+        {has('filter') && (
+          <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
+            newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
+        )}
+        {has('filter') && (
+          <label className="cf-check">
+            <input type="checkbox" checked={form.rinsed} onChange={(e) => set({ rinsed: e.target.checked }, false)} />
+            Rinsed the filter and preheated the brewer
+          </label>
+        )}
+        <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id }, false)} />
       </section>
 
       <section className="cf-sec">
@@ -129,17 +146,24 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
             </span>
           </div>
         </div>
+        {tooMuch && <p className="cf-warn" role="status">{tooMuch}</p>}
         <div className="cf-grid">
-          <Field label="Grind setting" className="cf-span-2">
+          <Field label="Grind setting" className="cf-span-2" hint={grinder?.scale ? `${grinder.name}: ${describeScale(grinder.scale)}` : undefined}>
             <span className="cf-stepper">
               <button type="button" className="cf-step" aria-label="Finer" title="Finer"
                 disabled={grindNumber(form.grindSetting) === undefined}
-                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(api, form.grinderId, form.grindSetting, true)) })}>−</button>
-              <input type="text" value={form.grindSetting} placeholder="e.g. 22 clicks" onChange={(e) => set({ grindSetting: e.target.value })} />
+                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, true), grinder?.scale) })}>−</button>
+              <input type="text" value={form.grindSetting} placeholder={grinder?.scale ? formatGrind((grinder.scale.min + grinder.scale.max) / 2, grinder.scale.marks) : 'e.g. 22 clicks'} onChange={(e) => set({ grindSetting: e.target.value })} />
               <button type="button" className="cf-step" aria-label="Coarser" title="Coarser"
                 disabled={grindNumber(form.grindSetting) === undefined}
-                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(api, form.grinderId, form.grindSetting, false)) })}>+</button>
+                onClick={() => set({ grindSetting: shiftGrind(form.grindSetting, finerDelta(grinder, form.grindSetting, false), grinder?.scale) })}>+</button>
             </span>
+            {grinder?.scale && (
+              <input type="range" className="cf-range" aria-label={`${grinder.name} setting`}
+                min={grinder.scale.min} max={grinder.scale.max} step={1 / grinder.scale.marks}
+                value={Math.min(grinder.scale.max, Math.max(grinder.scale.min, grindNumber(form.grindSetting) ?? (grinder.scale.min + grinder.scale.max) / 2))}
+                onChange={(e) => set({ grindSetting: formatGrind(Number(e.target.value), grinder.scale!.marks) })} />
+            )}
           </Field>
           {has('temp') && (
             <Field label="Water temp">
@@ -169,7 +193,19 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
         {!info.timeInHours && (
           <BrewTimer
             bloom={has('bloom')}
-            onStop={(total, bloom) => set({ brewTime: formatDuration(total), ...(bloom !== undefined ? { bloomTime: String(bloom) } : {}) })}
+            pours={form.pourLog}
+            plan={form.pourPlan}
+            onPours={(pourLog) => set({ pourLog })}
+            onStop={(total, pourLog) => {
+              const bloomMark = has('bloom') && pourLog.length > 1 ? pourLog[0] : undefined;
+              const pours = pourLog.length - (bloomMark ? 1 : 0);
+              set({
+                brewTime: formatDuration(total),
+                pourLog,
+                ...(bloomMark ? { bloomTime: String(bloomMark.t), ...(bloomMark.g ? { bloomWater: String(bloomMark.g) } : {}) } : {}),
+                ...(has('pours') && pours > 0 ? { pours: String(pours) } : {}),
+              });
+            }}
           />
         )}
       </section>
@@ -201,26 +237,49 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
   );
 }
 
-/** How far "finer" or "coarser" moves this grinder's number. */
-function finerDelta(api: CoffeeApi, grinderId: string, setting: string, finer: boolean) {
-  const step = grindStep(grindNumber(setting) ?? 10);
-  const higherIsFiner = api.data.equipment.find((e) => e.id === grinderId)?.higherIsFiner === true;
-  return finer === higherIsFiner ? step : -step;
+/** How far "finer" or "coarser" moves this grinder's number: one mark on a grinder with a scale. */
+function finerDelta(grinder: Equipment | undefined, setting: string, finer: boolean) {
+  const step = grinder?.scale ? 1 / grinder.scale.marks : grindStep(grindNumber(setting) ?? 10);
+  return finer === (grinder?.higherIsFiner === true) ? step : -step;
+}
+
+/** Keep the screen on while a new brew is being made (released when the sheet closes). */
+function useWakeLock(on: boolean) {
+  useEffect(() => {
+    if (!on || !('wakeLock' in navigator)) return;
+    let lock: WakeLockSentinel | null = null;
+    let closed = false;
+    const take = async () => {
+      if (closed || document.visibilityState !== 'visible') return;
+      try { lock = await navigator.wakeLock.request('screen'); if (closed) void lock.release(); } catch { /* low battery or not allowed: the screen sleeps as usual */ }
+    };
+    void take();
+    // The browser drops the lock when the page is hidden; take it again on return.
+    const onVisible = () => { void take(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { closed = true; document.removeEventListener('visibilitychange', onVisible); void lock?.release(); };
+  }, [on]);
 }
 
 // ---- Pickers ------------------------------------------------------------------------
 
-function GearPicker({ api, kind, label, value, onChange, method }: { api: CoffeeApi; kind: EquipmentKind; label: string; value: string; onChange: (id: string) => void; method?: MethodId }) {
+function GearPicker({ api, kind, label, value, onChange, method, items: only, newFits }: {
+  api: CoffeeApi; kind: EquipmentKind; label: string; value: string; onChange: (id: string) => void; method?: MethodId;
+  /** The choices, when not every item of this kind fits. */
+  items?: Equipment[];
+  /** A filter added here fits this brewer. */
+  newFits?: string;
+}) {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState('');
-  const items = api.data.equipment.filter((e) => e.kind === kind && (!e.retired || e.id === value));
+  const items = only ?? api.data.equipment.filter((e) => e.kind === kind && (!e.retired || e.id === value));
   // Brewers for this method first; others still there (a brewer can do more than one).
   const sorted = method ? [...items].sort((a, b) => Number(b.method === method) - Number(a.method === method)) : items;
   const add = async () => {
     const clean = name.trim();
     if (!clean) { setAdding(false); return; }
     const id = newCoffeeId();
-    const ok = await api.dispatch({ type: 'save-equipment', item: { id, kind, name: clean, ...(kind === 'brewer' && method ? { method } : {}) } });
+    const ok = await api.dispatch({ type: 'save-equipment', item: { id, kind, name: clean, ...(kind === 'brewer' && method ? { method } : {}), ...(kind === 'filter' && newFits ? { fits: [newFits] } : {}) } });
     if (ok) onChange(id);
     setName('');
     setAdding(false);
@@ -232,6 +291,7 @@ function GearPicker({ api, kind, label, value, onChange, method }: { api: Coffee
         {sorted.map((e) => (
           <button key={e.id} type="button" className={`cf-chip${value === e.id ? ' is-on' : ''}`} aria-pressed={value === e.id} onClick={() => onChange(value === e.id ? '' : e.id)}>
             {e.method && kind === 'brewer' && <span aria-hidden>{methodInfo(e.method).icon}</span>}{e.name}
+            {e.grindType && <small className="cf-chip-tag">{e.grindType === 'hand' ? '✋ hand' : '🔌 electric'}</small>}
           </button>
         ))}
         {adding ? (
@@ -242,7 +302,7 @@ function GearPicker({ api, kind, label, value, onChange, method }: { api: Coffee
             <button type="button" className="cf-mini is-on" onClick={add}>Add</button>
           </span>
         ) : (
-          <button type="button" className="cf-chip is-add" onClick={() => setAdding(true)}>＋ {sorted.length ? 'Add' : `Add a ${label.toLowerCase()}`}</button>
+          <button type="button" className="cf-chip is-add" onClick={() => setAdding(true)}>＋ {sorted.length ? 'Add' : kind === 'water' ? 'Add the water you use' : `Add a ${label.toLowerCase()}`}</button>
         )}
       </div>
     </div>
@@ -388,10 +448,19 @@ function PhotoPicker({ value, onChange }: { value: string; onChange: (id: string
 
 // ---- Timer --------------------------------------------------------------------------
 
-/** Start, an optional bloom lap, stop: fills the brew (and bloom) time. */
-function BrewTimer({ bloom, onStop }: { bloom: boolean; onStop: (total: number, bloom?: number) => void }) {
+/**
+ * Start, mark each pour (the first is the bloom on methods that have one) with the scale's
+ * weight after it, stop: fills the brew time, the bloom, the number of pours and the pour log.
+ */
+function BrewTimer({ bloom, pours, plan, onPours, onStop }: {
+  bloom: boolean;
+  pours: PourMark[];
+  /** Last time's pours, shown as targets. */
+  plan: PourMark[];
+  onPours: (pours: PourMark[]) => void;
+  onStop: (total: number, pours: PourMark[]) => void;
+}) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
-  const [bloomAt, setBloomAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [done, setDone] = useState<number | null>(null);
   useEffect(() => {
@@ -402,25 +471,49 @@ function BrewTimer({ bloom, onStop }: { bloom: boolean; onStop: (total: number, 
     return () => window.clearInterval(t);
   }, [startedAt]);
   const running = startedAt !== null;
-  const start = () => { setStartedAt(Date.now()); setBloomAt(null); setDone(null); setElapsed(0); };
+  const since = () => Math.max(0, Math.round((Date.now() - startedAt!) / 1000));
+  const start = () => { setStartedAt(Date.now()); setDone(null); setElapsed(0); onPours([]); };
+  const mark = () => { if (startedAt !== null) onPours([...pours, { t: since(), ...(plan[pours.length]?.g ? { g: plan[pours.length].g } : {}) }].slice(0, 20)); };
   const stop = () => {
     if (startedAt === null) return;
-    const total = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
-    onStop(total, bloomAt === null ? undefined : Math.max(1, Math.round((bloomAt - startedAt) / 1000)));
+    const total = Math.max(1, since());
+    onStop(total, pours);
     setDone(total);
     setStartedAt(null);
   };
+  const setGrams = (i: number, v: string) => {
+    const g = Math.round(Number(v));
+    onPours(pours.map((p, j) => (j === i ? (g > 0 ? { t: p.t, g } : { t: p.t }) : p)));
+  };
+  const name = (i: number) => (bloom && i === 0 ? 'Bloom' : `Pour ${bloom ? i : i + 1}`);
+  const next = plan[pours.length];
   return (
     <div className={`cf-timer${running ? ' is-running' : ''}`}>
-      <span className="cf-timer-face" aria-live="off">{formatDuration(running ? elapsed : done ?? 0)}</span>
-      {running && bloomAt !== null && <span className="cf-timer-lap">bloom {formatDuration(Math.round((bloomAt - startedAt!) / 1000))}</span>}
-      <span className="cf-timer-btns">
-        {!running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={start}>⏱ {done ? 'Restart timer' : 'Start timer'}</button>}
-        {running && bloom && bloomAt === null && <button type="button" className="btn btn-secondary cf-btn-sm" onClick={() => setBloomAt(Date.now())}>Bloom done</button>}
-        {running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={stop}>Stop</button>}
-      </span>
-      {done !== null && !running && <span className="cf-timer-lap">Filled in the time.</span>}
+      <div className="cf-timer-top">
+        <span className="cf-timer-face" aria-live="off">{formatDuration(running ? elapsed : done ?? pours.at(-1)?.t ?? 0)}</span>
+        <span className="cf-timer-btns">
+          {!running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={start}>⏱ {done || pours.length ? 'Restart timer' : 'Start timer'}</button>}
+          {running && <button type="button" className="btn btn-secondary cf-btn-sm" onClick={mark}>{bloom && !pours.length ? 'Bloom done' : 'Pour done'}</button>}
+          {running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={stop}>Stop</button>}
+        </span>
+      </div>
+      {running && next && <span className="cf-timer-lap">Last time, {name(pours.length).toLowerCase()} ended at {formatDuration(next.t)}{next.g ? `, ${next.g} g` : ''}.</span>}
+      {pours.length > 0 && (
+        <ol className="cf-pours">
+          {pours.map((p, i) => (
+            <li key={i}>
+              <span>{name(i)}</span>
+              <span className="cf-pour-t">{formatDuration(p.t)}</span>
+              <span className="cf-num cf-pour-g">
+                <input type="text" inputMode="numeric" value={p.g ?? ''} placeholder={plan[i]?.g ? String(plan[i].g) : 'to'} aria-label={`${name(i)}: scale weight after it, grams`} onChange={(e) => setGrams(i, e.target.value)} />
+                <span className="cf-unit">g</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {!running && !pours.length && <span className="cf-timer-lap">Tap “Pour done” after each pour to log when it ended and the weight on the scale.</span>}
+      {done !== null && !running && <span className="cf-timer-lap">Filled in the time{pours.length ? ' and pours' : ''}.</span>}
     </div>
   );
 }
-

@@ -2,7 +2,7 @@
 // as "3:05"), and the conversions to and from a stored brew.
 
 import {
-  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewDraft, type MethodId,
+  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewDraft, type MethodId, type PourMark,
 } from './model';
 
 export type BrewForm = {
@@ -14,7 +14,12 @@ export type BrewForm = {
   grinderId: string;
   kettleId: string;
   filterId: string;
+  waterId: string;
   beanId: string;
+  rinsed: boolean;
+  pourLog: PourMark[];
+  /** The pours of the brew this one starts from, as a guide while timing (not saved). */
+  pourPlan: PourMark[];
   grindSetting: string;
   dose: string;
   water: string;
@@ -54,7 +59,12 @@ export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date;
     grinderId: source.grinderId ?? '',
     kettleId: source.kettleId ?? '',
     filterId: source.filterId ?? '',
+    waterId: source.waterId ?? '',
     beanId: source.beanId ?? '',
+    rinsed: source.rinsed === true,
+    // A new brew starts a fresh pour log; editing keeps the one it has.
+    pourLog: brew.id && source.pourLog ? source.pourLog.map((p) => ({ ...p })) : [],
+    pourPlan: !brew.id && source.pourLog ? source.pourLog.map((p) => ({ ...p })) : [],
     grindSetting: source.grindSetting ?? '',
     dose: s(source.dose),
     water: s(source.water),
@@ -91,7 +101,10 @@ export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, un
     grinderId: form.grinderId || undefined,
     kettleId: form.kettleId || undefined,
     filterId: form.filterId || undefined,
+    waterId: form.waterId || undefined,
     beanId: form.beanId || undefined,
+    rinsed: form.rinsed || undefined,
+    pourLog: form.pourLog.length ? form.pourLog : undefined,
     grindSetting: form.grindSetting,
     dose: num(form.dose),
     water: num(form.water),

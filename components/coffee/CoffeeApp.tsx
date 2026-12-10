@@ -21,7 +21,7 @@ const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
 const isTab = (v: string): v is Tab => TABS.some((t) => t.id === v);
 
 /** The coffee brew log: log brews fast, see what works, get suggestions. */
-export default function CoffeeApp() {
+export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) {
   const api = useCoffee();
   const [tab, setTab] = useState<Tab>('log');
   const [sheet, setSheet] = useState<{ form: BrewForm; isNew: boolean } | null>(null);
@@ -48,8 +48,22 @@ export default function CoffeeApp() {
   }, [api.data, unit]);
   const openEdit = useCallback((brew: Brew) => setSheet({ form: formFrom(brew, { id: brew.id, at: new Date(), unit }), isNew: false }), [unit]);
 
+  // A link ending in #new (Today's "Log a brew") opens the new-brew sheet once the log has loaded.
+  useEffect(() => {
+    if (api.status !== 'ready' || window.location.hash !== '#new') return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    openNew();
+  }, [api.status, openNew]);
+
   return (
     <div className="cf-page">
+      {embedded ? (
+        api.status === 'ready' && (
+          <div className="cf-embedded-bar" style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 8 }}>
+            <button type="button" className="btn btn-primary" onClick={() => openNew()}>＋ New brew</button>
+          </div>
+        )
+      ) : (
       <header className="cf-hero">
         <div className="cf-hero-text">
           <h1><span className="cf-hero-cup" aria-hidden>☕</span> Coffee</h1>
@@ -59,6 +73,7 @@ export default function CoffeeApp() {
           <button type="button" className="btn btn-primary cf-hero-new" onClick={() => openNew()}>＋ New brew</button>
         )}
       </header>
+      )}
 
       {api.status === 'signed-out' ? (
         <section className="cf-card cf-signed-out">

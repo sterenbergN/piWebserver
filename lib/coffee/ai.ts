@@ -17,6 +17,7 @@ function brewLine(data: CoffeeData, b: Brew, unit: 'C' | 'F'): string {
   const info = methodInfo(b.method);
   const bean = data.beans.find((x) => x.id === b.beanId);
   const grinder = data.equipment.find((e) => e.id === b.grinderId);
+  const water = data.equipment.find((e) => e.id === b.waterId);
   const days = daysOffRoast(b, bean);
   const ey = extractionYield(b);
   const parts = [
@@ -25,7 +26,9 @@ function brewLine(data: CoffeeData, b: Brew, unit: 'C' | 'F'): string {
     b.grindSetting ? `grind ${b.grindSetting}${grinder ? ` on ${grinder.name}` : ''}` : '',
     b.waterTemp !== undefined ? formatTemp(b.waterTemp, unit) : '',
     b.bloomWater || b.bloomTime ? `bloom ${b.bloomWater ? `${b.bloomWater} g` : ''}${b.bloomTime ? ` for ${b.bloomTime} s` : ''}`.replace('bloom  for', 'bloom for') : '',
-    b.pours ? `${b.pours} pours` : '',
+    b.pourLog?.length ? `pours ended ${b.pourLog.map((p) => `${formatDuration(p.t)}${p.g ? `→${p.g} g` : ''}`).join(', ')}` : b.pours ? `${b.pours} pours` : '',
+    b.rinsed ? 'filter rinsed' : '',
+    water ? `water: ${water.name}` : '',
     b.brewTime ? `${info.timeLabel.toLowerCase()} ${formatDuration(b.brewTime, info.timeInHours)}` : '',
     b.drawdown ? `drawdown ${formatDuration(b.drawdown)}` : '',
     b.pressure ? `${b.pressure} bar` : '',
@@ -57,8 +60,9 @@ export function buildCoachPrompt(data: CoffeeData, opts: { method: MethodId; bea
     `"${info.waterLabel}" is ${info.waterLabel === 'Yield' ? 'the weight of the drink out' : 'the water poured in'}; temperatures are in °${unit}.`,
   ];
   if (bean) {
-    const bits = [bean.roaster && `roaster ${bean.roaster}`, bean.origin && `origin ${bean.origin}`, bean.process && `${bean.process} process`, bean.roastLevel && `${bean.roastLevel} roast`, bean.roastDate && `roasted ${bean.roastDate}`].filter(Boolean);
+    const bits = [bean.roaster && `roaster ${bean.roaster}`, bean.origin && `origin ${bean.origin}`, bean.process && `${bean.process} process`, bean.roastLevel && `${bean.roastLevel} roast`, bean.roastDate && `roasted ${bean.roastDate}`, bean.bestBy && `best by ${bean.bestBy}`].filter(Boolean);
     lines.push('', `## Beans: ${bean.name}`, bits.length ? bits.join(', ') : '(no details)');
+    if (bean.tastingNotes?.length) lines.push(`The bag's tasting notes: ${bean.tastingNotes.join(', ')}`);
     if (bean.notes) lines.push(`Bag notes: ${bean.notes.replace(/\s+/g, ' ').slice(0, 300)}`);
   } else lines.push('', '## Beans: all beans brewed this way');
   if (gear.length) {

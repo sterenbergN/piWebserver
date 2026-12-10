@@ -57,13 +57,14 @@ export const isMethodId = (value: unknown): value is MethodId => typeof value ==
 export const methodInfo = (id: MethodId | string | undefined): MethodInfo => METHOD_BY_ID.get(id as MethodId) ?? METHOD_BY_ID.get('other')!;
 export const hasField = (method: MethodId, field: BrewField) => methodInfo(method).fields.includes(field);
 
-export type EquipmentKind = 'brewer' | 'grinder' | 'kettle' | 'scale' | 'filter' | 'other';
+export type EquipmentKind = 'brewer' | 'grinder' | 'kettle' | 'scale' | 'filter' | 'water' | 'other';
 export const EQUIPMENT_KINDS: { id: EquipmentKind; label: string; plural: string; icon: string }[] = [
   { id: 'brewer', label: 'Brewer', plural: 'Brewers', icon: '🔻' },
   { id: 'grinder', label: 'Grinder', plural: 'Grinders', icon: '⚙️' },
   { id: 'kettle', label: 'Kettle', plural: 'Kettles', icon: '🫖' },
   { id: 'scale', label: 'Scale', plural: 'Scales', icon: '⚖️' },
   { id: 'filter', label: 'Filter', plural: 'Filters', icon: '📄' },
+  { id: 'water', label: 'Water', plural: 'Water', icon: '💧' },
   { id: 'other', label: 'Other', plural: 'Other gear', icon: '🧰' },
 ];
 const isEquipmentKind = (value: unknown): value is EquipmentKind => EQUIPMENT_KINDS.some((k) => k.id === value);
@@ -76,10 +77,25 @@ export type Equipment = {
   method?: MethodId;
   /** A grinder whose higher numbers are finer (most go the other way). */
   higherIsFiner?: boolean;
+  /** A grinder turned by hand or by a motor. */
+  grindType?: GrindType;
+  /** Every setting a grinder has: from min to max, with `marks` steps per number (1: whole numbers only). */
+  scale?: GrindScale;
+  /** How many cups a brewer makes, at CUP_ML a cup. */
+  cups?: { min: number; max: number };
+  /** The brewers a filter fits; none means any. */
+  fits?: string[];
   notes?: string;
   /** Kept for old brews, hidden from the pickers. */
   retired?: boolean;
 };
+
+export type GrindType = 'hand' | 'electric';
+export type GrindScale = { min: number; max: number; marks: number };
+/** The steps between numbers a grinder can have: whole numbers, halves, thirds, quarters… */
+export const GRIND_MARKS = [1, 2, 3, 4, 5, 6, 8, 10] as const;
+/** A brewer's "cup", as brewer makers count them (a 6-cup Chemex holds about 900 ml). */
+export const CUP_ML = 150;
 
 export const ROAST_LEVELS = ['light', 'medium-light', 'medium', 'medium-dark', 'dark'] as const;
 export type RoastLevel = (typeof ROAST_LEVELS)[number];
@@ -93,6 +109,12 @@ export type Bean = {
   roastLevel?: RoastLevel;
   /** YYYY-MM-DD. */
   roastDate?: string;
+  /** YYYY-MM-DD: the "best by" date, all most grocery-store bags have. */
+  bestBy?: string;
+  /** The flavours the bag lists. */
+  tastingNotes?: string[];
+  /** What the bag cost, in the person's own currency. */
+  price?: number;
   /** How much was in the bag, to show what's left. */
   bagGrams?: number;
   notes?: string;
@@ -109,7 +131,13 @@ export type Brew = {
   grinderId?: string;
   kettleId?: string;
   filterId?: string;
+  /** The water used (tap, filtered, a mineral recipe), kept as gear of kind 'water'. */
+  waterId?: string;
   beanId?: string;
+  /** The paper filter was rinsed (and the brewer preheated) first. */
+  rinsed?: boolean;
+  /** Each pour the timer marked: seconds from the start and, if typed, the scale's weight after it. */
+  pourLog?: PourMark[];
   /** In the grinder's own terms: "24 clicks", "2.5", "15". */
   grindSetting?: string;
   /** Coffee in, grams. */
@@ -137,6 +165,9 @@ export type Brew = {
   /** A picture of the grounds or the cup (an id under the account's photos). */
   photo?: string;
 };
+
+export type PourMark = { t: number; g?: number };
+export const MAX_POURS = 20;
 
 export type CoffeeSettings = { tempUnit: 'C' | 'F' };
 
@@ -237,6 +268,42 @@ function compact<T extends Record<string, unknown>>(record: T): T {
   return record;
 }
 
+function cleanScale(value: unknown): GrindScale | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const min = clampNumber(raw.min, 0, 1000, 0.01);
+  const max = clampNumber(raw.max, 0, 1000, 0.01);
+  const marks = GRIND_MARKS.find((m) => m === Number(raw.marks)) ?? 1;
+  if (min === undefined || max === undefined || max <= min) return undefined;
+  return { min, max, marks };
+}
+
+function cleanCups(value: unknown): { min: number; max: number } | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  const min = positiveNumber(raw.min, 0.5, 40, 0.5);
+  const max = positiveNumber(raw.max, 0.5, 40, 0.5);
+  if (!min && !max) return undefined;
+  const lo = min ?? max!;
+  const hi = max ?? min!;
+  return { min: Math.min(lo, hi), max: Math.max(lo, hi) };
+}
+
+function cleanPours(value: unknown): PourMark[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: PourMark[] = [];
+  for (const item of value.slice(0, MAX_POURS)) {
+    if (!item || typeof item !== 'object') continue;
+    const r = item as Record<string, unknown>;
+    const t = clampNumber(r.t, 0, 48 * 3600, 1);
+    if (t === undefined) continue;
+    const g = positiveNumber(r.g, 1, 20_000, 1);
+    out.push(g ? { t, g } : { t });
+  }
+  out.sort((a, b) => a.t - b.t);
+  return out.length ? out : undefined;
+}
+
 export function cleanEquipment(value: unknown): Equipment | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -248,6 +315,10 @@ export function cleanEquipment(value: unknown): Equipment | null {
     name,
     method: raw.kind === 'brewer' && isMethodId(raw.method) ? raw.method : undefined,
     higherIsFiner: raw.kind === 'grinder' && raw.higherIsFiner === true ? true : undefined,
+    grindType: raw.kind === 'grinder' && (raw.grindType === 'hand' || raw.grindType === 'electric') ? (raw.grindType as GrindType) : undefined,
+    scale: raw.kind === 'grinder' ? cleanScale(raw.scale) : undefined,
+    cups: raw.kind === 'brewer' ? cleanCups(raw.cups) : undefined,
+    fits: raw.kind === 'filter' && Array.isArray(raw.fits) && raw.fits.some(isCoffeeId) ? [...new Set(raw.fits.filter(isCoffeeId))].slice(0, 30) : undefined,
     notes: text(raw.notes, 500),
     retired: raw.retired === true ? true : undefined,
   });
@@ -266,6 +337,9 @@ export function cleanBean(value: unknown): Bean | null {
     process: line(raw.process, 40),
     roastLevel: ROAST_LEVELS.includes(raw.roastLevel as RoastLevel) ? (raw.roastLevel as RoastLevel) : undefined,
     roastDate: isoDay(raw.roastDate),
+    bestBy: isoDay(raw.bestBy),
+    tastingNotes: Array.isArray(raw.tastingNotes) && cleanTags(raw.tastingNotes).length ? cleanTags(raw.tastingNotes) : undefined,
+    price: positiveNumber(raw.price, 0.01, 10_000, 0.01),
     bagGrams: positiveNumber(raw.bagGrams, 1, 10_000, 1),
     notes: text(raw.notes, 1000),
     finished: raw.finished === true ? true : undefined,
@@ -293,7 +367,10 @@ export function cleanBrew(value: unknown): Brew | null {
     grinderId: ref(raw.grinderId),
     kettleId: ref(raw.kettleId),
     filterId: ref(raw.filterId),
+    waterId: ref(raw.waterId),
     beanId: ref(raw.beanId),
+    rinsed: has('filter') && raw.rinsed === true ? true : undefined,
+    pourLog: cleanPours(raw.pourLog),
     grindSetting: line(raw.grindSetting, 30),
     dose,
     water,
@@ -406,7 +483,7 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
       break;
     }
     case 'remove-equipment': {
-      const used = data.brews.some((b) => [b.brewerId, b.grinderId, b.kettleId, b.filterId].includes(action.id));
+      const used = data.brews.some((b) => gearOf(b).includes(action.id));
       if (used) {
         const item = data.equipment.find((e) => e.id === action.id);
         if (item) item.retired = true;
@@ -468,21 +545,112 @@ export function extractionYield(brew: Pick<Brew, 'method' | 'dose' | 'water' | '
   return ey > 0 ? Math.round(ey * 10) / 10 : undefined;
 }
 
-/** The first number in a grind setting ("24 clicks" → 24, "2.5" → 2.5), for charts and steps. */
+const GLYPHS: Record<string, string> = { '1/2': '½', '1/3': '⅓', '2/3': '⅔', '1/4': '¼', '3/4': '¾', '1/5': '⅕', '2/5': '⅖', '3/5': '⅗', '4/5': '⅘', '1/6': '⅙', '5/6': '⅚', '1/8': '⅛', '3/8': '⅜', '5/8': '⅝', '7/8': '⅞' };
+const GLYPH_VALUE = new Map(Object.entries(GLYPHS).map(([f, g]) => { const [a, b] = f.split('/').map(Number); return [g, a / b]; }));
+/** A number, then maybe a fraction: "24", "2.5", "5⅓", "5 1/3". */
+const GRIND_RE = /-?\d+(?:[.,]\d+)?(?:\s*[½⅓⅔¼¾⅕⅖⅗⅘⅙⅚⅛⅜⅝⅞]|\s+\d+\/\d+(?!\d))?/;
+
+/** The first number in a grind setting ("24 clicks" → 24, "2.5" → 2.5, "5⅓" → 5.33), for charts and steps. */
 export function grindNumber(setting: string | undefined): number | undefined {
-  const m = setting?.match(/-?\d+(?:[.,]\d+)?/);
+  const m = setting?.match(GRIND_RE);
   if (!m) return undefined;
-  const n = Number(m[0].replace(',', '.'));
-  return Number.isFinite(n) ? n : undefined;
+  const whole = m[0].match(/^-?\d+(?:[.,]\d+)?/)![0];
+  let n = Number(whole.replace(',', '.'));
+  const rest = m[0].slice(whole.length).trim();
+  if (rest) {
+    const frac = GLYPH_VALUE.get(rest) ?? (() => { const [a, b] = rest.split('/').map(Number); return b ? a / b : 0; })();
+    n += n < 0 ? -frac : frac;
+  }
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : undefined;
 }
 
-/** The setting with its number moved by `delta`, keeping any words ("24 clicks" + -2 → "22 clicks"). */
-export function shiftGrind(setting: string, delta: number): string {
-  const m = setting.match(/-?\d+(?:[.,]\d+)?/);
+/**
+ * A setting on a grinder with `marks` steps per number: halves, quarters, fifths, eighths and
+ * tenths as decimals (5.5, 5.25); thirds and sixths as fractions (5⅓, 5⅚).
+ */
+export function formatGrind(value: number, marks = 1): string {
+  const steps = Math.round(value * marks);
+  const whole = Math.floor(steps / marks);
+  let k = steps - whole * marks;
+  if (!k) return String(whole);
+  let d = marks;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(k, d);
+  k /= g; d /= g;
+  if ([2, 4, 5, 8, 10].includes(d)) return String(Number((whole + k / d).toFixed(3)));
+  return GLYPHS[`${k}/${d}`] ? `${whole}${GLYPHS[`${k}/${d}`]}` : `${whole} ${k}/${d}`;
+}
+
+/** Every setting on a grinder's scale, lowest first. */
+export function grindSettings(scale: GrindScale): string[] {
+  const out: string[] = [];
+  const from = Math.ceil(scale.min * scale.marks - 1e-6);
+  const to = Math.floor(scale.max * scale.marks + 1e-6);
+  for (let i = from; i <= to && out.length < 2000; i++) out.push(formatGrind(i / scale.marks, scale.marks));
+  return out;
+}
+
+/** The setting with its number moved by `delta`, keeping any words ("24 clicks" + -2 → "22 clicks"). On a grinder with a scale it snaps to its marks and stays within it. */
+export function shiftGrind(setting: string, delta: number, scale?: GrindScale): string {
+  const m = setting.match(GRIND_RE);
   if (!m) return setting;
-  const decimals = Math.max((m[0].split(/[.,]/)[1] ?? '').length, (String(delta).split('.')[1] ?? '').length);
-  const next = Math.max(0, Number(m[0].replace(',', '.')) + delta);
-  return setting.slice(0, m.index) + next.toFixed(decimals) + setting.slice(m.index! + m[0].length);
+  const n = grindNumber(m[0])!;
+  let text: string;
+  if (scale) {
+    const next = Math.min(scale.max, Math.max(scale.min, Math.round((n + delta) * scale.marks) / scale.marks));
+    text = formatGrind(next, scale.marks);
+  } else {
+    const decimals = Math.max((m[0].split(/[.,]/)[1] ?? '').length, (String(delta).split('.')[1] ?? '').length);
+    text = Math.max(0, n + delta).toFixed(decimals);
+  }
+  return setting.slice(0, m.index) + text + setting.slice(m.index! + m[0].length);
+}
+
+/** One step for suggestions on this grinder: grindStep's size, rounded to the grinder's marks. */
+export function grinderStep(value: number, scale?: GrindScale): number {
+  if (!scale) return grindStep(value);
+  return Math.max(1, Math.round(grindStep(value) * scale.marks)) / scale.marks;
+}
+
+/** "1–11, in thirds" */
+export function describeScale(scale: GrindScale): string {
+  const names: Record<number, string> = { 1: 'whole numbers', 2: 'halves', 3: 'thirds', 4: 'quarters', 5: 'fifths', 6: 'sixths', 8: 'eighths', 10: 'tenths' };
+  return `${formatGrind(scale.min, scale.marks)}–${formatGrind(scale.max, scale.marks)}, ${scale.marks === 1 ? 'whole numbers' : `in ${names[scale.marks]}`}`;
+}
+
+/** A brewer's capacity in water: "1–4 cups (150–600 ml)". */
+export const describeCups = (cups: { min: number; max: number }) =>
+  `${cups.min === cups.max ? cups.min : `${cups.min}–${cups.max}`} cup${cups.max === 1 ? '' : 's'} (${cups.min === cups.max ? cups.min * CUP_ML : `${cups.min * CUP_ML}–${cups.max * CUP_ML}`} ml)`;
+
+/** What's wrong with this much water in this brewer, or '' when it fits (or the brewer has no range). Espresso's "water" is the yield, so it's never checked. */
+export function capacityProblem(brewer: Pick<Equipment, 'cups' | 'name'> | undefined, water: number, method: MethodId): string {
+  if (!brewer?.cups || !water || methodInfo(method).kind === 'espresso') return '';
+  const lo = brewer.cups.min * CUP_ML;
+  const hi = brewer.cups.max * CUP_ML;
+  if (water > hi * 1.05) return `More than the ${brewer.name} makes (up to ${hi} ml).`;
+  if (water < lo * 0.8) return `Less than the ${brewer.name} is made for (from ${lo} ml).`;
+  return '';
+}
+
+/** Every piece of gear a brew used. */
+export const gearOf = (b: Brew) => [b.brewerId, b.grinderId, b.kettleId, b.filterId, b.waterId].filter((id): id is string => !!id);
+
+/** Filters to offer for a brewer: the ones tied to it, and those not tied to any brewer. */
+export function filtersFor(data: CoffeeData, brewerId: string | undefined, keep?: string): Equipment[] {
+  return data.equipment.filter((e) => e.kind === 'filter' && (!e.retired || e.id === keep) && (!brewerId || !e.fits?.length || e.fits.includes(brewerId) || e.id === keep));
+}
+
+/**
+ * The filter a brew with this brewer should use: the current one if it fits, else the only
+ * filter tied to this brewer, else the only filter there is (when it fits), else none.
+ */
+export function filterForBrewer(data: CoffeeData, brewerId: string | undefined, current?: string): string | undefined {
+  const fitting = filtersFor(data, brewerId);
+  if (current && fitting.some((f) => f.id === current)) return current;
+  const tied = brewerId ? fitting.filter((f) => f.fits?.includes(brewerId)) : [];
+  if (tied.length === 1) return tied[0].id;
+  if (!tied.length && fitting.length === 1 && !current) return fitting[0].id;
+  return undefined;
 }
 
 /** A grind step that suits the grinder's scale: 2 on a 0–40 dial, 0.5 on 0–10, 0.2 below 3. */
@@ -533,7 +701,7 @@ export function parseDuration(value: string, hours = false): number | undefined 
 /** What the brew form starts from: everything but the id, time, tasting and photo. */
 export type BrewDraft = Omit<Brew, 'id' | 'at' | 'rating' | 'tasteNotes' | 'notes' | 'photo'>;
 
-const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'filterId', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure'] as const;
+const RECIPE_KEYS = ['method', 'brewerId', 'grinderId', 'kettleId', 'filterId', 'waterId', 'rinsed', 'beanId', 'grindSetting', 'dose', 'water', 'waterTemp', 'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure', 'pourLog'] as const;
 
 /** A brew's recipe, ready to brew again. */
 export function recipeOf(brew: Brew): BrewDraft {
@@ -579,6 +747,7 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
   if (!active(draft.grinderId, 'grinder')) delete draft.grinderId;
   if (!active(draft.kettleId, 'kettle')) delete draft.kettleId;
   if (!active(draft.filterId, 'filter')) delete draft.filterId;
+  if (!active(draft.waterId, 'water')) delete draft.waterId;
   if (draft.beanId && !data.beans.some((b) => b.id === draft.beanId && !b.finished)) delete draft.beanId;
   // An only grinder or kettle is the one being used.
   const only = (kind: EquipmentKind) => {
@@ -587,6 +756,7 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
   };
   draft.grinderId ??= only('grinder');
   draft.kettleId ??= only('kettle');
+  draft.waterId ??= only('water');
   // So is an only open bag.
   if (!draft.beanId) {
     const open = data.beans.filter((b) => !b.finished);
@@ -595,6 +765,11 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
   if (!draft.brewerId) {
     const brewer = data.equipment.find((e) => e.kind === 'brewer' && !e.retired && e.method === draft.method);
     if (brewer) draft.brewerId = brewer.id;
+  }
+  if (hasField(draft.method, 'filter')) {
+    const filter = filterForBrewer(data, draft.brewerId, draft.filterId);
+    if (filter) draft.filterId = filter;
+    else delete draft.filterId;
   }
   return draft;
 }

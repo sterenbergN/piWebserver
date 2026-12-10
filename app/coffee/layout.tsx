@@ -1,8 +1,7 @@
 import type { Metadata } from 'next';
-import { homeScreenMetadata } from '@/lib/home-apps';
 
+// Coffee lives in Recipes now (/recipes?view=coffee); this page only forwards old links there.
 export const metadata: Metadata = {
-  ...homeScreenMetadata('coffee'),
   title: 'Coffee',
   description: 'A pourover, espresso and everything-else brew log, with statistics and suggestions for the next cup.',
   robots: { index: false },

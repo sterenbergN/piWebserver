@@ -5,7 +5,7 @@
 // method's usual range.
 
 import {
-  brewRatio, daysOffRoast, formatDuration, formatRatio, formatTemp, grindNumber, grindStep, methodInfo, recipeOf,
+  brewRatio, daysOffRoast, formatDuration, formatRatio, formatTemp, grindNumber, grinderStep, grindStep, methodInfo, recipeOf,
   shiftGrind, tasteSignal, type Brew, type BrewDraft, type CoffeeData, type MethodId,
 } from './model';
 import { bestBrew, isRated, ratingByBin, type RatedBrew } from './stats';
@@ -40,9 +40,10 @@ type Ctx = {
 function grindMove(ctx: Ctx, brew: Brew, finer: boolean): string | undefined {
   const n = grindNumber(brew.grindSetting);
   if (n === undefined || !brew.grindSetting) return undefined;
-  const higherIsFiner = ctx.data.equipment.find((e) => e.id === brew.grinderId)?.higherIsFiner === true;
-  const step = grindStep(n);
-  return shiftGrind(brew.grindSetting, finer === higherIsFiner ? step : -step);
+  const grinder = ctx.data.equipment.find((e) => e.id === brew.grinderId);
+  const higherIsFiner = grinder?.higherIsFiner === true;
+  const step = grinderStep(n, grinder?.scale);
+  return shiftGrind(brew.grindSetting, finer === higherIsFiner ? step : -step, grinder?.scale);
 }
 
 function extractionFix(ctx: Ctx, brew: Brew, more: boolean): Suggestion {

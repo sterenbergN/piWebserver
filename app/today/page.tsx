@@ -26,7 +26,7 @@ import { formatRelativeDay, trainingStreak } from '@/lib/workout/session-insight
 import type { PublicDay, QuestionStatus } from '@/lib/daily/grade';
 import { TRACK_LABEL } from '@/lib/daily/types';
 import { readTodayHidden, type TodayCard } from '@/lib/today-prefs';
-import { JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
+import { CoffeeCard, JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
 import '../habits/habits.css';
 import '../chores/chores.css';
 import '../study/study.css';
@@ -261,6 +261,8 @@ export default function TodayPage() {
           )}
 
           <TicketRepliesCard signedIn={signedIn} />
+
+          <CoffeeCard signedIn={signedIn} />
 
           {showStudy && <StudyCard />}
 

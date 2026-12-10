@@ -15,6 +15,7 @@ import { REVIEW_DAY_ANSWERS } from '@/lib/skills/xp';
 import QuickNotesList, { QuickNoteInput } from '@/components/quick-notes/QuickNotesList';
 import { useQuickNotes } from '@/components/quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
+import { beanLabel, methodInfo, normalizeCoffee, type CoffeeData } from '@/lib/coffee/model';
 import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 
 const MOOD_NAMES = ['Rough', 'Meh', 'Okay', 'Good', 'Great'];
@@ -86,6 +87,60 @@ export function TicketRepliesCard({ signedIn }: { signedIn: boolean }) {
       </div>
       <p className="hb-hint">{unread === 1 ? 'One of your tickets has a reply or an update.' : `${unread} of your tickets have replies or updates.`}</p>
       <button type="button" className="btn btn-primary" onClick={openMyTickets}>Read {unread === 1 ? 'it' : 'them'}</button>
+    </section>
+  );
+}
+
+/** When a brew happened, in a few friendly words. */
+function brewWhen(at: string, now: Date): string {
+  const then = new Date(at);
+  if (Number.isNaN(then.getTime())) return '';
+  const day = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((day(now) - day(then)) / 86_400_000);
+  if (days <= 0) return then.getHours() < 12 ? 'this morning' : then.getHours() < 17 ? 'this afternoon' : 'this evening';
+  return days === 1 ? 'yesterday' : `${days} days ago`;
+}
+
+/** The last brew and a way to log the next. Out of the way for anyone who doesn't use the coffee log. */
+export function CoffeeCard({ signedIn }: { signedIn: boolean }) {
+  const [data, setData] = useState<CoffeeData | null>(null);
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    fetch('/api/coffee', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => { if (!cancelled && body?.success) { setData(normalizeCoffee(body.data)); setNow(new Date()); } })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [signedIn]);
+
+  if (!signedIn || !data || !now) return null;
+  if (!data.brews.length && !data.beans.length && !data.equipment.length) return null;
+  const last = data.brews[0];
+  const method = last ? methodInfo(last.method) : null;
+  const bean = last?.beanId ? data.beans.find((b) => b.id === last.beanId) : undefined;
+  const week = data.brews.filter((b) => now.getTime() - new Date(b.at).getTime() < 7 * 86_400_000).length;
+
+  return (
+    <section className="td-card td-coffee">
+      <div className="td-card-head">
+        <h2><span aria-hidden>☕</span> Coffee</h2>
+        {data.brews.length > 0 && <span className="td-chip">{week} this week</span>}
+      </div>
+      {last && method ? (
+        <p className="hb-hint">
+          Last: <span aria-hidden>{method.icon}</span> {method.short}
+          {bean ? ` · ${beanLabel(bean)}` : ''}
+          {last.rating ? ` · ★ ${last.rating}` : ''}
+          {brewWhen(last.at, now) ? ` · ${brewWhen(last.at, now)}` : ''}
+        </p>
+      ) : (
+        <p className="hb-hint">No brews logged yet</p>
+      )}
+      <Link className="btn btn-primary" href="/recipes?view=coffee#new">Log a brew</Link>
+      <Link className="td-more" href="/recipes?view=coffee">Coffee log →</Link>
     </section>
   );
 }

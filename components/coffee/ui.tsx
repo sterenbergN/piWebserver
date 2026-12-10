@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { lowerKey } from '@/lib/keys';
+import { nextSheetFit, type SheetFit } from '@/lib/tickets/sheet-fit';
 
 /** A sheet over the page: a bottom sheet on phones, a centred panel on wider screens. */
 export function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
@@ -16,8 +17,34 @@ export function Sheet({ title, onClose, children, footer, wide }: { title: strin
     panel.current?.focus();
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
   }, [onClose]);
+  // On iPhone the keyboard shrinks the visual viewport but not the layout one, so a sheet pinned to
+  // the bottom of the screen ended up behind the keyboard. Size the overlay to what is visible, and
+  // bring the focused field into view only when that space changes size (never on iOS's own scrolls).
+  const overlay = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const el = overlay.current;
+    if (!vv || !el) return;
+    let last: SheetFit | null = null;
+    let frame = 0;
+    const apply = () => {
+      frame = 0;
+      const next = nextSheetFit(last, vv.height, vv.offsetTop);
+      if (!next) return;
+      last = next.fit;
+      el.style.height = `${next.fit.height}px`;
+      el.style.transform = `translateY(${next.fit.offset}px)`;
+      const active = document.activeElement;
+      if (next.reveal && active instanceof HTMLElement && el.contains(active) && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName)) active.scrollIntoView({ block: 'nearest' });
+    };
+    const fit = () => { if (!frame) frame = requestAnimationFrame(apply); };
+    apply();
+    vv.addEventListener('resize', fit);
+    vv.addEventListener('scroll', fit);
+    return () => { cancelAnimationFrame(frame); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
+  }, []);
   return createPortal(
-    <div className="cf-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+    <div ref={overlay} className="cf-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={panel} tabIndex={-1} className={`cf-sheet${wide ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
         <div className="cf-sheet-head">
           <h2 id={titleId}>{title}</h2>

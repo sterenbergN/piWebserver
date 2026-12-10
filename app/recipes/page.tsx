@@ -2,6 +2,7 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import CoffeeApp from '@/components/coffee/CoffeeApp';
 import { useSitePopup } from '@/components/SitePopup';
 import { RECIPES_COPY } from '@/lib/recipes/grocery-client';
 import { currentWeek, groceriesLeft, pantryChecks, pendingCooks, planEntryFor, recipesFor } from '@/lib/recipes/kitchen';
@@ -26,14 +27,14 @@ import './recipes.css';
 
 const UNITS_PREF = 'recipes:units';
 
-type View = 'recipes' | 'week' | 'list' | 'pantry';
+type View = 'recipes' | 'week' | 'list' | 'pantry' | 'coffee';
 
 const readView = (params: URLSearchParams): View => {
   const view = params.get('view');
-  return view === 'week' || view === 'list' || view === 'pantry' ? view : 'recipes';
+  return view === 'week' || view === 'list' || view === 'pantry' || view === 'coffee' ? view : 'recipes';
 };
 
-const BACK_LABELS: Record<View, string> = { recipes: 'Recipes', week: 'Week', list: 'Shopping', pantry: 'Pantry' };
+const BACK_LABELS: Record<View, string> = { recipes: 'Recipes', week: 'Week', list: 'Shopping', pantry: 'Pantry', coffee: 'Coffee' };
 
 export default function RecipesPage() {
   return (
@@ -136,6 +137,7 @@ function Recipes() {
     const url = new URL(window.location.href);
     url.searchParams.delete('recipe');
     url.searchParams.delete('view');
+    url.hash = '';
     if (next.recipe) url.searchParams.set('recipe', next.recipe);
     if (next.view && next.view !== 'recipes') url.searchParams.set('view', next.view);
     window.history.pushState({}, '', url.toString());
@@ -492,6 +494,9 @@ function Recipes() {
             <button type="button" className={view === 'pantry' ? 'is-active' : ''} aria-current={view === 'pantry' ? 'page' : undefined} onClick={() => go({ view: 'pantry' })}>
               Pantry{toCheck ? <span className="rc-divider-count">{toCheck}</span> : null}
             </button>
+            <button type="button" className={view === 'coffee' ? 'is-active' : ''} aria-current={view === 'coffee' ? 'page' : undefined} onClick={() => go({ view: 'coffee' })}>
+              ☕ Coffee
+            </button>
           </nav>
           <button
             type="button"
@@ -504,7 +509,7 @@ function Recipes() {
         </div>
 
         <div className="rc-divider-page">
-          {view !== 'recipes' && <HouseholdBar kitchen={kitchen} canEdit={canEdit} onOpen={() => setShowHousehold(true)} />}
+          {view !== 'recipes' && view !== 'coffee' && <HouseholdBar kitchen={kitchen} canEdit={canEdit} onOpen={() => setShowHousehold(true)} />}
           {view === 'recipes' && (
             <RecipeList
               recipes={cookable}
@@ -557,6 +562,7 @@ function Recipes() {
               onFlash={setFlash}
             />
           )}
+          {view === 'coffee' && <CoffeeApp embedded />}
         </div>
 
         {timers.hasTimers && (
