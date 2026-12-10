@@ -12,7 +12,7 @@ export const ICON_KINDS: IconKind[] = ['192', '512', 'maskable-192', 'maskable-5
 /** Every section's own symbol first (so the current icons stay choosable), then extras. */
 export const ICON_SYMBOLS = [
   '☀️', '🧠', '🎯', '✅', '🧹', '📓', '🗒️', '🎁', '🎉', '🕹️', '🏋️', '🎛️', '📊', '🔧', '⛳', '📄', '📝', '🖼️', '🧊', '🧰',
-  '🍳', '✏️', '📖', '🩺',
+  '🍳', '✏️', '📖', '🩺', '☕',
   '💪', '🏃', '🏊', '🧘', '🔥', '❤️', '🌙', '🌱', '🏠', '📚', '🎵', '🍎', '🥗', '🏆', '💡', '📅', '🧭', '♟️', '🎨',
 ];
 

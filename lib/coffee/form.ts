@@ -1,0 +1,128 @@
+// The brew form's fields as typed (strings, the person's temperature unit, times
+// as "3:05"), and the conversions to and from a stored brew.
+
+import {
+  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewDraft, type MethodId,
+} from './model';
+
+export type BrewForm = {
+  id: string;
+  /** datetime-local value: "2026-12-10T08:15". */
+  at: string;
+  method: MethodId;
+  brewerId: string;
+  grinderId: string;
+  kettleId: string;
+  filterId: string;
+  beanId: string;
+  grindSetting: string;
+  dose: string;
+  water: string;
+  temp: string;
+  bloomWater: string;
+  bloomTime: string;
+  pours: string;
+  brewTime: string;
+  drawdown: string;
+  pressure: string;
+  tds: string;
+  rating?: number;
+  tasteNotes: string[];
+  notes: string;
+  photo: string;
+};
+
+const s = (n: number | undefined) => (n === undefined ? '' : String(n));
+
+/** A Date as a datetime-local value in local time. */
+export function toLocalInput(date: Date): string {
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
+}
+
+const timeText = (seconds: number | undefined, hours = false) => (seconds === undefined ? '' : hours ? s(Math.round((seconds / 3600) * 10) / 10) : formatDuration(seconds));
+
+/** The form for a new brew from a draft, or for editing a saved brew. */
+export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date; unit: 'C' | 'F' }): BrewForm {
+  const brew = source as Partial<Brew>;
+  const info = methodInfo(source.method);
+  return {
+    id: brew.id ?? opts.id,
+    at: toLocalInput(brew.at ? new Date(brew.at) : opts.at),
+    method: source.method,
+    brewerId: source.brewerId ?? '',
+    grinderId: source.grinderId ?? '',
+    kettleId: source.kettleId ?? '',
+    filterId: source.filterId ?? '',
+    beanId: source.beanId ?? '',
+    grindSetting: source.grindSetting ?? '',
+    dose: s(source.dose),
+    water: s(source.water),
+    temp: source.waterTemp === undefined ? '' : s(opts.unit === 'F' ? cToF(source.waterTemp) : source.waterTemp),
+    bloomWater: s(source.bloomWater),
+    bloomTime: s(source.bloomTime),
+    pours: s(source.pours),
+    brewTime: timeText(source.brewTime, info.timeInHours),
+    drawdown: timeText(source.drawdown),
+    pressure: s(source.pressure),
+    tds: s(brew.tds),
+    rating: brew.rating,
+    tasteNotes: brew.tasteNotes ? [...brew.tasteNotes] : [],
+    notes: brew.notes ?? '',
+    photo: brew.photo ?? '',
+  };
+}
+
+const num = (v: string) => {
+  const n = Number(v.replace(',', '.').trim());
+  return v.trim() && Number.isFinite(n) ? n : undefined;
+};
+
+/** The brew to save (the server cleans and clamps it again). */
+export function brewFromForm(form: BrewForm, unit: 'C' | 'F'): Record<string, unknown> {
+  const info = methodInfo(form.method);
+  const temp = num(form.temp);
+  const at = new Date(form.at);
+  return {
+    id: form.id,
+    at: Number.isNaN(at.getTime()) ? undefined : at.toISOString(),
+    method: form.method,
+    brewerId: form.brewerId || undefined,
+    grinderId: form.grinderId || undefined,
+    kettleId: form.kettleId || undefined,
+    filterId: form.filterId || undefined,
+    beanId: form.beanId || undefined,
+    grindSetting: form.grindSetting,
+    dose: num(form.dose),
+    water: num(form.water),
+    waterTemp: temp === undefined ? undefined : unit === 'F' ? fToC(temp) : temp,
+    bloomWater: num(form.bloomWater),
+    bloomTime: parseDuration(form.bloomTime),
+    pours: num(form.pours),
+    brewTime: parseDuration(form.brewTime, info.timeInHours),
+    drawdown: parseDuration(form.drawdown),
+    pressure: num(form.pressure),
+    tds: num(form.tds),
+    rating: form.rating,
+    tasteNotes: form.tasteNotes,
+    notes: form.notes,
+    photo: form.photo || undefined,
+  };
+}
+
+/** What's missing before the form can be saved, or '' when it's ready. */
+export function formProblem(form: BrewForm): string {
+  const dose = num(form.dose);
+  const water = num(form.water);
+  if (!dose || dose <= 0) return 'Add how much coffee went in.';
+  if (!water || water <= 0) return `Add the ${methodInfo(form.method).waterLabel === 'Yield' ? 'yield' : 'water'}.`;
+  if (Number.isNaN(new Date(form.at).getTime())) return 'Pick when it was brewed.';
+  return '';
+}
+
+/** The live ratio for the form, or 0 while dose or water is missing. */
+export function formRatio(form: Pick<BrewForm, 'dose' | 'water'>): number {
+  const dose = num(form.dose);
+  const water = num(form.water);
+  return dose && water && dose > 0 ? Math.round((water / dose) * 10) / 10 : 0;
+}

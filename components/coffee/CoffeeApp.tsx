@@ -1,0 +1,97 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { formFrom, type BrewForm } from '@/lib/coffee/form';
+import { brewDefaults, type Brew, type BrewDraft } from '@/lib/coffee/model';
+import BrewLog from './BrewLog';
+import BrewSheet from './BrewSheet';
+import CoachView from './CoachView';
+import GearView from './GearView';
+import StatsView from './StatsView';
+import { newCoffeeId, useCoffee } from './useCoffee';
+import './coffee.css';
+
+type Tab = 'log' | 'stats' | 'coach' | 'gear';
+const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
+  { id: 'log', label: 'Log', icon: '☕' },
+  { id: 'stats', label: 'Stats', icon: '📊' },
+  { id: 'coach', label: 'Coach', icon: '🎯' },
+  { id: 'gear', label: 'Gear & beans', short: 'Gear', icon: '⚙️' },
+];
+const isTab = (v: string): v is Tab => TABS.some((t) => t.id === v);
+
+/** The coffee brew log: log brews fast, see what works, get suggestions. */
+export default function CoffeeApp() {
+  const api = useCoffee();
+  const [tab, setTab] = useState<Tab>('log');
+  const [sheet, setSheet] = useState<{ form: BrewForm; isNew: boolean } | null>(null);
+  // The time is read after the first render (the server can't know it), and again when the log changes.
+  const [now, setNow] = useState<Date | null>(null);
+  useEffect(() => { setNow(new Date()); }, [api.data]);
+
+  useEffect(() => {
+    const fromHash = () => { const h = window.location.hash.slice(1); if (isTab(h)) setTab(h); };
+    fromHash();
+    window.addEventListener('hashchange', fromHash);
+    return () => window.removeEventListener('hashchange', fromHash);
+  }, []);
+  const go = (t: Tab) => {
+    setTab(t);
+    // null, not history.state: Next ignores a change that keeps its own marker.
+    window.history.replaceState(null, '', t === 'log' ? window.location.pathname + window.location.search : `#${t}`);
+    window.scrollTo({ top: 0 });
+  };
+
+  const unit = api.data.settings.tempUnit;
+  const openNew = useCallback((draft?: BrewDraft) => {
+    setSheet({ form: formFrom(draft ?? brewDefaults(api.data), { id: newCoffeeId(), at: new Date(), unit }), isNew: true });
+  }, [api.data, unit]);
+  const openEdit = useCallback((brew: Brew) => setSheet({ form: formFrom(brew, { id: brew.id, at: new Date(), unit }), isNew: false }), [unit]);
+
+  return (
+    <div className="cf-page">
+      <header className="cf-hero">
+        <div className="cf-hero-text">
+          <h1><span className="cf-hero-cup" aria-hidden>☕</span> Coffee</h1>
+          <p>Every brew, what you used, how it tasted, and what to change next.</p>
+        </div>
+        {api.status === 'ready' && (
+          <button type="button" className="btn btn-primary cf-hero-new" onClick={() => openNew()}>＋ New brew</button>
+        )}
+      </header>
+
+      {api.status === 'signed-out' ? (
+        <section className="cf-card cf-signed-out">
+          <p>Your brew log is kept on your account. Sign in to start logging.</p>
+          <button type="button" className="btn btn-primary" onClick={() => window.dispatchEvent(new Event('site:sign-in'))}>Sign in</button>
+        </section>
+      ) : api.status === 'loading' || !now ? (
+        <section className="cf-card cf-loading" aria-busy="true"><span className="cf-steam" aria-hidden /> Loading your brews…</section>
+      ) : api.status === 'error' ? (
+        <section className="cf-card">
+          <p className="cf-error" role="alert">{api.error}</p>
+          <button type="button" className="btn btn-secondary" onClick={() => void api.reload()}>Try again</button>
+        </section>
+      ) : (
+        <>
+          <nav className="cf-tabs" aria-label="Coffee sections">
+            {TABS.map((t) => (
+              <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
+                <span aria-hidden>{t.icon}</span> {t.short ? <><span className="cf-tab-long">{t.label}</span><span className="cf-tab-short">{t.short}</span></> : t.label}
+              </button>
+            ))}
+          </nav>
+          {api.error && (
+            <p className="cf-banner" role="alert">{api.error} <button type="button" className="cf-link" onClick={api.clearError}>Dismiss</button></p>
+          )}
+          {tab === 'log' && <BrewLog api={api} now={now} onNew={openNew} onEdit={openEdit} />}
+          {tab === 'stats' && <StatsView api={api} now={now} onBrew={openNew} />}
+          {tab === 'coach' && <CoachView api={api} now={now} onBrew={openNew} />}
+          {tab === 'gear' && <GearView api={api} now={now} />}
+        </>
+      )}
+
+      {sheet && <BrewSheet key={sheet.form.id} api={api} initial={sheet.form} isNew={sheet.isNew} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}

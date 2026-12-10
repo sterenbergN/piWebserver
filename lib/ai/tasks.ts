@@ -10,6 +10,7 @@ export const AI_TASKS = {
   notes: 'Recording summaries',
   wishlist: 'Wishlist gift ideas',
   party: 'Party game prompts and questions',
+  coffee: 'Coffee brew coaching',
 } as const;
 
 export type AiTask = keyof typeof AI_TASKS;
