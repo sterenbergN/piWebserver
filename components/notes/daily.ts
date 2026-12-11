@@ -203,20 +203,27 @@ export async function pageForQuestion(question: string, date: string, fallbackTi
     ...(blankFirst ?? { id: newId(), kind: 'page', notebook, order: orderBetween(pages[pages.length - 1]?.order, undefined), w: 612, template: 'engineering', paper: '#ffffff', createdAt: now }),
     h: layout.h, kind: 'page', notebook, title, questions: [{ id: normalizedId, date, title }], updatedAt: now, dirty: true,
   } as StoredBook;
-  await putBook([page]);
+  // The formulas' own page, when they don't fit beside the parts. Not tied to the question: the
+  // question's page is the one its working opens to.
+  const formulasPage = layout.more ? {
+    id: newId(), kind: 'page', notebook, order: orderBetween((page as PageRecord).order, pages.find((p) => p.order > (page as PageRecord).order)?.order), w: 612, h: layout.h, template: 'engineering', paper: '#ffffff',
+    title: `${title}: formulas`, createdAt: now, updatedAt: now, dirty: true,
+  } as StoredBook : null;
+  await putBook(formulasPage ? [page, formulasPage] : [page]);
 
   const link = { id: normalizedId, date, title };
   const elements: StoredElement[] = [];
-  for (const box of layout.boxes) {
+  const onPage = [...layout.boxes.map((box) => ({ box, on: page.id })), ...(formulasPage ? (layout.more ?? []).map((box) => ({ box, on: formulasPage.id })) : [])];
+  for (const { box, on } of onPage) {
     if (box.kind === 'math') continue; // Not asked for here: math is written as text.
     if (box.kind === 'figure') {
-      elements.push({ id: newId(), kind: 'image', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, file: picture!.file, createdAt: now, updatedAt: now, notebook, page: page.id, dirty: true } as StoredElement);
+      elements.push({ id: newId(), kind: 'image', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, file: picture!.file, createdAt: now, updatedAt: now, notebook, page: on, dirty: true } as StoredElement);
       continue;
     }
     const element = { id: newId(), kind: 'text', x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, text: box.text, size: box.size, color: box.color, font: 'sans', ...(box.bold ? { bold: true } : {}), createdAt: now, updatedAt: now } as TextElement;
-    elements.push({ ...element, notebook, page: page.id, dirty: true } as StoredElement);
+    elements.push({ ...element, notebook, page: on, dirty: true } as StoredElement);
     // The title and the "open this question" line are the ways back to the question.
-    if (box.role === 'heading' || box.role === 'open') elements.push({ ...titleLink(element, link), notebook, page: page.id, dirty: true } as StoredElement);
+    if (box.role === 'heading' || box.role === 'open') elements.push({ ...titleLink(element, link), notebook, page: on, dirty: true } as StoredElement);
   }
   if (elements.length) await putElements(elements);
   scheduleSync(500);

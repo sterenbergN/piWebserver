@@ -2,7 +2,7 @@ import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { publicQuestion } from '@/lib/daily/grade';
 import type { Question } from '@/lib/daily/types';
-import { layoutQuestionSheet, OPEN_QUESTION, partText, SHEET_PAGE, svgSize, symbolsLatex, type Measure, type SheetText } from './question-sheet';
+import { FORMULAS_NEXT_PAGE, layoutQuestionSheet, OPEN_QUESTION, partText, SHEET_PAGE, svgSize, symbolsLatex, type Measure, type SheetBox, type SheetText } from './question-sheet';
 
 // Lines of about 0.5 em per character, like the server's estimate.
 const measure: Measure = ({ text, w, size }) =>
@@ -93,21 +93,66 @@ test('svgSize reads width/height, or the viewBox', () => {
   assert.deepEqual(svgSize('<svg viewBox="0 0 300 150" width="600">'), { w: 600, h: 300 });
 });
 
-test('when formulas would push the parts off the page, they shrink until every part fits with room to work', () => {
+/** Every box on a page, inside it and clear of the others. */
+function onePage(boxes: SheetBox[], label: string) {
+  for (const [i, b] of boxes.entries()) {
+    assert.ok(b.y >= 40 - 0.01 && b.y + b.h <= SHEET_PAGE.h - 40 + 0.01, `${label}: box ${i} runs off the page (${Math.round(b.y)}–${Math.round(b.y + b.h)})`);
+    for (const later of boxes.slice(i + 1)) assert.ok(later.y >= b.y + b.h - 0.01, `${label}: box ${i} overlaps the next`);
+  }
+}
+const isPart = (b: SheetBox) => b.kind === 'text' && b.role === 'part';
+// Typeset math about as tall as the real pictures: a formula 3 lines high, a symbols table about 1.4 lines a row.
+const tableMath = (latex: string, size: number) => {
+  const rows = latex.startsWith(String.raw`\begin{array}`) ? latex.split(String.raw`\\[2pt]`).length : 0;
+  return rows ? { w: size * 18, h: size * 1.4 * rows } : { w: size * 12, h: size * 3 };
+};
+const symbols = (n: number) => Array.from({ length: n }, (_, i) => ({ symbol: `x_${i}`, meaning: 'something it stands for' }));
+
+test('when formulas would push the parts off the page, they shrink, but only as far as they can still be read', () => {
   const pub = publicQuestion(question);
-  // Like the question that went wrong (Nov 24): three formulas, each with a six-row symbols table.
-  const where = ['a', 'b', 'c', 'd', 'e', 'f'].map((symbol) => ({ symbol, meaning: 'something it stands for' }));
-  const many = Array.from({ length: 3 }, (_, i) => ({ name: `Formula ${i}`, latex: `f_${i}`, where, source: 'Nise' }));
-  // Typeset math about as tall as the real pictures: a formula 3 lines high, the table 6 rows.
-  const math = (latex: string, size: number) => (latex.startsWith('\begin{array}') ? { w: size * 18, h: size * 8.4 } : { w: size * 12, h: size * 3 });
-  const { boxes, h } = layoutQuestionSheet(pub, many, 'Nov 24', measure, { figure: svgSize(question.figure!), math });
+  const many = Array.from({ length: 2 }, (_, i) => ({ name: `Formula ${i}`, latex: `f_${i}`, where: symbols(5), source: 'Nise' }));
+  const { boxes, h, more } = layoutQuestionSheet(pub, many, 'Nov 24', measure, { figure: svgSize(question.figure!), math: tableMath });
   assert.equal(h, SHEET_PAGE.h);
-  const parts = boxes.filter((b) => b.kind === 'text' && b.role === 'part');
+  assert.equal(more, undefined, 'it all fits on one page');
+  const parts = boxes.filter(isPart);
   assert.equal(parts.length, 4);
-  const last = parts[parts.length - 1];
-  assert.ok(last.y + last.h <= SHEET_PAGE.h - 40, `the last part ends at ${Math.round(last.y + last.h)}, past the page`);
   for (const [i, p] of parts.slice(0, -1).entries()) assert.ok(parts[i + 1].y - (p.y + p.h) >= 28, `room under part ${i}`);
-  const formulaMath = boxes.filter((b) => b.kind === 'math' && b.y > boxes.find((x) => x.kind === 'text' && x.text === 'Formulas')!.y);
-  assert.ok(formulaMath.length && formulaMath.every((m) => m.kind === 'math' && m.size < 9.5), 'the formulas were drawn smaller');
-  for (const [i, b] of boxes.entries()) for (const later of boxes.slice(i + 1)) assert.ok(later.y >= b.y + b.h - 0.01, `box ${i} overlaps the next`);
+  const formulaMath = boxes.filter((b) => b.kind === 'math' && b.latex.startsWith('f_'));
+  assert.ok(formulaMath.length && formulaMath.every((m) => m.kind === 'math' && m.size < 12 && m.size >= 12 * 0.78), 'the formulas were drawn smaller, not tiny');
+  onePage(boxes, 'page');
+});
+
+test('a boss question whose formulas can’t fit beside its parts gets them on the next page, and every part stays on the first', () => {
+  // Like Dec 11's boss question: a long prompt, four parts, five formulas with 4, 2, 7, 6 and 5 symbols.
+  const pub = {
+    ...publicQuestion(question),
+    prompt: Array.from({ length: 4 }, () => 'A cover on a hydraulic accumulator housing is held by M12 bolts, each tightened to a preload and loaded by every pump cycle. '.repeat(2)).join('\n\n'),
+  };
+  const formulas = [4, 2, 7, 6, 5].map((n, i) => ({ name: `Formula ${i}`, latex: `f_${i}`, where: symbols(n), note: i === 2 ? 'Valid while the members stay in contact.' : undefined, source: 'Shigley’s Mechanical Engineering Design, 11th ed.' }));
+  const { boxes, h, more } = layoutQuestionSheet(pub, formulas, 'Dec 11', measure, { math: tableMath });
+  assert.equal(h, SHEET_PAGE.h);
+  const parts = boxes.filter(isPart);
+  assert.equal(parts.length, 4, 'all four parts on the question’s page');
+  onePage(boxes, 'question page');
+  for (const [i, p] of parts.slice(0, -1).entries()) assert.ok(parts[i + 1].y - (p.y + p.h) >= 28, `room under part ${i}`);
+  assert.ok(boxes.some((b) => b.kind === 'text' && b.text === FORMULAS_NEXT_PAGE), 'the page says where the formulas went');
+  assert.ok(!boxes.some((b) => b.kind === 'math'), 'no formulas left on the question’s page');
+
+  assert.ok(more, 'a formulas page');
+  onePage(more, 'formulas page');
+  assert.equal(more.filter((b) => b.kind === 'math').length, 10, 'each formula and its symbols');
+  assert.ok(more.every((b) => b.kind !== 'math' || b.size >= 9.5 * 0.78 - 0.01), 'still big enough to read');
+  assert.ok(!more.some(isPart));
+});
+
+test('a prompt too long for all the parts sends the rest to the top of the next page', () => {
+  const pub = { ...publicQuestion(question), prompt: 'A very long story about the machine. '.repeat(120) };
+  const { boxes, more } = layoutQuestionSheet(pub, [], 'Dec 11', measure);
+  onePage(boxes, 'question page');
+  assert.ok(more, 'a second page');
+  onePage(more, 'next page');
+  const first = boxes.filter(isPart);
+  const rest = more.filter(isPart);
+  assert.ok(first.length >= 1 && rest.length >= 1 && first.length + rest.length === 4, `${first.length} + ${rest.length} parts`);
+  assert.match((more[0] as SheetText).text, /continued$/);
 });

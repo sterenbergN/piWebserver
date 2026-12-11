@@ -6,7 +6,7 @@ import type { Formula, Question } from '@/lib/daily/types';
 import { skillQuestionForNotes } from '@/lib/skills/links';
 import { normalizeWorkId, orderBetween, type LibraryRecord, type Notebook, type PageRecord } from './items';
 import { mathPicture, mathPng } from './math-picture';
-import { layoutQuestionSheet, SHEET_PAGE, type MathSize, type Measure } from './question-sheet';
+import { layoutQuestionSheet, SHEET_PAGE, type MathSize, type Measure, type SheetBox } from './question-sheet';
 import { appendUpload, finishUpload, pagesTiedTo, readLibrary, syncBook, syncLibrary, syncPage, type TiedPage } from './store';
 
 // A daily question's page in Notes, made from the question itself, so it can be started on one
@@ -84,7 +84,7 @@ async function makeSheet(userId: string, notebookId: string, q: Question, formul
 
   const asked = publicQuestion(q);
   const figure = asked.figure ? await storeFigure(userId, notebook.id, asked.figure) : null;
-  const { boxes, h } = layoutQuestionSheet(asked, formulas, shortDate(date), roughHeight, { figure: figure ?? undefined, math: mathSize });
+  const { boxes, h, more } = layoutQuestionSheet(asked, formulas, shortDate(date), roughHeight, { figure: figure ?? undefined, math: mathSize });
 
   const pages = (await syncBook(userId, notebook.id, 0, [], now)).items
     .filter((item): item is PageRecord => item.kind === 'page' && !item.deleted)
@@ -93,18 +93,28 @@ async function makeSheet(userId: string, notebookId: string, q: Question, formul
     id: newId(), kind: 'page', order: orderBetween(pages[pages.length - 1]?.order, undefined), ...PAGE, h, template: 'engineering', paper: '#ffffff',
     title, questions: [{ id: question, date, title, ...(href ? { href } : {}) }], createdAt: now, updatedAt: now,
   };
-  await syncBook(userId, notebook.id, Number.MAX_SAFE_INTEGER, [page], now);
+  // The formulas' own page, when they don't fit beside the parts. Not tied to the question:
+  // the question's page is the one its working opens to.
+  const formulasPage: PageRecord | null = more ? {
+    id: newId(), kind: 'page', order: orderBetween(page.order, undefined), ...PAGE, template: 'engineering', paper: '#ffffff',
+    title: `${title}: formulas`, createdAt: now, updatedAt: now,
+  } : null;
+  await syncBook(userId, notebook.id, Number.MAX_SAFE_INTEGER, formulasPage ? [page, formulasPage] : [page], now);
 
-  const elements: Record<string, unknown>[] = [];
-  for (const box of boxes) {
-    const at = { id: newId(), x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, createdAt: now, updatedAt: now };
-    if (box.kind === 'figure') elements.push({ ...at, kind: 'image', file: figure!.file });
-    else if (box.kind === 'math') {
-      const png = await mathPng(box.latex, box.size).catch(() => null);
-      if (png) elements.push({ ...at, kind: 'image', file: await storePicture(userId, notebook.id, png) });
-    } else elements.push({ ...at, kind: 'text', text: box.text, size: box.size, color: box.color, font: 'sans', ...(box.bold ? { bold: true } : {}) });
-  }
-  await syncPage(userId, notebook.id, page.id, Number.MAX_SAFE_INTEGER, elements, now);
+  const elementsFor = async (list: SheetBox[]) => {
+    const elements: Record<string, unknown>[] = [];
+    for (const box of list) {
+      const at = { id: newId(), x: box.x, y: box.y, w: box.w, h: box.h, rot: 0, createdAt: now, updatedAt: now };
+      if (box.kind === 'figure') elements.push({ ...at, kind: 'image', file: figure!.file });
+      else if (box.kind === 'math') {
+        const png = await mathPng(box.latex, box.size).catch(() => null);
+        if (png) elements.push({ ...at, kind: 'image', file: await storePicture(userId, notebook.id, png) });
+      } else elements.push({ ...at, kind: 'text', text: box.text, size: box.size, color: box.color, font: 'sans', ...(box.bold ? { bold: true } : {}) });
+    }
+    return elements;
+  };
+  await syncPage(userId, notebook.id, page.id, Number.MAX_SAFE_INTEGER, await elementsFor(boxes), now);
+  if (formulasPage && more) await syncPage(userId, notebook.id, formulasPage.id, Number.MAX_SAFE_INTEGER, await elementsFor(more), now);
 
   const [made] = await pagesTiedTo(userId, [question]);
   return made ?? null;
