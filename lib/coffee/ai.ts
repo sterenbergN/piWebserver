@@ -27,7 +27,7 @@ function brewLine(data: CoffeeData, b: Brew, unit: 'C' | 'F'): string {
     b.grindSetting ? `grind ${b.grindSetting}${grinder ? ` on ${grinder.name}` : ''}` : '',
     b.waterTemp !== undefined ? formatTemp(b.waterTemp, unit) : '',
     b.bloomWater || b.bloomTime ? `bloom ${b.bloomWater ? `${b.bloomWater} g` : ''}${b.bloomTime ? ` for ${b.bloomTime} s` : ''}`.replace('bloom  for', 'bloom for') : '',
-    b.pourLog?.length ? `pours ended ${b.pourLog.map((p) => `${formatDuration(p.t)}${p.g ? `→${p.g} g` : ''}`).join(', ')}` : b.pours ? `${b.pours} pours` : '',
+    b.pourLog?.length ? `pours ${b.pourLog.map((p) => `${p.start !== undefined ? `${formatDuration(p.start)}–` : 'ended '}${formatDuration(p.t)}${p.g ? `→${p.g} g` : ''}`).join(', ')}` : b.pours ? `${b.pours} pours` : '',
     b.rinsed ? 'filter rinsed' : '',
     b.setting ? `machine setting ${b.setting}` : '',
     water ? `water: ${water.name}` : '',

@@ -168,9 +168,11 @@ export function pourFields(form: Pick<BrewForm, 'method'>, pourLog: PourMark[]):
   const info = methodInfo(form.method);
   const bloom = info.fields.includes('bloom') && pourLog.length > 1 ? pourLog[0] : undefined;
   const pours = pourLog.length - (bloom ? 1 : 0);
+  // The bloom lasts until the next pour begins: its start when the timer knows it, else the bloom's own mark.
+  const bloomTime = bloom ? pourLog[1].start ?? bloom.t : 0;
   return {
     pourLog,
-    ...(bloom ? { bloomTime: String(bloom.t), ...(bloom.g ? { bloomWater: String(bloom.g) } : {}) } : {}),
+    ...(bloom ? { bloomTime: String(bloomTime), ...(bloom.g ? { bloomWater: String(bloom.g) } : {}) } : {}),
     ...(info.fields.includes('pours') && pours > 0 ? { pours: String(pours) } : {}),
   };
 }
@@ -188,13 +190,26 @@ export function editPour(log: PourMark[], i: number, time: string, grams: string
   const t = parseDuration(time);
   const g = Math.round(Number(grams));
   if (t === undefined || !(t >= 0) || t > 6 * 3600) return log;
-  const mark: PourMark = { t: Math.round(t), ...(g > 0 && g < 10000 ? { g } : {}) };
+  // A pour's start time stays as long as it's still before the new end.
+  const start = log[i]?.start;
+  const mark: PourMark = { t: Math.round(t), ...(g > 0 && g < 10000 ? { g } : {}), ...(start !== undefined && start <= t ? { start } : {}) };
   const next = i >= log.length ? [...log, mark] : log.map((p, j) => (j === i ? mark : p));
   return next.sort((a, b) => a.t - b.t).slice(0, 20);
 }
 
-/** A step of the guided brew: what to pour to, and when it ended last time. */
-export type PourTarget = { label: string; g?: number; t?: number };
+/** A step of the guided brew: what to pour to, and when it began and ended last time. */
+export type PourTarget = { label: string; g?: number; t?: number; start?: number };
+
+/**
+ * A pour the timer has just closed (VjgW5586): it began at `start` (when "Start pour" was
+ * tapped; the first pour begins with the clock) and stopped at `t`. The start can't fall
+ * before the last pour stopped or after this one did.
+ */
+export function closePour(log: PourMark[], start: number | null, t: number, g?: number): PourMark[] {
+  const after = log.at(-1)?.t ?? 0;
+  const from = start === null ? undefined : Math.min(t, Math.max(after, Math.round(start)));
+  return [...log, { t, ...(g ? { g } : {}), ...(from !== undefined ? { start: from } : {}) }].slice(0, 20);
+}
 
 /** "Bloom", "Pour 1"… for the `i`th of `total` timer marks on this method. */
 export function pourLabel(method: MethodId, i: number, total: number): string {
@@ -207,7 +222,7 @@ export function pourLabel(method: MethodId, i: number, total: number): string {
  * bloom first, each pour to the scale weight it should reach.
  */
 export function pourTargets(form: Pick<BrewForm, 'method' | 'water' | 'bloomWater' | 'pours' | 'pourPlan'>): PourTarget[] {
-  if (form.pourPlan.length) return form.pourPlan.map((p, i) => ({ label: pourLabel(form.method, i, form.pourPlan.length), ...(p.g ? { g: p.g } : {}), t: p.t }));
+  if (form.pourPlan.length) return form.pourPlan.map((p, i) => ({ label: pourLabel(form.method, i, form.pourPlan.length), ...(p.g ? { g: p.g } : {}), t: p.t, ...(p.start !== undefined ? { start: p.start } : {}) }));
   const info = methodInfo(form.method);
   const water = num(form.water);
   if (!water || info.kind === 'espresso' || info.kind === 'cold') return [];
@@ -219,13 +234,21 @@ export function pourTargets(form: Pick<BrewForm, 'method' | 'water' | 'bloomWate
   return out;
 }
 
-/** A brew's timed pours for the log: "Bloom 0:40 · 40s · 45 g", "Pour 1 1:30 · 50s · 150 g". */
-export function pourLines(brew: Pick<Brew, 'method' | 'pourLog'>): { label: string; at: string; takes: string; grams?: string }[] {
+/**
+ * A brew's timed pours for the log: "Bloom 0:40 · 40s · 45 g", "Pour 1 1:30 · 50s · 150 g".
+ * When the timer knew when a pour began, also how long the pouring took and how long it sat
+ * before it ("Pour 1 1:30 · poured 15s after 35s").
+ */
+export function pourLines(brew: Pick<Brew, 'method' | 'pourLog'>): { label: string; at: string; takes: string; grams?: string; pouring?: string; rested?: string }[] {
   const log = brew.pourLog ?? [];
-  return log.map((p, i) => ({
-    label: pourLabel(brew.method, i, log.length),
-    at: formatDuration(p.t),
-    takes: `${p.t - (i ? log[i - 1].t : 0)}s`,
-    ...(p.g ? { grams: `${p.g} g` } : {}),
-  }));
+  return log.map((p, i) => {
+    const before = i ? log[i - 1].t : 0;
+    return {
+      label: pourLabel(brew.method, i, log.length),
+      at: formatDuration(p.t),
+      takes: `${p.t - before}s`,
+      ...(p.g ? { grams: `${p.g} g` } : {}),
+      ...(p.start !== undefined ? { pouring: `${p.t - p.start}s`, ...(i ? { rested: `${Math.max(0, p.start - before)}s` } : {}) } : {}),
+    };
+  });
 }

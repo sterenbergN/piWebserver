@@ -467,3 +467,6 @@
 .cf-method-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: 0.5rem; }
 .cf-method-list .is-retired { opacity: 0.6; }
 .cf-field-toggles { display: grid; grid-template-columns: repeat(auto-fill, minmax(13rem, 1fr)); gap: 0.45rem 1rem; }
+/* Pouring vs resting in the guided timer (VjgW5586). */
+.cf-guide-now.is-pouring .cf-field-label { color: var(--cf-accent); }
+.cf-guide-hint { margin: 0; font-size: 0.85rem; color: var(--muted); text-align: center; }

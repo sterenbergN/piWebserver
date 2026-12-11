@@ -234,6 +234,8 @@ export type PourStep = {
   grams?: number;
   /** Average end time in the brews rated 4 or more, when there are any. */
   bestEndsAt?: number;
+  /** Average time spent pouring, in brews whose timer knew when the pour began (VjgW5586). */
+  pouring?: number;
 };
 
 /**
@@ -253,6 +255,7 @@ export function pourSteps(brews: Brew[], method: MethodId): { brews: number; ste
     const lengths = at.map((b) => b.pourLog![i].t - (i ? b.pourLog![i - 1].t : 0));
     const grams = at.map((b) => b.pourLog![i].g).filter((g): g is number => g !== undefined);
     const best = at.filter((b) => (b.rating ?? 0) >= 4).map((b) => b.pourLog![i].t);
+    const pouring = at.map((b) => b.pourLog![i]).flatMap((p) => (p.start !== undefined ? [p.t - p.start] : []));
     steps.push({
       label: isBloom ? 'Bloom' : `Pour ${bloom && longest > 1 ? i : i + 1}`,
       count: at.length,
@@ -260,6 +263,7 @@ export function pourSteps(brews: Brew[], method: MethodId): { brews: number; ste
       takes: Math.round(mean(lengths)),
       ...(grams.length ? { grams: Math.round(mean(grams)) } : {}),
       ...(best.length ? { bestEndsAt: Math.round(mean(best)) } : {}),
+      ...(pouring.length ? { pouring: Math.round(mean(pouring)) } : {}),
     });
   }
   return { brews: logged.length, steps };

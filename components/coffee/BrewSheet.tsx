@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { brewFromForm, editPour, formFrom, formProblem, formRatio, pourFields, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
+import { brewFromForm, closePour, editPour, formFrom, formProblem, formRatio, pourFields, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
   grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
@@ -470,8 +470,9 @@ export function PhotoPicker({ value, onChange, alt = 'This brew’s photo' }: { 
 // ---- Timer --------------------------------------------------------------------------
 
 /**
- * Start, mark each pour (the first is the bloom on methods that have one) with the scale's
- * weight after it, stop: fills the brew time, the bloom, the number of pours and the pour log.
+ * Start with the first pour, mark when each pour stops and the next starts (the first is the
+ * bloom on methods that have one) with the scale's weight after it, stop: fills the brew time,
+ * the bloom, the number of pours and the pour log.
  */
 function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
   bloom: boolean;
@@ -485,6 +486,8 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [done, setDone] = useState<number | null>(null);
+  // When the pour under way began (VjgW5586), or null between pours.
+  const [pouringFrom, setPouringFrom] = useState<number | null>(null);
   useEffect(() => {
     if (startedAt === null) return;
     const tick = () => setElapsed(Math.floor((Date.now() - startedAt) / 1000));
@@ -494,18 +497,26 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
   }, [startedAt]);
   const running = startedAt !== null;
   const since = () => Math.max(0, Math.round((Date.now() - startedAt!) / 1000));
-  const start = () => { setStartedAt(Date.now()); setDone(null); setElapsed(0); onPours([]); };
-  const mark = () => { if (startedAt !== null) onPours([...pours, { t: since(), ...(plan[pours.length]?.g ? { g: plan[pours.length].g } : {}) }].slice(0, 20)); };
+  const start = () => { setStartedAt(Date.now()); setDone(null); setElapsed(0); setPouringFrom(0); onPours([]); };
+  const closed = () => closePour(pours, pouringFrom, since(), plan[pours.length]?.g);
+  const mark = () => {
+    if (startedAt === null) return;
+    if (pouringFrom === null) { setPouringFrom(since()); return; }
+    onPours(closed());
+    setPouringFrom(null);
+  };
   const stop = () => {
     if (startedAt === null) return;
     const total = Math.max(1, since());
-    onStop(total, pours);
+    const log = pouringFrom !== null ? closed() : pours;
+    setPouringFrom(null);
+    onStop(total, log);
     setDone(total);
     setStartedAt(null);
   };
   const setGrams = (i: number, v: string) => {
     const g = Math.round(Number(v));
-    onPours(pours.map((p, j) => (j === i ? (g > 0 ? { t: p.t, g } : { t: p.t }) : p)));
+    onPours(pours.map((p, j) => (j === i ? { ...p, g: g > 0 ? g : undefined } : p)));
   };
   // After the brew the marks can be changed, removed or added by hand (TpeHN0H6).
   const [adding, setAdding] = useState(false);
@@ -518,18 +529,19 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
         <span className="cf-timer-face" aria-live="off">{formatDuration(running ? elapsed : done ?? pours.at(-1)?.t ?? 0)}</span>
         <span className="cf-timer-btns">
           {!running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={start}>⏱ {done || pours.length ? 'Restart timer' : 'Start timer'}</button>}
-          {running && <button type="button" className="btn btn-secondary cf-btn-sm" onClick={mark}>{bloom && !pours.length ? 'Bloom done' : 'Pour done'}</button>}
+          {running && <button type="button" className="btn btn-secondary cf-btn-sm" onClick={mark} disabled={pouringFrom === null && pours.length >= 20}>{pouringFrom === null ? 'Start pour' : bloom && !pours.length ? 'Bloom poured' : 'Pour done'}</button>}
           {running && <button type="button" className="btn btn-primary cf-btn-sm" onClick={stop}>Stop</button>}
         </span>
       </div>
-      {running && next && <span className="cf-timer-lap">Last time, {name(pours.length).toLowerCase()} ended at {formatDuration(next.t)}{next.g ? `, ${next.g} g` : ''}.</span>}
+      {running && next && <span className="cf-timer-lap">Last time, {name(pours.length).toLowerCase()} {pouringFrom === null && next.start !== undefined ? `started at ${formatDuration(next.start)}` : `ended at ${formatDuration(next.t)}`}{next.g ? `, ${next.g} g` : ''}.</span>}
+      {running && <span className="cf-timer-lap">{pouringFrom !== null ? `Pouring for ${Math.max(0, elapsed - pouringFrom)}s.` : `Resting for ${Math.max(0, elapsed - (pours.at(-1)?.t ?? 0))}s.`}</span>}
       {pours.length > 0 && (
         <ol className="cf-pours">
           {pours.map((p, i) => (
             <li key={`${i}-${p.t}`} className={running ? '' : 'is-editable'}>
               <span>{name(i)}</span>
               {running
-                ? <span className="cf-pour-t">{formatDuration(p.t)}</span>
+                ? <span className="cf-pour-t">{p.start !== undefined ? `${formatDuration(p.start)}–` : ''}{formatDuration(p.t)}</span>
                 : <PourTime value={p.t} label={`${name(i)}: ended at`} onCommit={(v) => onPours(editPour(pours, i, v, String(p.g ?? '')))} />}
               <span className="cf-num cf-pour-g">
                 <input type="text" inputMode="numeric" value={p.g ?? ''} placeholder={plan[i]?.g ? String(plan[i].g) : 'to'} aria-label={`${name(i)}: scale weight after it, grams`} onChange={(e) => setGrams(i, e.target.value)} />
@@ -550,7 +562,7 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
       {!running && !adding && pours.length < 20 && (
         <button type="button" className="cf-link cf-pour-add" onClick={() => setAdding(true)}>＋ Add a pour{pours.length ? '' : ' by hand'}</button>
       )}
-      {!running && !pours.length && !adding && <span className="cf-timer-lap">Tap “Pour done” after each pour to log when it ended and the weight on the scale, or add them by hand afterwards.</span>}
+      {!running && !pours.length && !adding && <span className="cf-timer-lap">The timer starts with your first pour. Tap “Pour done” when each pour stops and “Start pour” when the next begins, or add them by hand afterwards.</span>}
       {done !== null && !running && <span className="cf-timer-lap">Filled in the time{pours.length ? ' and pours' : ''}.</span>}
     </div>
   );

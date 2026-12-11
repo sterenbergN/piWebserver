@@ -2,13 +2,13 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { brewFromForm, formFrom, formProblem, formRatio, pourTargets, timerResult, type BrewForm } from '@/lib/coffee/form';
+import { brewFromForm, closePour, formFrom, formProblem, formRatio, pourTargets, timerResult, type BrewForm, type PourTarget } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, describeScale, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio, grindNumber,
   methodInfo, methodList, shiftGrind, type MethodId, type PourMark,
 } from '@/lib/coffee/model';
 import { lowerKey } from '@/lib/keys';
-import { BeanPicker, finerDelta, GearPicker, TastePicker, useWakeLock } from './BrewSheet';
+import { BeanPicker, finerDelta, GearPicker, PhotoPicker, TastePicker, useWakeLock } from './BrewSheet';
 import { Field, NumberInput, Stars, useVisibleViewport } from './ui';
 import type { CoffeeApi } from './useCoffee';
 
@@ -185,6 +185,11 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
               </div>
               <TastePicker data={data} value={form.tasteNotes} onChange={(tasteNotes) => set({ tasteNotes }, false)} />
               <Field label="Notes"><textarea rows={2} value={form.notes} maxLength={2000} placeholder="What you'd change next time…" onChange={(e) => set({ notes: e.target.value }, false)} /></Field>
+              {/* A photo of the cup or the grounds before saving (sWBXb2-b), as the brew form has. */}
+              <section className="cf-sec">
+                <h3>Photo</h3>
+                <PhotoPicker value={form.photo} onChange={(photo) => set({ photo }, false)} />
+              </section>
             </div>
           )}
         </div>
@@ -212,13 +217,16 @@ type Prep = { label: string; done?: boolean; toggle?: () => void } | null;
 /** The big timer: what to do before, then each pour's target, "Pour done" and "Finish". */
 function GuideTimer({ method, targets, prep, onDone }: {
   method: MethodId;
-  targets: { label: string; g?: number; t?: number }[];
+  targets: PourTarget[];
   prep: Prep[];
   onDone: (total: number, pourLog: PourMark[]) => void;
 }) {
   const [startedAt, setStartedAt] = useState<number | null>(null);
   const [elapsed, setElapsed] = useState(0);
   const [marks, setMarks] = useState<PourMark[]>([]);
+  // When the pour under way began (VjgW5586); null while it sits between pours. The first
+  // pour begins with the clock.
+  const [pouringFrom, setPouringFrom] = useState<number | null>(null);
   useEffect(() => {
     if (startedAt === null) return;
     const tick = () => setElapsed(Math.floor((Date.now() - startedAt) / 1000));
@@ -242,41 +250,55 @@ function GuideTimer({ method, targets, prep, onDone }: {
           ))}
         </ul>
         {targets[0] && <p className="cf-guide-lead">First: <strong>{targets[0].label.toLowerCase()} to {targets[0].g ? `${targets[0].g} g` : 'your weight'}</strong>.</p>}
-        <button type="button" className="btn btn-primary cf-guide-big" onClick={() => { setStartedAt(Date.now()); setMarks([]); }}>⏱ Start</button>
+        <button type="button" className="btn btn-primary cf-guide-big" onClick={() => { setStartedAt(Date.now()); setMarks([]); setPouringFrom(0); }}>⏱ Start pouring</button>
+        <p className="cf-guide-hint">The clock starts with your first pour. Tap when each pour stops and when the next one starts.</p>
       </div>
     );
   }
 
-  const late = current?.t !== undefined && elapsed > current.t;
+  const pouring = pouringFrom !== null;
+  const late = pouring ? current?.t !== undefined && elapsed > current.t : current?.start !== undefined && elapsed > current.start;
+  const stopPour = (log: PourMark[]) => closePour(log, pouringFrom, since(), current?.g);
+  // Finishing mid-pour closes that pour first.
+  const finish = () => onDone(Math.max(1, since()), pouring ? stopPour(marks) : marks);
+  const restedFor = elapsed - (marks.at(-1)?.t ?? 0);
   return (
     <div className="cf-guide-run">
       <div className="cf-guide-clock" aria-live="off">{formatDuration(elapsed)}</div>
-      <div className="cf-guide-now">
-        {current || marks.length < 1 ? (
+      <div className={`cf-guide-now${pouring ? ' is-pouring' : ''}`}>
+        {pouring ? (
           <>
-            <span className="cf-field-label">Now</span>
+            <span className="cf-field-label">Pouring · {Math.max(0, elapsed - pouringFrom)}s</span>
             <strong>{label}{current?.g ? ` → ${current.g} g` : ''}</strong>
-            {current?.t !== undefined && <small className={late ? 'is-late' : ''}>ended at {formatDuration(current.t)} last time</small>}
+            {current?.t !== undefined && <small className={late ? 'is-late' : ''}>stopped at {formatDuration(current.t)} last time</small>}
+          </>
+        ) : current ? (
+          <>
+            <span className="cf-field-label">Resting · {Math.max(0, restedFor)}s</span>
+            <strong>Next: {label}{current.g ? ` → ${current.g} g` : ''}</strong>
+            {current.start !== undefined && <small className={late ? 'is-late' : ''}>started at {formatDuration(current.start)} last time</small>}
           </>
         ) : (
-          <><span className="cf-field-label">All poured</span><strong>Let it draw down, then Finish</strong></>
+          <><span className="cf-field-label">All poured · {Math.max(0, restedFor)}s</span><strong>Let it draw down, then Finish</strong></>
         )}
       </div>
       <div className="cf-guide-actions">
-        <button type="button" className="btn btn-secondary cf-guide-big" onClick={() => setMarks((m) => [...m, { t: since(), ...(current?.g ? { g: current.g } : {}) }].slice(0, 20))}>
-          {label} done
-        </button>
-        <button type="button" className="btn btn-primary cf-guide-big" onClick={() => onDone(Math.max(1, since()), marks)}>Finish</button>
+        {pouring ? (
+          <button type="button" className="btn btn-secondary cf-guide-big" onClick={() => { setMarks(stopPour); setPouringFrom(null); }}>Stop pouring</button>
+        ) : (
+          <button type="button" className="btn btn-secondary cf-guide-big" disabled={marks.length >= 20} onClick={() => setPouringFrom(since())}>Start {current ? label.toLowerCase() : 'another pour'}</button>
+        )}
+        <button type="button" className="btn btn-primary cf-guide-big" onClick={finish}>Finish</button>
       </div>
       {marks.length > 0 && (
         <ol className="cf-pours">
           {marks.map((p, i) => (
             <li key={i}>
               <span>{targets[i]?.label ?? `Mark ${i + 1}`}</span>
-              <span className="cf-pour-t">{formatDuration(p.t)}</span>
+              <span className="cf-pour-t">{p.start !== undefined ? `${formatDuration(p.start)}–` : ''}{formatDuration(p.t)}</span>
               <span className="cf-num cf-pour-g">
                 <input type="text" inputMode="numeric" value={p.g ?? ''} placeholder="to" aria-label={`Scale weight after step ${i + 1}, grams`}
-                  onChange={(e) => { const g = Math.round(Number(e.target.value)); setMarks((m) => m.map((x, j) => (j === i ? (g > 0 ? { t: x.t, g } : { t: x.t }) : x))); }} />
+                  onChange={(e) => { const g = Math.round(Number(e.target.value)); setMarks((m) => m.map((x, j) => (j === i ? { ...x, g: g > 0 ? g : undefined } : x))); }} />
                 <span className="cf-unit">g</span>
               </span>
             </li>

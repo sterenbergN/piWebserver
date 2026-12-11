@@ -301,7 +301,12 @@ export type Brew = {
   photo?: string;
 };
 
-export type PourMark = { t: number; g?: number };
+/**
+ * One pour from the timer, in seconds from the start: `t` when the pouring stopped, and `start`
+ * when it began (VjgW5586), so the log shows how long each pour took and how long it sat
+ * before the next. Older brews and pours typed in later have only `t`. `g` is the scale weight after it.
+ */
+export type PourMark = { t: number; g?: number; start?: number };
 export const MAX_POURS = 20;
 
 export type CoffeeSettings = { tempUnit: 'C' | 'F' };
@@ -435,7 +440,9 @@ function cleanPours(value: unknown): PourMark[] | undefined {
     const t = clampNumber(r.t, 0, 48 * 3600, 1);
     if (t === undefined) continue;
     const g = positiveNumber(r.g, 1, 20_000, 1);
-    out.push(g ? { t, g } : { t });
+    // A start after the pour stopped can't be right, so it's dropped rather than moved.
+    const start = clampNumber(r.start, 0, 48 * 3600, 1);
+    out.push({ t, ...(g ? { g } : {}), ...(start !== undefined && start <= t ? { start } : {}) });
   }
   out.sort((a, b) => a.t - b.t);
   return out.length ? out : undefined;

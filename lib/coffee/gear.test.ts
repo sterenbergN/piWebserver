@@ -5,7 +5,7 @@ import {
   configureMethods, filtersFor, formatGrind, grinderStep, grindNumber, grindSettings, hasField, methodInfo, methodList, normalizeCoffee, recipeOf,
   roastOf, roastText, shiftGrind, type CoffeeData,
 } from './model';
-import { brewFromForm, editPour, formFrom, formProblem, pourFields, pourLines, pourTargets, timerResult } from './form';
+import { brewFromForm, closePour, editPour, formFrom, formProblem, pourFields, pourLines, pourTargets, timerResult } from './form';
 import { bestRecipes, pourSteps, ratioPoints } from './stats';
 import { suggestNext } from './suggest';
 
@@ -299,4 +299,45 @@ test('your own methods, and changes to the built-in ones (NW4PTxTI, _zHvBVAV)', 
   const stored = normalizeCoffee(JSON.parse(JSON.stringify({ ...data, equipment: [{ id: 'pot', kind: 'brewer', name: 'Pot', method: 'm-fpfilter' }] })));
   assert.equal(stored.methods.length, 1);
   assert.equal(stored.equipment[0].method, 'm-fpfilter');
+});
+
+// VjgW5586: the timer marks when each pour starts as well as when it stops, so the log
+// shows the time spent pouring and the rest between pours.
+test('a pour keeps when it started as well as when it stopped (VjgW5586)', () => {
+  // The first pour begins with the clock; a start can't fall before the last pour stopped or after this one.
+  let log = closePour([], 0, 12, 50);
+  log = closePour(log, 40, 55);
+  log = closePour(log, 30, 90, 250);
+  log = closePour(log, 200, 120);
+  assert.deepEqual(log, [{ start: 0, t: 12, g: 50 }, { start: 40, t: 55 }, { start: 55, t: 90, g: 250 }, { start: 120, t: 120 }]);
+  assert.deepEqual(closePour([{ t: 30 }], null, 60), [{ t: 30 }, { t: 60 }], 'no start known');
+
+  // Stored and cleaned with the brew; a start after the stop is dropped.
+  const b = cleanBrew({ id: 'p1', at: new Date().toISOString(), method: 'v60', dose: 15, water: 250, tasteNotes: [], pourLog: [{ start: 0, t: 12, g: 50 }, { start: 99, t: 60 }, { start: '45', t: 80 }] });
+  assert.deepEqual(b?.pourLog, [{ start: 0, t: 12, g: 50 }, { t: 60 }, { start: 45, t: 80 }]);
+
+  // The bloom lasts until the next pour begins, not until the bloom pour stopped.
+  assert.equal(pourFields({ method: 'v60' }, [{ start: 0, t: 12, g: 50 }, { start: 45, t: 70 }]).bloomTime, '45');
+  assert.equal(pourFields({ method: 'v60' }, [{ t: 40, g: 50 }, { t: 90 }]).bloomTime, '40', 'older logs as before');
+
+  // The log line says how long each pour took and how long it sat before it.
+  assert.deepEqual(pourLines({ method: 'v60', pourLog: [{ start: 0, t: 12, g: 50 }, { start: 45, t: 70, g: 150 }, { t: 100 }] }), [
+    { label: 'Bloom', at: '0:12', takes: '12s', grams: '50 g', pouring: '12s' },
+    { label: 'Pour 1', at: '1:10', takes: '58s', grams: '150 g', pouring: '25s', rested: '33s' },
+    { label: 'Pour 2', at: '1:40', takes: '30s' },
+  ]);
+
+  // Changing a pour's end afterwards keeps its start while it still comes first.
+  assert.deepEqual(editPour([{ start: 45, t: 70 }], 0, '1:20', ''), [{ start: 45, t: 80 }]);
+  assert.deepEqual(editPour([{ start: 45, t: 70 }], 0, '0:30', ''), [{ t: 30 }]);
+
+  // Next time, the guided brew shows when each pour started last time, and stats average the pouring.
+  const again = formFrom({ method: 'v60', dose: 15, water: 250, pourLog: [{ start: 0, t: 12, g: 50 }, { start: 45, t: 70, g: 250 }] }, { id: 'n', at: new Date(), unit: 'C' });
+  assert.deepEqual(pourTargets(again).map((p) => p.start), [0, 45]);
+  const at = new Date().toISOString();
+  const { steps } = pourSteps([
+    { id: 'a', at, method: 'v60', dose: 15, water: 250, tasteNotes: [], pourLog: [{ start: 0, t: 10 }, { start: 40, t: 70 }] },
+    { id: 'b', at, method: 'v60', dose: 15, water: 250, tasteNotes: [], pourLog: [{ start: 0, t: 14 }, { t: 80 }] },
+  ], 'v60');
+  assert.deepEqual(steps.map((s) => s.pouring), [12, 30]);
 });

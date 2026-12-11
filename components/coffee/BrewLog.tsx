@@ -171,7 +171,7 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
           {!!brew.pourLog?.length && (
             <span className="cf-brew-pours" aria-label="Pours">
               {pourLines(brew).map((p) => (
-                <span key={p.label}><b>{p.label}</b> {p.at} <small>({p.takes})</small>{p.grams ? ` → ${p.grams}` : ''}</span>
+                <span key={p.label}><b>{p.label}</b> {p.at} <small>({p.pouring ? `poured ${p.pouring}${p.rested ? ` after ${p.rested} rest` : ''}` : p.takes})</small>{p.grams ? ` → ${p.grams}` : ''}</span>
               ))}
             </span>
           )}

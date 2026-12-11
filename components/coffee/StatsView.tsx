@@ -156,13 +156,14 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
           <h2 className="cf-card-title">Pours{method ? '' : ` · ${methodInfo(pourMethod).label}`}</h2>
           <p className="cf-sub">From the timer’s “Pour done” marks in {pours.brews} brew{pours.brews === 1 ? '' : 's'}: when each step ended on average, how long it took, and the weight it went to.</p>
           <table className="cf-table cf-pour-table">
-            <thead><tr><th scope="col">Step</th><th scope="col">Ends at</th><th scope="col">Takes</th><th scope="col">To</th><th scope="col">Best brews</th></tr></thead>
+            <thead><tr><th scope="col">Step</th><th scope="col">Ends at</th><th scope="col">Takes</th>{pours.steps.some((p) => p.pouring !== undefined) && <th scope="col" title="Time spent pouring">Pouring</th>}<th scope="col">To</th><th scope="col">Best brews</th></tr></thead>
             <tbody>
               {pours.steps.map((p) => (
                 <tr key={p.label}>
                   <th scope="row">{p.label}{p.count < pours.brews ? <small className="cf-sub"> ({p.count})</small> : null}</th>
                   <td>{formatDuration(p.endsAt)}</td>
                   <td>{p.takes}s</td>
+                  {pours.steps.some((s) => s.pouring !== undefined) && <td>{p.pouring !== undefined ? `${p.pouring}s` : '—'}</td>}
                   <td>{p.grams !== undefined ? `${p.grams} g` : '—'}</td>
                   <td title="Average end time in brews rated 4★ or more">{p.bestEndsAt !== undefined ? formatDuration(p.bestEndsAt) : '—'}</td>
                 </tr>
