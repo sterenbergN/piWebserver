@@ -7,9 +7,10 @@ import SignInPrompt from '@/components/journal/SignInPrompt';
 import { SignedOut, studyGet, studyPost } from '@/components/study/api';
 import { CopyPrompt, PasteReply } from '@/components/study/PromptSteps';
 import { InlineMath } from '@/components/study/InlineMath';
-import { ALL_RESULTS, buildTestPrompt, DIFFICULTIES, MAX_AVOID, type PromptSource, type PromptStyle, type ResultChoices } from '@/lib/study/prompt';
+import GenerateReply from '@/components/ai/GenerateReply';
+import { ALL_RESULTS, buildEvenChoicesPrompt, buildTestPrompt, DIFFICULTIES, MAX_AVOID, type PromptSource, type PromptStyle, type ResultChoices } from '@/lib/study/prompt';
 import { dropRepeats, suggestDifficulty, type SetBrief, type SetSummary } from '@/lib/study/sets';
-import { choiceLetter, parseTestReply, StudyInputError, type ParsedPack, type StudySummary } from '@/lib/study/study';
+import { choiceLetter, lengthGiveaway, mergeFixedQuestions, packToReply, parseTestReply, StudyInputError, type ParsedPack, type StudySummary } from '@/lib/study/study';
 
 // Two steps, because the AI lives elsewhere: copy a prompt into it with your
 // notes, then paste what it wrote back here. The reply is checked as you paste,
@@ -84,6 +85,7 @@ export default function AddTestPage() {
   const [title, setTitle] = useState('');
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+  const [evenNote, setEvenNote] = useState('');
   // Topics she never wants asked about, kept on her account so every new test leaves them out.
   const [avoid, setAvoid] = useState('');
   const savedAvoid = useRef('');
@@ -156,6 +158,8 @@ export default function AddTestPage() {
   }
   const { pack, error } = useMemo(() => readPack(reply, brief?.stems ?? []), [reply, brief]);
   const keptQuestions = useMemo(() => (pack ? pack.questions.filter((q) => !excluded.includes(q.stem)) : []), [pack, excluded]);
+  // Questions whose right answer is clearly the longest choice (SeKLiLDa), still included.
+  const giveaways = useMemo(() => (pack ? pack.questions.filter((q) => lengthGiveaway(q) && !excluded.includes(q.stem)) : []), [pack, excluded]);
   const nudge = brief && !autoMoved ? suggestDifficulty(brief, difficulty) : null;
   const level = DIFFICULTIES[difficulty - 1] ?? DIFFICULTIES[2];
   const sameName = target === NEW_SET ? sets.find((s) => s.title.toLowerCase() === setName.trim().toLowerCase()) : undefined;
@@ -275,7 +279,7 @@ export default function AddTestPage() {
 
       <PasteReply
         value={reply}
-        onChange={(text) => { setReply(text); setExcluded([]); setSaveError(''); }}
+        onChange={(text) => { setReply(text); setExcluded([]); setSaveError(''); setEvenNote(''); }}
         prompt={prompt}
         check={(text) => readPack(text, brief?.stems ?? []).error ?? null}
         material={source === 'notes'
@@ -290,6 +294,16 @@ export default function AddTestPage() {
               {keptQuestions.length > 0 && <> across {topics.length} topic{topics.length === 1 ? '' : 's'}{selectAll ? `, ${selectAll} select-all` : ''}</>}.
             </p>
             {pack.warnings.map((w) => <p key={w} className="sd-warning">{w}</p>)}
+            {evenNote && <p className="hb-hint" role="status">{evenNote}</p>}
+            {giveaways.length > 0 && (
+              <EvenChoices
+                pack={pack}
+                giveaways={giveaways}
+                numberOf={(stem) => pack.questions.findIndex((q) => q.stem === stem) + 1}
+                onFixed={(text, note) => { setReply(text); setSaveError(''); setEvenNote(note); }}
+                onLeaveOut={() => setExcluded((list) => [...new Set([...list, ...giveaways.map((q) => q.stem)])])}
+              />
+            )}
             {pack.problems.length > 0 && (
               <details className="sd-problems" open={pack.problems.length <= 3}>
                 <summary>{pack.problems.length} couldn’t be used</summary>
@@ -315,6 +329,7 @@ export default function AddTestPage() {
                         <strong>Q{i + 1}{q.topic !== 'General' ? ` · ${q.topic}` : ''}{q.system ? ` · ${q.system}` : ''}</strong>
                         <span className="sd-preview-stem"><InlineMath>{q.stem}</InlineMath></span>
                         <small>Answer: {q.correct.map((idx) => `${choiceLetter(idx)}. ${q.choices[idx]}`).join(', ')}</small>
+                        {lengthGiveaway(q) && <small className="sd-giveaway">The right answer stands out by its length</small>}
                       </span>
                     </label>
                   </li>
@@ -331,6 +346,66 @@ export default function AddTestPage() {
           </div>
         )}
       </PasteReply>
+    </div>
+  );
+}
+
+/**
+ * Questions whose right answer gives itself away by length (SeKLiLDa): send them back to the
+ * AI to even out, paste its answer to put them back in place, or leave them out.
+ */
+function EvenChoices({ pack, giveaways, numberOf, onFixed, onLeaveOut }: {
+  pack: ParsedPack;
+  giveaways: ParsedPack['questions'];
+  numberOf: (stem: string) => number;
+  onFixed: (reply: string, note: string) => void;
+  onLeaveOut: () => void;
+}) {
+  const prompt = useMemo(() => buildEvenChoicesPrompt(giveaways), [giveaways]);
+  const [copied, setCopied] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [fix, setFix] = useState('');
+  const [note, setNote] = useState('');
+  const promptBox = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => setCopied('idle'), [prompt]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopied('copied');
+    } catch {
+      setCopied('failed');
+      requestAnimationFrame(() => promptBox.current?.select());
+    }
+  }
+  /** Read the AI's evened-out questions and put them in place; a message when that can't be done. */
+  function read(text: string): string | null {
+    try {
+      const fixed = parseTestReply(text);
+      const { pack: merged, replaced } = mergeFixedQuestions(pack, fixed.questions);
+      if (!replaced) return 'None of those questions match the ones here. Ask the AI to keep each question’s text exactly as it was.';
+      const still = merged.questions.filter(lengthGiveaway).length;
+      onFixed(packToReply(merged), `Evened out ${replaced} question${replaced === 1 ? '' : 's'}.${still ? ` ${still} still stand${still === 1 ? 's' : ''} out: try again, or leave ${still === 1 ? 'it' : 'them'} out.` : ''}`);
+      setFix('');
+      return null;
+    } catch (error) {
+      return error instanceof StudyInputError ? error.message : 'That couldn’t be read.';
+    }
+  }
+  const numbers = giveaways.map((q) => `Q${numberOf(q.stem)}`).join(', ');
+  return (
+    <div className="sd-even" role="group" aria-label="Answers that stand out">
+      <p><strong>{giveaways.length === 1 ? 'One answer stands out' : `${giveaways.length} answers stand out`}</strong> ({numbers}): the right choice is much longer than the others, so it can be picked without knowing the topic. Send {giveaways.length === 1 ? 'it' : 'them'} back to your AI to even out the choices, or leave {giveaways.length === 1 ? 'it' : 'them'} out.</p>
+      <div className="sd-actions">
+        <button type="button" className="hb-small-btn" onClick={copy}>{copied === 'copied' ? 'Copied: paste it into your AI' : `Copy a prompt to even ${giveaways.length === 1 ? 'it' : 'them'} out`}</button>
+        <button type="button" className="hb-small-btn" onClick={onLeaveOut}>Leave {giveaways.length === 1 ? 'it' : 'them'} out</button>
+      </div>
+      {copied === 'failed' && <textarea ref={promptBox} className="sd-reply" rows={4} readOnly value={prompt} aria-label="Prompt to even out the choices" />}
+      <GenerateReply task="study-tests" prompt={prompt} onReply={(text) => { const problem = read(text); if (problem) setNote(problem); }} check={(text) => { try { parseTestReply(text); return null; } catch (e) { return e instanceof StudyInputError ? e.message : 'That couldn’t be read.'; } }} />
+      <textarea
+        className="sd-reply" rows={3} value={fix} placeholder="Paste the AI’s evened-out questions here" aria-label="The AI’s evened-out questions"
+        onChange={(e) => { const text = e.target.value; setFix(text); if (text.trim()) { const problem = read(text); setNote(problem ?? ''); } else setNote(''); }}
+      />
+      {note && <p className="hb-hint" role="status">{note}</p>}
     </div>
   );
 }

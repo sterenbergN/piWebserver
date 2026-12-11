@@ -1,12 +1,12 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { ankiFile } from './anki';
-import { avoidTopics, buildTestPrompt, CHOICE_RULES, MAX_AVOID } from './prompt';
+import { avoidTopics, buildEvenChoicesPrompt, buildTestPrompt, CHOICE_RULES, MAX_AVOID } from './prompt';
 import { coverageMap, emptyMap } from './coverage';
 import {
   addTest, answerReview, choiceOrder, cleanAnswer, dueMisses, emptyProgress, emptyTests, addQuestion, editQuestion, finishAttempt, parseTestReply,
   PANCE_SYSTEMS, readSystem, removeQuestion, removeTest, REVIEW_DAYS, saveAttempt, scoreAttempt, startAttempt, studyDays, studySummary,
-  StudyInputError, todaySteps, type ProgressData, type StudyTest,
+  lengthGiveaway, mergeFixedQuestions, packToReply, StudyInputError, todaySteps, type ProgressData, type StudyTest,
 } from './study';
 import { addDays } from '../habits/dates';
 
@@ -540,4 +540,73 @@ test('the Anki file has one safe row per question', () => {
   assert.ok(back.includes('A: Too low'));
   assert.ok(back.includes('From your notes'));
   assert.equal(tags, 'missed course::Clin-Med-II topic::Heart-failure system::Cardiovascular');
+});
+
+// SeKLiLDa (after KGKyKo-O): asking for even choices wasn't enough, so each question is
+// checked as it comes in, and the ones whose answer stands out can be evened out by the AI.
+const ADDISON = question({
+  stem: 'Which mechanism explains why patients with primary adrenal insufficiency develop hyperpigmentation of palmar creases?',
+  choices: [
+    'Elevated CRH stimulates anterior pituitary proopiomelanocortin (POMC) production, which is cleaved into both ACTH and melanocyte-stimulating hormone (MSH)',
+    'Low circulating aldosterone directly stimulates dermal melanocytes to synthesize melanin',
+    'High serum potassium activates tyrosinase enzymes in epidermal keratinocytes',
+    'Renal sodium wasting causes dermal deposition of oxidized catecholamine metabolites',
+    'Loss of adrenal DHEA upregulates hepatic bilirubin conjugation and skin staining',
+  ],
+  correct: 'A',
+  whyWrong: { B: 'Aldosterone does not touch melanocytes.' },
+  topic: 'Adrenal insufficiency',
+  system: 'Endocrine',
+});
+
+test('a right answer much longer than the other choices is caught as it comes in (SeKLiLDa)', () => {
+  const pack = parseTestReply(reply([ADDISON, question({ stem: 'Two' })]));
+  assert.equal(lengthGiveaway(pack.questions[0]), true, 'the Addison question from the screenshot');
+  assert.equal(lengthGiveaway(pack.questions[1]), false, 'short choices of similar length');
+  assert.ok(pack.warnings.some((w) => /In 1 question the right answer is much longer/.test(w)));
+  // Short answers and small differences say nothing; nor does a select-all.
+  assert.equal(lengthGiveaway({ choices: ['Amlodipine besylate', 'Lisinopril', 'HCTZ', 'Metoprolol'], correct: [0] }), false);
+  assert.equal(lengthGiveaway({ choices: ['A long but fair right answer here', 'A long but fair wrong answer one', 'Another wrong answer of a length'], correct: [0] }), false);
+  assert.equal(lengthGiveaway({ ...pack.questions[0], correct: [0, 1] }), false);
+  // LaTeX counts as what it shows, not its source.
+  assert.equal(lengthGiveaway({ choices: ['$\\frac{P_{O_2}}{F_{I}O_2}$ ratio below 300', 'PaCO2 above 45 mmHg', 'Bicarbonate below 22', 'pH below 7.35 here'], correct: [0] }), false);
+});
+
+test('questions sent back to the AI come back evened out, merged by their text (SeKLiLDa)', () => {
+  const pack = parseTestReply(reply([ADDISON, question({ stem: 'Two' })]));
+  const prompt = buildEvenChoicesPrompt([pack.questions[0]]);
+  assert.match(prompt, /Keep each question’s text exactly as it is/);
+  assert.match(prompt, /Right answer: A/);
+  assert.ok(prompt.includes(CHOICE_RULES));
+  assert.match(CHOICE_RULES, /Never invent a mechanism/, 'distractors from real things, not made-up links');
+  assert.match(CHOICE_RULES, /Before you reply, check every question/);
+
+  const fixedReply = reply([{
+    stem: `  ${ADDISON.stem.toUpperCase()} `,
+    choices: [
+      'Low cortisol raises POMC, which is cleaved into ACTH and MSH',
+      'Low aldosterone raises renin, which stimulates melanocytes',
+      'High CRH acts directly on melanocyte CRH receptors',
+      'Low cortisol raises ACTH, which is cleaved into MSH',
+    ],
+    correct: 'A',
+    explanation: 'POMC gives both ACTH and MSH.',
+    topic: 'General',
+  }]);
+  const { pack: merged, replaced } = mergeFixedQuestions(pack, parseTestReply(fixedReply).questions);
+  assert.equal(replaced, 1);
+  const q = merged.questions[0];
+  assert.equal(q.stem, ADDISON.stem, 'the question text stays as it was');
+  assert.equal(q.choices.length, 4);
+  assert.equal(lengthGiveaway(q), false);
+  assert.deepEqual([q.topic, q.system, q.quote], ['Adrenal insufficiency', 'Endocrine', ADDISON.quote], 'kept from the original');
+  assert.equal(q.whyWrong, undefined, 'notes about the old choices go');
+  assert.deepEqual(merged.questions[1], pack.questions[1], 'the others are untouched');
+
+  // Written back out, it reads (and saves) as the same test.
+  const again = parseTestReply(packToReply(merged));
+  assert.deepEqual(again.questions, merged.questions);
+  assert.equal(again.title, 'Cardio 1');
+  const selectAll = parseTestReply(reply([question({ stem: 'Select all', correct: ['A', 'C'] })]));
+  assert.deepEqual(parseTestReply(packToReply(selectAll)).questions, selectAll.questions);
 });

@@ -42,7 +42,11 @@ export function avoidTopics(avoid?: string): string[] {
  * How the wrong choices should look, so the answer can't be spotted without knowing it: the longest,
  * most qualified choice was usually the right one.
  */
-export const CHOICE_RULES = 'Write the choices so the answer can’t be guessed from how they look. Every wrong choice is a plausible distractor from the same category as the answer (all diagnoses, all drugs, all tests, all values in the same units), the kind of thing a student who half-knows the topic would pick. Keep all the choices about the same length, detail and grammatical form: the right one must not be the longest, the most specific or the only one with a qualifier. No joke or obviously impossible choices, and no "none of the above".';
+export const CHOICE_RULES = [
+  'Write the choices so the answer can’t be guessed from how they look. Every wrong choice is a plausible distractor from the same category as the answer (all diagnoses, all drugs, all tests, all values in the same units), the kind of thing a student who half-knows the topic would pick. Keep all the choices about the same length, detail and grammatical form: the right one must not be the longest, the most specific or the only one with a qualifier. No joke or obviously impossible choices, and no "none of the above".',
+  'Build each wrong choice from something real that is right somewhere else: the mechanism of a related hormone or drug, the treatment for the look-alike condition, the finding of a neighbouring disease. Never invent a mechanism or a link that doesn’t exist, because a student rules those out without knowing the topic. Give each wrong choice the same structure as the right one (if the answer is "X stimulates Y, which causes Z", so are the others).',
+  'Before you reply, check every question: if the right answer is the longest choice, or has more detail or clauses than the others, shorten it or rewrite the wrong choices to match, so no choice is more than about a third longer than the shortest.',
+].join('\n\n');
 export type ResultChoices = { missed: boolean; weak: boolean; unsure: boolean; strong: boolean };
 export const ALL_RESULTS: ResultChoices = { missed: true, weak: true, unsure: true, strong: true };
 
@@ -355,4 +359,26 @@ export function buildCardPrompt(options: {
 \`\`\``,
     `Rules for the JSON:\n- "kind" is "basic" or "cloze". A cloze's "back" is optional extra shown after the answer.\n- ${rewriting ? '"quote" can be left out.' : '"quote" is copied word for word from my notes.'}\n- "system" is exactly one of: ${PANCE_SYSTEMS.join(', ')}. Leave it out if none fits.\n- Put math inside a blank, not a blank inside math.\n- ${JSON_RULES}`,
   ].filter(Boolean).join('\n\n');
+}
+
+/**
+ * A prompt to send questions whose right answer gives itself away back to the AI (SeKLiLDa):
+ * same questions, same right answers, choices evened out. The reply is read like a test reply
+ * and merged back in by question text.
+ */
+export function buildEvenChoicesPrompt(questions: { stem: string; choices: string[]; correct: number[] }[]): string {
+  const letters = (list: number[]) => list.map((i) => String.fromCharCode(65 + i)).join(', ');
+  const listed = questions.map((q, n) => [
+    `${n + 1}. ${q.stem}`,
+    ...q.choices.map((c, i) => `   ${String.fromCharCode(65 + i)}. ${c}`),
+    `   Right answer: ${letters(q.correct)}`,
+  ].join('\n'));
+  return [
+    `In ${questions.length === 1 ? 'this practice question' : `these ${questions.length} practice questions`}, the right answer is much longer and more detailed than the wrong choices, so it can be picked without knowing the topic, and the wrong choices are too easy to rule out.`,
+    'Rewrite the choices so they can’t be told apart by how they look. Keep each question’s text exactly as it is, word for word, and keep the same right answer (you may trim it, without changing what it says).',
+    CHOICE_RULES,
+    listed.join('\n\n'),
+    FORMAT,
+    'Reply with only these questions, in the order above.',
+  ].join('\n\n');
 }

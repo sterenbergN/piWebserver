@@ -509,7 +509,76 @@ export function parseTestReply(text: string): ParsedPack {
   if (cutOff) warnings.push('The reply looks cut off. Every whole question was kept; ask the AI to continue if you want the rest.');
   if (noQuote) warnings.push(`${noQuote} question${noQuote === 1 ? ' doesn’t' : 's don’t'} quote your notes, so check ${noQuote === 1 ? 'it' : 'them'} with extra care.`);
   if (noExplanation) warnings.push(`${noExplanation} question${noExplanation === 1 ? ' has' : 's have'} no explanation.`);
+  const giveaways = questions.filter(lengthGiveaway).length;
+  if (giveaways) warnings.push(`In ${giveaways} question${giveaways === 1 ? '' : 's'} the right answer is much longer than the other choices, which gives it away. They’re marked below to even out or leave out.`);
   return { title: clip(root.title, LIMITS.title), course: clip(root.course, LIMITS.course), questions, problems, warnings };
+}
+
+// ── Choices that give the answer away (SeKLiLDa, after KGKyKo-O) ──────────────
+//
+// Asking the AI for even choices wasn't enough: it still often wrote a long, careful right
+// answer beside short made-up ones. So each question is checked when it comes in, and the
+// ones that stand out can be sent back to the AI to even out, or left out.
+
+const choiceLength = (choice: string) => choice.replace(/\$[^$]*\$/g, 'xxxx').replace(/\s+/g, ' ').trim().length;
+
+/**
+ * True when a single right answer is clearly the longest choice: a good deal longer than every
+ * wrong one and half as long again as a typical wrong one. Short choices (drug names, values)
+ * are left alone, where a few letters' difference says nothing.
+ */
+export function lengthGiveaway(question: Pick<StudyQuestion, 'choices' | 'correct'>): boolean {
+  if (question.correct.length !== 1 || question.choices.length < 3) return false;
+  const right = choiceLength(question.choices[question.correct[0]] ?? '');
+  const wrong = question.choices.filter((_, i) => i !== question.correct[0]).map(choiceLength).sort((a, b) => a - b);
+  const longest = wrong[wrong.length - 1];
+  const middle = wrong[Math.floor((wrong.length - 1) / 2)];
+  return right >= 25 && right - longest >= 12 && right > longest * 1.25 && right >= middle * 1.5;
+}
+
+/** A pack written back out in the reply's own JSON shape, so it can be read (and saved) like a reply. */
+export function packToReply(pack: Pick<ParsedPack, 'title' | 'course' | 'questions'>): string {
+  const questions = pack.questions.map((q) => ({
+    stem: q.stem,
+    choices: q.choices,
+    correct: q.correct.length === 1 ? letter(q.correct[0]) : q.correct.map(letter),
+    explanation: q.explanation,
+    ...(q.whyWrong ? { whyWrong: Object.fromEntries(q.whyWrong.map((w, i) => [letter(i), w]).filter(([, w]) => w)) } : {}),
+    ...(q.quote ? { quote: q.quote } : {}),
+    topic: q.topic,
+    ...(q.system ? { system: q.system } : {}),
+  }));
+  return `\`\`\`json\n${JSON.stringify({ title: pack.title, course: pack.course, questions }, null, 2)}\n\`\`\``;
+}
+
+const stemKey = (stem: string) => stem.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/**
+ * The AI's evened-out questions put back in their places, matched by question text. A fixed
+ * question takes the new choices, answer and explanations, and keeps the rest (its note quote,
+ * topic and system) when the fix leaves them out. Returns how many were replaced.
+ */
+export function mergeFixedQuestions(pack: ParsedPack, fixed: DraftQuestion[]): { pack: ParsedPack; replaced: number } {
+  const byStem = new Map(fixed.map((q) => [stemKey(q.stem), q]));
+  let replaced = 0;
+  const questions = pack.questions.map((q) => {
+    const fix = byStem.get(stemKey(q.stem));
+    if (!fix) return q;
+    replaced++;
+    // The old "why wrong" notes were about the old choices, so they go unless the fix has its own.
+    const { whyWrong: _old, ...rest } = q;
+    return {
+      ...rest,
+      choices: fix.choices,
+      correct: fix.correct,
+      explanation: fix.explanation || q.explanation,
+      ...(fix.whyWrong ? { whyWrong: fix.whyWrong } : {}),
+      ...(fix.quote ? { quote: fix.quote } : {}),
+      ...(fix.system ? { system: fix.system } : {}),
+      topic: fix.topic !== 'General' ? fix.topic : q.topic,
+    };
+  });
+  return { pack: { ...pack, questions }, replaced };
 }
 
 export function addTest(data: TestsData, pack: ParsedPack, input: { title?: unknown; course?: unknown; setId?: unknown; difficulty?: unknown }, makeId: () => string, now: string) {
