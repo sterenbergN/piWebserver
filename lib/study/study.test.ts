@@ -6,7 +6,7 @@ import { coverageMap, emptyMap } from './coverage';
 import {
   addTest, answerReview, choiceOrder, cleanAnswer, dueMisses, emptyProgress, emptyTests, addQuestion, editQuestion, finishAttempt, parseTestReply,
   PANCE_SYSTEMS, readSystem, removeQuestion, removeTest, REVIEW_DAYS, saveAttempt, scoreAttempt, startAttempt, studyDays, studySummary,
-  lengthGiveaway, mergeFixedQuestions, packToReply, StudyInputError, todaySteps, type ProgressData, type StudyTest,
+  evenedQuestionInput, lengthGiveaway, matchFixed, mergeFixedQuestions, packToReply, StudyInputError, todaySteps, type ProgressData, type StudyTest,
 } from './study';
 import { addDays } from '../habits/dates';
 
@@ -609,4 +609,39 @@ test('questions sent back to the AI come back evened out, merged by their text (
   assert.equal(again.title, 'Cardio 1');
   const selectAll = parseTestReply(reply([question({ stem: 'Select all', correct: ['A', 'C'] })]));
   assert.deepEqual(parseTestReply(packToReply(selectAll)).questions, selectAll.questions);
+});
+
+test('a saved test’s giveaway is evened out in place, and her right answers stay right (SeKLiLDa)', () => {
+  const data = emptyTests();
+  const t = addTest(data, parseTestReply(reply([ADDISON, question({ stem: 'Two' })])), {}, makeId, NOW);
+  const [addison, two] = t.questions;
+  const progress = emptyProgress();
+  const right = takeAndFinish(progress, t, { [addison.id]: [0], [two.id]: [1] });
+  const wrong = takeAndFinish(progress, t, { [addison.id]: [3], [two.id]: [1] });
+  assert.equal(lengthGiveaway(addison), true);
+  const missBefore = progress.misses[addison.id] && { ...progress.misses[addison.id] };
+
+  const fixed = parseTestReply(reply([{
+    stem: ADDISON.stem,
+    choices: ['Low aldosterone raises renin, which stimulates melanocytes', 'Low cortisol raises POMC, which is cleaved into ACTH and MSH', 'High CRH acts directly on melanocyte CRH receptors', 'Low cortisol raises ACTH, which is cleaved into MSH'],
+    correct: 'B',
+    explanation: 'POMC gives ACTH and MSH.',
+    whyWrong: { A: 'Renin does not touch melanocytes.' },
+    topic: 'General',
+  }])).questions;
+  const matches = matchFixed(t.questions, fixed);
+  assert.deepEqual(matches.map((m) => m.question.id), [addison.id], 'only the question it was sent back for');
+  editQuestion(t, progress, addison.id, evenedQuestionInput(matches[0].question, matches[0].fix), TODAY);
+
+  const q = t.questions[0];
+  assert.equal(q.stem, ADDISON.stem);
+  assert.deepEqual(q.correct, [1]);
+  assert.equal(lengthGiveaway(q), false);
+  assert.deepEqual([q.topic, q.system, q.quote], ['Adrenal insufficiency', 'Endocrine', ADDISON.quote], 'kept from the saved question');
+  assert.deepEqual(q.whyWrong, ['Renin does not touch melanocytes.', '', '', '']);
+  assert.equal(scoreAttempt(right, t).right, 1, 'her right answer followed the reworded answer');
+  assert.deepEqual(right.answers[addison.id], [1]);
+  assert.equal(scoreAttempt(wrong, t).right, 0, 'a wrong answer stays wrong (its choice was rewritten)');
+  assert.deepEqual(progress.misses[addison.id] && { ...progress.misses[addison.id] }, missBefore, 'the miss bank is left alone');
+  assert.deepEqual(t.questions[1], two);
 });

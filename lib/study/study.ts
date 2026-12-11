@@ -581,6 +581,37 @@ export function mergeFixedQuestions(pack: ParsedPack, fixed: DraftQuestion[]): {
   return { pack: { ...pack, questions }, replaced };
 }
 
+/**
+ * A saved question evened out by the AI, as an edit (QuestionInput) of the one she has: the
+ * text, topic, system and note quote stay; the choices are the AI's. The right answer is the
+ * same answer reworded, so it carries its history over (her past right answers stay right,
+ * and the miss bank is left alone); the rewritten wrong choices start fresh.
+ */
+export function evenedQuestionInput(old: StudyQuestion, fix: DraftQuestion): QuestionInput {
+  const sameCount = fix.correct.length === old.correct.length;
+  return {
+    stem: old.stem,
+    choices: fix.choices.map((text, i) => {
+      const at = fix.correct.indexOf(i);
+      return { text, why: fix.whyWrong?.[i] ?? '', from: sameCount && at >= 0 ? old.correct[at] : -1 };
+    }),
+    correct: fix.correct,
+    explanation: fix.explanation || old.explanation,
+    topic: fix.topic !== 'General' ? fix.topic : old.topic,
+    system: old.system ?? fix.system,
+    quote: old.quote ?? fix.quote,
+  };
+}
+
+/** Saved questions matched to the AI's evened-out ones by question text. */
+export function matchFixed(questions: StudyQuestion[], fixed: DraftQuestion[]): { question: StudyQuestion; fix: DraftQuestion }[] {
+  const byStem = new Map(fixed.map((q) => [stemKey(q.stem), q]));
+  return questions.flatMap((question) => {
+    const fix = byStem.get(stemKey(question.stem));
+    return fix ? [{ question, fix }] : [];
+  });
+}
+
 export function addTest(data: TestsData, pack: ParsedPack, input: { title?: unknown; course?: unknown; setId?: unknown; difficulty?: unknown }, makeId: () => string, now: string) {
   if (data.tests.length >= LIMITS.tests) throw new StudyInputError('That’s as many tests as one account can keep. Delete some old ones first.');
   const set = data.sets.find((s) => s.id === input.setId);

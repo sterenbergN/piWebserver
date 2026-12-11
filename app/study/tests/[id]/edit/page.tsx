@@ -6,11 +6,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import SignInPrompt from '@/components/journal/SignInPrompt';
 import { useSitePopup } from '@/components/SitePopup';
 import { SignedOut, studyGet, studyPost } from '@/components/study/api';
+import { EvenChoices } from '@/components/study/EvenChoices';
 import { Icon } from '@/components/study/Icon';
 import { InlineMath } from '@/components/study/InlineMath';
 import { QuestionEditor } from '@/components/study/QuestionEditor';
 import { Loading } from '@/components/study/Ui';
-import type { Attempt, StudyTest } from '@/lib/study/study';
+import { evenedQuestionInput, lengthGiveaway, matchFixed, type Attempt, type StudyTest } from '@/lib/study/study';
 
 // Everything in a test, open to change. Each question saves by itself, so fixing one
 // can't lose work on another. This page shows the answers, so it says so if she hasn't
@@ -53,6 +54,9 @@ export default function EditTestPage() {
     if (!words) return numbered;
     return numbered.filter(({ question: q }) => [q.stem, q.topic, q.explanation, ...q.choices].join(' ').toLowerCase().includes(words));
   }, [test, filter]);
+
+  // Questions whose right answer stands out by its length (SeKLiLDa), to even out in place.
+  const giveaways = (test?.questions ?? []).filter(lengthGiveaway);
 
   if (state === 'signed-out') return <div className="sd"><SignInPrompt title="Sign in to edit this test">Your tests are only shown to your account.</SignInPrompt></div>;
   if (state === 'loading') return <div className="sd sd-narrow"><Loading rows={2} /></div>;
@@ -110,6 +114,26 @@ export default function EditTestPage() {
         </div>
       </section>
 
+      {giveaways.length > 0 && (
+        <section className="sd-card">
+          <EvenChoices
+            questions={giveaways}
+            numberOf={(stem) => test.questions.findIndex((q) => q.stem === stem) + 1}
+            apply={async (fixed) => {
+              const matches = matchFixed(giveaways, fixed);
+              if (!matches.length) return 'None of those questions match the ones in this test. Ask the AI to keep each question’s text exactly as it was.';
+              // One at a time, like the editor: each saves by itself, and past answers follow their choices.
+              for (const { question, fix } of matches) await studyPost('edit-question', { testId: id, questionId: question.id, ...evenedQuestionInput(question, fix) });
+              const fresh = await load();
+              const still = fresh.questions.filter(lengthGiveaway).length;
+              setOpen(null);
+              setNotice(`Evened out ${matches.length} question${matches.length === 1 ? '' : 's'}.${still ? ` ${still} still stand${still === 1 ? 's' : ''} out.` : ''}`);
+              return null;
+            }}
+          />
+        </section>
+      )}
+
       <section className="sd-card">
         <div className="sd-card-head">
           <h2>Questions</h2>
@@ -140,6 +164,7 @@ export default function EditTestPage() {
                   <span className="ed-summary">
                     <span className="ed-stem"><InlineMath>{question.stem}</InlineMath></span>
                     <small>{question.correct.map((i) => question.choices[i]).filter(Boolean).map((c, i) => <span key={i}>{i > 0 && ' · '}<InlineMath>{c}</InlineMath></span>)}</small>
+                    {lengthGiveaway(question) && <small className="sd-giveaway">The right answer stands out by its length</small>}
                   </span>
                   <button type="button" className="hb-small-btn" aria-label={`Edit question ${number}`} onClick={() => { setOpen(question.id); setNotice(''); }}><Icon name="pencil" /> Edit</button>
                 </>
