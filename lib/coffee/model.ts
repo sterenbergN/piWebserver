@@ -2,6 +2,8 @@
 // and rules only (shared by the page and the API route), so everything here can be
 // tested and the page can apply a change at once before the server saves it.
 
+import { WHEEL_SIGNALS } from './flavor-wheel';
+
 /** The methods every log starts with. */
 export type BuiltinMethodId =
   | 'v60' | 'chemex' | 'kalita' | 'pourover' | 'aeropress' | 'french-press' | 'immersion' | 'switch' | 'siphon'
@@ -342,14 +344,14 @@ export const TASTE_GROUPS: { label: string; tags: { tag: string; signal: TasteSi
     { tag: 'sweet', signal: 'good' }, { tag: 'balanced', signal: 'good' }, { tag: 'clean', signal: 'good' }, { tag: 'juicy', signal: 'good' },
     { tag: 'bright', signal: 'good' }, { tag: 'syrupy', signal: 'good' }, { tag: 'smooth', signal: 'good' },
   ] },
-  { label: 'Flavour', tags: [
-    { tag: 'fruity', signal: 'flavor' }, { tag: 'berry', signal: 'flavor' }, { tag: 'citrus', signal: 'flavor' }, { tag: 'floral', signal: 'flavor' },
-    { tag: 'chocolatey', signal: 'flavor' }, { tag: 'nutty', signal: 'flavor' }, { tag: 'caramel', signal: 'flavor' }, { tag: 'tea-like', signal: 'flavor' },
-    { tag: 'spicy', signal: 'flavor' }, { tag: 'earthy', signal: 'flavor' },
-  ] },
 ];
+// Flavours are picked on the flavour wheel (flavor-wheel.ts); these groups are the rest.
 
-const SIGNAL_BY_TAG = new Map(TASTE_GROUPS.flatMap((g) => g.tags.map((t) => [t.tag, t.signal] as const)));
+/** Every built-in tag: the groups above and the flavour wheel. Anything else is the person's own. */
+export const BUILT_IN_TASTE_TAGS: ReadonlySet<string> = new Set([...WHEEL_SIGNALS.keys(), ...TASTE_GROUPS.flatMap((g) => g.tags.map((t) => t.tag))]);
+
+// The groups above win where a tag is in both (sweet, sour, bitter, salty mean the same in each).
+const SIGNAL_BY_TAG = new Map([...WHEEL_SIGNALS, ...TASTE_GROUPS.flatMap((g) => g.tags.map((t) => [t.tag, t.signal] as const))]);
 // A few words people type for the same thing.
 const ALIASES: Record<string, TasteSignal> = { acidic: 'under', tart: 'under', underextracted: 'under', 'under-extracted': 'under', burnt: 'over', overextracted: 'over', 'over-extracted': 'over', ashy: 'over', weak: 'weak', strong: 'strong', chalky: 'over', hollow: 'under' };
 export const tasteSignal = (tag: string): TasteSignal => SIGNAL_BY_TAG.get(tag) ?? ALIASES[tag] ?? 'flavor';

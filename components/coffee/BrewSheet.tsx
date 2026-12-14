@@ -4,10 +4,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { brewFromForm, closePour, editPour, formFrom, formProblem, formRatio, pourFields, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
 import {
   brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
-  grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
+  grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, BUILT_IN_TASTE_TAGS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
   roastText,
 } from '@/lib/coffee/model';
 import { lowerKey } from '@/lib/keys';
+import FlavorWheel from './FlavorWheel';
 import { Field, NumberInput, Sheet, Stars } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
 
@@ -378,7 +379,7 @@ export function BeanPicker({ api, value, onChange }: { api: CoffeeApi; value: st
   );
 }
 
-const BUILT_IN_TAGS = new Set(TASTE_GROUPS.flatMap((g) => g.tags.map((t) => t.tag)));
+const BUILT_IN_TAGS = BUILT_IN_TASTE_TAGS;
 
 export function TastePicker({ data, value, onChange }: { data: CoffeeApi['data']; value: string[]; onChange: (tags: string[]) => void }) {
   const [custom, setCustom] = useState('');
@@ -408,13 +409,17 @@ export function TastePicker({ data, value, onChange }: { data: CoffeeApi['data']
         </div>
       ))}
       <div className="cf-taste-group">
+        <span className="cf-pick-label">Flavour</span>
+        <FlavorWheel value={value} onToggle={toggle} />
+      </div>
+      <div className="cf-taste-group">
         <span className="cf-pick-label">Yours</span>
         <div className="cf-chips">
           {extra.map((t) => (
             <button key={t} type="button" className={`cf-chip is-tag${value.includes(t) ? ' is-on' : ''}`} aria-pressed={value.includes(t)} onClick={() => toggle(t)}>{t}</button>
           ))}
           <span className="cf-inline-add">
-            <input type="text" value={custom} maxLength={24} placeholder="Add a note: blueberry…" aria-label="Add your own taste note"
+            <input type="text" value={custom} maxLength={24} placeholder="Add your own: stone fruit…" aria-label="Add your own taste note"
               onChange={(e) => setCustom(e.target.value)}
               onKeyDown={(e) => { if (lowerKey(e) === 'enter') { e.preventDefault(); addCustom(); } }} />
             {custom.trim() && <button type="button" className="cf-mini is-on" onClick={addCustom}>Add</button>}

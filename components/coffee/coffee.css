@@ -263,6 +263,25 @@
 .cf-taste-group { display: grid; grid-template-columns: 4.2rem 1fr; gap: 0.5rem; align-items: start; }
 .cf-taste-group .cf-pick-label { padding-top: 0.4rem; }
 
+/* The flavour wheel: nine families to tap, their flavours opening underneath. */
+.cf-wheel { display: flex; flex-direction: column; gap: 0.6rem; min-width: 0; }
+.cf-wheel-svg { width: min(15rem, 100%); height: auto; align-self: center; touch-action: manipulation; }
+.cf-wheel-slice { cursor: pointer; outline: none; }
+.cf-wheel-slice path { stroke: var(--background); stroke-width: 1.5; transition: opacity 0.15s, transform 0.15s; transform-origin: 0 0; }
+.cf-wheel-slice text { fill: #fff; font-size: 10.5px; font-weight: 650; pointer-events: none; user-select: none; }
+.cf-wheel-slice.is-dim path { opacity: 0.45; }
+.cf-wheel-slice.is-open path, .cf-wheel-slice:hover path { transform: scale(1.035); }
+.cf-wheel-slice:focus-visible path { stroke: var(--cf-accent); stroke-width: 3; }
+.cf-wheel-count circle { fill: #fff; }
+.cf-wheel-count text { fill: #2a1c10; font-size: 9px; font-weight: 750; }
+.cf-wheel-centre { fill: var(--muted); font-size: 10px; font-weight: 600; pointer-events: none; }
+.cf-wheel-family { border-left: 3px solid var(--cf-family); padding: 0.15rem 0 0.15rem 0.65rem; display: flex; flex-direction: column; gap: 0.45rem; }
+.cf-wheel-family-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.cf-wheel-group { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem; }
+.cf-wheel-group-label { font-size: 0.8rem; color: var(--muted); font-weight: 600; margin-right: 0.15rem; }
+.cf-chip.is-tag.is-group { font-weight: 650; }
+.cf-chip.is-tag.is-flavor:not(.is-on) { border-color: color-mix(in srgb, var(--cf-family, var(--cf-accent)) 45%, var(--surface-border)); }
+
 .cf-photo-pick { display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-start; }
 .cf-photo-empty { display: flex; align-items: center; gap: 0.5rem; padding: 0.85rem 1.1rem; border-radius: 12px; border: 1px dashed var(--surface-border); background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .cf-photo-empty:hover { border-color: var(--cf-accent); color: var(--foreground); }
