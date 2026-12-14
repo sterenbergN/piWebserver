@@ -19,6 +19,13 @@ test('noise is ignored and what varies is taken out before grouping', () => {
   assert.ok(isNoise('Uncaught TypeError: Load failed (/_next/static/chunks/a.js:1)'));
   assert.ok(isNoise('ResizeObserver loop completed with undelivered notifications.'));
   assert.ok(!isNoise('TypeError: Cannot read properties of undefined (reading \'map\')'));
+  // Browser extensions' own messaging (the site has none): N6SOtd8-AhJ- came from a Safari extension on an iPhone.
+  assert.ok(isNoise('Unhandled rejection: Error: Invalid call to runtime.sendMessage(). Tab not found.'));
+  assert.ok(isNoise('Unhandled rejection: Error: Could not establish connection. Receiving end does not exist.'));
+  assert.ok(isNoise('Uncaught Error: Extension context invalidated.'));
+  // A rejection carries no file name, so an extension shows only in its stack.
+  assert.ok(isNoise('Unhandled rejection: TypeError: x is not a function', 'TypeError: x is not a function\n    at safari-web-extension://ABC-123/content.js:4:9'));
+  assert.ok(!isNoise('Unhandled rejection: TypeError: x is not a function', 'TypeError: x is not a function\n    at /_next/static/chunks/a.js:1:20'));
   assert.equal(normalizeMessage(hydration.title), 'uncaught error: minified react error ##; visit <url> <chunk>');
   // The same error from another build's chunk groups with it.
   assert.equal(fingerprintOf(hydration), fingerprintOf({ ...hydration, title: hydration.title.replace('0syo_s819fkte', '1abc_x77zzqq') }));

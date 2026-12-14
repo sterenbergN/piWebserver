@@ -37,7 +37,7 @@ async function flush() {
 /** Note a problem for its self-filed ticket. Fire and forget. */
 export function recordAutoIssue(issue: AutoIssue) {
   try {
-    if (issue.source === 'browser' && isNoise(issue.title)) return;
+    if (issue.source === 'browser' && isNoise(issue.title, issue.detail)) return;
     const key = `${fingerprintOf(issue)}|${issue.build ?? ''}|${issue.page ?? ''}`;
     const pending = state.pending.get(key);
     if (pending) pending.count += 1;

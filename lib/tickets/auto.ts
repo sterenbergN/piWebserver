@@ -51,6 +51,8 @@ const NOISE = [
   /^script error\.?$/i,
   /resizeobserver loop/i,
   /(chrome|moz|safari(-web)?)-extension:\/\//i,
+  // Extensions talking to their own background page: the site has no runtime messaging of its own.
+  /\bruntime\.(sendMessage|connect)\b|extension context invalidated|receiving end does not exist/i,
   /^(typeerror: )?(failed to fetch|load failed|networkerror when attempting to fetch resource\.?)$/i,
   /network ?error/i,
   /aborterror|the (operation|user) aborted|signal is aborted|cancell?ed/i,
@@ -58,10 +60,16 @@ const NOISE = [
   /__gcrweb|webkit\.messagehandlers|instagram|fb_?iab/i,
 ];
 
-/** Noise, looking past the wrappers a browser puts round it ("Uncaught …", "Unhandled rejection: …"). */
-export function isNoise(message: string) {
+/** Where a stack shows the error was thrown by a browser extension, not the site. */
+export const EXTENSION_URL = /(chrome|moz|safari(-web)?)-extension:\/\//i;
+
+/**
+ * Noise, looking past the wrappers a browser puts round it ("Uncaught …", "Unhandled rejection: …").
+ * `detail` is the stack, when there is one: a rejection has no file name, so an extension's shows only there.
+ */
+export function isNoise(message: string, detail?: string) {
   const bare = message.trim().replace(/^(unhandled rejection: |uncaught (in promise )?)/i, '').replace(/\s*\([^)]*:\d+\)$/, '');
-  return NOISE.some((re) => re.test(bare) || re.test(message.trim()));
+  return NOISE.some((re) => re.test(bare) || re.test(message.trim())) || EXTENSION_URL.test(detail ?? '');
 }
 
 /** The message with what varies taken out (addresses, ids, numbers, chunk names), for grouping. */
