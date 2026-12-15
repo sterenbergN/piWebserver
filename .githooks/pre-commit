@@ -21,6 +21,7 @@ if [ -n "$lint" ]; then
 fi
 
 echo "pre-commit: unit tests"
-npm test --silent > .git/pre-commit-tests.log 2>&1 || { tail -40 .git/pre-commit-tests.log; fail "unit tests"; }
-grep -E '^# (pass|fail)' .git/pre-commit-tests.log
+log="$(git rev-parse --git-dir)/pre-commit-tests.log"
+npm test --silent > "$log" 2>&1 || { tail -40 "$log"; fail "unit tests"; }
+grep -E "^# (pass|fail)" "$log"
 exit 0
