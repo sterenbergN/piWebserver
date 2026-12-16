@@ -23,6 +23,50 @@ export const DEFAULT_SPYFALL_LOCATIONS: SpyfallLocation[] = [
   { name: 'Amusement Park', emoji: '🎢', roles: ['Ride Operator', 'Mascot in Costume', 'Funnel Cake Chef', 'Thrill Seeker', 'Carnival Barker', 'Lost & Found Clerk', 'Line Cutter'] },
 ];
 
+/**
+ * The Faker's tasks, tagged with the category everyone sees (the Faker too): "[Category] task".
+ * Untagged tasks still work: lib/party/games/the-faker.ts (parseFakerTask) works the category
+ * out from the wording. Every task has answers that differ between people, so the Faker can blend in.
+ */
+export const DEFAULT_FAKER_TASKS: string[] = [
+  '[Hands up] Raise your hand if you have ever broken a bone.',
+  '[Hands up] Raise your hand if you have peed in a pool.',
+  '[Hands up] Raise your hand if you have gone skydiving.',
+  '[Hands up] Raise your hand if you have ever eaten a bug.',
+  '[Hands up] Raise your hand if you have a tattoo.',
+  '[Hands up] Raise your hand if you have ever cried at a movie.',
+  '[Hands up] Raise your hand if you have ever been on TV.',
+  '[Hands up] Raise your hand if you can whistle.',
+  '[Hands up] Raise your hand if you have ever fallen asleep in public.',
+  '[Hands up] Raise your hand if you still sleep with a stuffed animal.',
+  '[Point at someone] Point to the person most likely to survive a zombie apocalypse.',
+  '[Point at someone] Point to the person you think is the smartest in the room.',
+  '[Point at someone] Point to the person who takes the longest to get ready.',
+  '[Point at someone] Point to the person most likely to get arrested.',
+  '[Point at someone] Point to the person who is the worst driver.',
+  '[Point at someone] Point to the person most likely to become internet famous.',
+  '[Point at someone] Point to the person you would want on your trivia team.',
+  '[Point at someone] Point to the person most likely to cry at a wedding.',
+  '[Hold up fingers] Hold up the number of speeding tickets you have had.',
+  '[Hold up fingers] Hold up how many cups of coffee you had today.',
+  '[Hold up fingers] Hold up how many siblings you have.',
+  '[Hold up fingers] Hold up how many days a week you work out.',
+  '[Hold up fingers] Hold up how many hours of sleep you got last night.',
+  '[Hold up fingers] Rate pineapple on pizza from 0 to 10 on your fingers.',
+  '[Hold up fingers] Hold up how many countries you have visited (max 10).',
+  '[Make a face] Make a face that shows how you feel about spicy food.',
+  '[Make a face] Make a face that shows how you feel about your boss.',
+  '[Make a face] Make a face that shows how you feel about waking up early.',
+  '[Make a face] Make a face that shows how you feel about Mondays.',
+  '[Make a face] Make the face you make when you step on a LEGO.',
+  '[Make a face] Make a face that shows how you feel about camping.',
+  '[Thumbs up or down] Thumbs up or down: cereal is a soup.',
+  '[Thumbs up or down] Thumbs up or down: you would go to space if offered a seat.',
+  '[Thumbs up or down] Thumbs up or down: socks with sandals.',
+  '[Thumbs up or down] Thumbs up or down: you have texted the wrong person something embarrassing.',
+  '[Thumbs up or down] Thumbs up or down: a hot dog is a sandwich.',
+];
+
 export const DEFAULT_HERD_PROMPTS: string[] = [
   'What is the best dipping sauce?',
   'Name a fruit you would never eat whole like an apple.',
