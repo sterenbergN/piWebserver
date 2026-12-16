@@ -30,6 +30,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.tally = hd.tally;
         out.answers = hd.answers;
         out.quipLash = hd.quipLash;
+        out.forfeit = hd.forfeit ?? null;
       }
       break;
     case 'the-faker':

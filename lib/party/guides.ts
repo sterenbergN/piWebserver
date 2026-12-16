@@ -21,7 +21,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '⚡',
     tagline: 'Head-to-head comedy prompts',
     players: '3–8 Players',
-    rounds: '1–3 Rounds',
+    rounds: '1–5 Rounds (3 by default)',
     goal: 'Write funnier answers than your rival to win the room’s votes.',
     steps: [
       'Type short, funny answers to 2 prompts on your phone.',
@@ -30,10 +30,11 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     ],
     scoring: [
       '+500 pts for every vote your answer wins',
-      '+1,000 pts QuipLash bonus for a clean sweep of 3+ votes',
+      'QuipLash! +250 pts per vote when every voter picks your answer',
+      '+500 pts win by forfeit when your rival doesn’t answer',
       '+250 pts Audience Favorite bonus',
     ],
-    tip: 'Stuck? Tap "🎲 Safety Quip" to auto-fill a joke before time runs out.',
+    tip: 'Stuck? Tap "🛟 Safety quip" to fill in a joke before time runs out.',
   },
   'the-faker': {
     id: 'the-faker',

@@ -62,14 +62,20 @@ test('quip clash rejects blank answers and votes for non-authors', async () => {
   await quipClashLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', promptIndex: 0, answer: '   ' });
   assert.equal(state.playerData.p0.answers[0], '');
 
-  await quipClashLogic.processAction(state, 'host', { type: 'FORCE_VOTING' });
+  for (const pid of state.playerOrder) {
+    for (const i of [0, 1]) await quipClashLogic.processAction(state, pid, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `${pid}-${i}` });
+  }
+  assert.equal(state.phase, 'VOTING');
   const owners: string[] = state.gameData.promptOwners[0];
   const voter = state.playerOrder.find((pid) => !owners.includes(pid))!;
-  await quipClashLogic.processAction(state, voter, { type: 'SUBMIT_VOTE', votedForId: voter });
-  assert.equal(state.phase, 'VOTING', 'a vote for a non-author is ignored');
-  await quipClashLogic.processAction(state, voter, { type: 'SUBMIT_VOTE', votedForId: owners[0] });
+  await quipClashLogic.processAction(state, voter, { type: 'SUBMIT_VOTE', slot: 'c' });
+  assert.equal(state.phase, 'VOTING', 'a vote must name one of the two slots');
+  await quipClashLogic.processAction(state, owners[1], { type: 'SUBMIT_VOTE', slot: 'a' });
+  assert.equal(state.phase, 'VOTING', 'an author can\'t vote on their own matchup');
+  const slot = state.gameData.slots[0].indexOf(owners[0]) === 0 ? 'a' : 'b';
+  await quipClashLogic.processAction(state, voter, { type: 'SUBMIT_VOTE', slot });
   assert.equal(state.phase, 'ROUND_RESULTS');
-  assert.equal(state.players[owners[0]].score, 500);
+  assert.equal(state.players[owners[0]].score, 500 + 250, 'one vote, and the only voter makes it a clean sweep');
 });
 
 test('bracket battles pairs prompt partners and bars them from voting on their own match', async () => {
@@ -131,9 +137,11 @@ test('normalizePrompts trims, de-duplicates and drops incomplete trivia', () => 
 test('audience: full rooms offer the audience, and audience votes only count in open polls', async () => {
   await savePrompts(normalizePrompts({ quipClash: ['a', 'b', 'c'], theFaker: ['x'], bracketBattles: ['y'] }));
   const { roomCode, hostId } = await engine.createRoom('quip-clash');
+  const playerKeys: string[] = [];
   for (let i = 0; i < engine.MAX_PLAYERS; i++) {
     const r = await engine.joinRoom(roomCode, `P${i}`);
     assert.ok('playerId' in r);
+    playerKeys.push(r.playerId);
   }
   const full = await engine.joinRoom(roomCode, 'Late');
   assert.ok('error' in full && full.audienceAvailable);
@@ -147,12 +155,15 @@ test('audience: full rooms offer the audience, and audience votes only count in 
   assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: 'x' })).success, false);
 
   await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
-  await engine.processAction(roomCode, hostId, { type: 'FORCE_VOTING' });
+  for (const k of playerKeys) {
+    for (const i of [0, 1]) await engine.processAction(roomCode, k, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `answer ${i}` });
+  }
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'VOTING');
-  const owner = state.gameData.promptOwners[0][0];
-  assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: 'nobody' })).success, false);
-  assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: owner })).success, true);
+  // The audience votes for a slot; the author behind it gets the bonus.
+  const owner = state.gameData.slots[0][0];
+  assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: owner })).success, false, 'not by player id');
+  assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: 'a' })).success, true);
 
   const before = state.players[owner].score;
   await engine.processAction(roomCode, hostId, { type: 'FORCE_NEXT_VOTE' });
@@ -224,6 +235,7 @@ test('in-session profile updates, leaving rooms, closing rooms, and disconnected
   const p1 = (await engine.joinRoom(roomCode, 'Alice', { avatar: '🦊' })) as { playerId: string };
   const p2 = (await engine.joinRoom(roomCode, 'Bob', { avatar: '🐸' })) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara', { avatar: '🐼' })) as { playerId: string };
+  const p4 = (await engine.joinRoom(roomCode, 'Dee', { avatar: '🦉' })) as { playerId: string };
   const aud = (await engine.joinRoom(roomCode, 'Spec', { asAudience: true })) as { playerId: string };
 
   // Seat validation works for player, audience, and host
@@ -249,11 +261,11 @@ test('in-session profile updates, leaving rooms, closing rooms, and disconnected
   await engine.processAction(roomCode, hostId, { type: 'SET_QUIP_ROUNDS', rounds: 2 });
   await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
 
-  // p3 leaves mid-game: their key is revoked and p1 + p2 submitting advances without waiting on p3
+  // p3 leaves mid-game: their key is revoked and the others submitting advances without waiting on p3
   assert.equal((await engine.processAction(roomCode, p3.playerId, { type: 'LEAVE_ROOM' })).success, true);
   assert.equal((await engine.checkRoomSeat(roomCode, { playerKey: p3.playerId })).valid, false);
 
-  for (const key of [p1.playerId, p2.playerId]) {
+  for (const key of [p1.playerId, p2.playerId, p4.playerId]) {
     await engine.processAction(roomCode, key, { type: 'SUBMIT_ANSWER', promptIndex: 0, answer: 'a0' });
     await engine.processAction(roomCode, key, { type: 'SUBMIT_ANSWER', promptIndex: 1, answer: 'a1' });
   }
@@ -1714,6 +1726,10 @@ test('Quip Clash settings.rounds and VIP gating reject non-VIP host actions', as
   assert.equal(state.phase, 'PROMPTING');
   assert.equal(state.gameData.targetRounds, 2);
 
+  // VipHost and Guest2 share the first prompt; Guest1 answers nothing.
+  for (const k of [vip.playerId, p3.playerId]) {
+    for (const i of [0, 1]) await engine.processAction(roomCode, k, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `a${i}` });
+  }
   const p2Skip = await engine.processAction(roomCode, p2.playerId, { type: 'FORCE_VOTING' });
   assert.equal(p2Skip.success, false);
   assert.equal((await engine.processAction(roomCode, vip.playerId, { type: 'FORCE_VOTING' })).success, true);
@@ -1996,7 +2012,10 @@ test('Player SSE buildPlayerPayload strips hostData and masks secret voting info
   state.vipId = 'p0';
   state.players.p0.isVip = true;
   await quipClashLogic.onStart(state);
-  await quipClashLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', promptIndex: 0, answer: 'Joke A' });
+  // p0 and p2 share the first prompt; p1 votes on it.
+  for (const pid of ['p0', 'p2']) {
+    for (const i of [0, 1]) await quipClashLogic.processAction(state, pid, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `Joke ${pid} ${i}` });
+  }
   await quipClashLogic.processAction(state, 'host', { type: 'FORCE_VOTING' });
 
   const nonVipPayload = buildPlayerPayload(state, 'p1') as Record<string, any>;
@@ -2022,6 +2041,9 @@ test('Quip Clash keeps hostData.round and hostData.totalRounds as actual rounds 
   assert.equal(state.hostData.round, 1);
   assert.equal(state.hostData.totalRounds, 1);
 
+  for (const pid of state.playerOrder) {
+    for (const i of [0, 1]) await quipClashLogic.processAction(state, pid, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `${pid}-${i}` });
+  }
   await quipClashLogic.processAction(state, 'host', { type: 'FORCE_VOTING' });
   assert.equal(state.phase, 'VOTING');
   assert.equal(state.hostData.round, 1);
