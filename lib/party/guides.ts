@@ -103,16 +103,16 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     rounds: '4 Races',
     goal: 'Place live bets while horses race down the track before betting closes.',
     steps: [
-      'While the race runs, tap a horse’s WIN, PLACE, or SHOW slot (up to 5 bets).',
-      'Get your bets in before the leader hits the red line and betting closes.',
+      'While the race runs, tap a horse’s WIN, PLACE, or SHOW slot (up to 5 bets). Each button shows what it pays right now.',
+      'The odds are live: early bets pay best, and they drop when the leading horse reaches 4, 8 and 11. Betting closes at the red line.',
       'Horses move whenever 2d6 rolls their number — roll twice in a row for a 🔥 Bonus!',
     ],
     scoring: [
-      'A winning bet pays its multiplier × $100 · a losing bet costs $100',
-      'Prop bet: +$150 if you call it, −$50 if you don’t',
-      'Your bankroll (never below $0) is added to the Session Leaderboard',
+      'Every bet stakes $100: it pays what its button showed when you placed it, or loses the $100',
+      'Prop bet: same deal, priced live for YES and NO',
+      'Your race money can go below $0 — a losing bet always costs you — and it’s added to the Session Leaderboard',
     ],
-    tip: 'Horses 6, 7 & 8 roll most often, while 2/3 & 11/12 have huge payout odds!',
+    tip: 'Bet early: opening odds win money on average, and the last-call odds lose it.',
   },
   'spyfall': {
     id: 'spyfall',

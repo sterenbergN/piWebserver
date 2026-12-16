@@ -1876,81 +1876,20 @@ test('The Faker rotates fakerId each round across active players', async () => {
   assert.notEqual(f3, f1, 'Round 3 picks an unused active player when available');
 });
 
-test('Ready Set Bet respects bettingClosed on prop bets and counts 2/3 & 11/12 in odd/even props', async () => {
+test('Ready Set Bet respects bettingClosed on prop bets', async () => {
+  // Prop payouts and the odd/even groups are covered in tests/party-bet.test.ts.
   const { readySetBetLogic } = await import('./games/ready-set-bet');
   const state = makeState('ready-set-bet', 2);
   await readySetBetLogic.onStart(state);
 
-  // When bettingClosed is true, prop bets are rejected
   state.gameData.bettingClosed = true;
   await readySetBetLogic.processAction(state, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
   assert.equal(state.gameData.propBetAnswers.p0, undefined, 'prop bet ignored after bettingClosed');
 
-  // When open, accept and pay out when 2/3 or 11/12 wins odd_win / even_win
   state.gameData.bettingClosed = false;
   await readySetBetLogic.processAction(state, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
-  await readySetBetLogic.processAction(state, 'p1', { type: 'SUBMIT_PROP_BET', choice: true });
-  state.gameData.propBet = { id: 'odd_win', desc: 'Will the winner be an odd numbered horse?' };
-  state.gameData.positions['2/3'] = 16;
-  state.gameData.positions['5'] = 15;
-  state.gameData.positions['7'] = 15;
-  state.gameData.finishers = ['2/3', '5', '7'];
-  // Trigger race finish by advancing final finisher tick via internal helper path: simulate 3rd finisher crossing
-  state.gameData.finishers = ['2/3', '5'];
-  // Re-test via direct RACE_TICK would roll dice; test even_win / odd_win payout via a controlled 3rd finisher tick if needed,
-  // or verify through full state transition: set all horses except '4' behind, wait — easier: roll until 3rd crosses?
-  // Even cleaner: set two finishers and check finishRace through any 3rd finisher reaching finish on next RACE_TICK?
-  // Wait: rollDice is random, so set EVERY horse >= 15 and finishers = ['2/3', '11/12']? Let's set all non-finishers >= 15!
-  // Set all non-finisher horses to TRACK_LENGTH (15) so the next non-finisher roll finishes the race
-  for (const h of ['4', '5', '6', '7', '8', '9', '10', '11/12']) state.gameData.positions[h] = 15;
-  for (let t = 0; t < 60 && state.phase === 'RACING'; t++) {
-    await readySetBetLogic.processAction(state, 'host', { type: 'RACE_TICK' });
-  }
-  assert.equal(state.phase, 'RACE_RESULTS');
-  assert.equal(state.gameData.money.p0, 150, '2/3 winning satisfies odd_win and awards +$150');
-
-  // Test 11/12 with even_win (plus confirm incorrect prop choice pays nothing)
-  const state2 = makeState('ready-set-bet', 2);
-  await readySetBetLogic.onStart(state2);
-  await readySetBetLogic.processAction(state2, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
-  await readySetBetLogic.processAction(state2, 'p1', { type: 'SUBMIT_PROP_BET', choice: false });
-  state2.gameData.propBet = { id: 'even_win', desc: 'Will the winner be an even numbered horse?' };
-  state2.gameData.positions['11/12'] = 16;
-  state2.gameData.finishers = ['11/12', '5'];
-  for (const h of ['2/3', '4', '6', '7', '8', '9', '10']) state2.gameData.positions[h] = 15;
-  for (let t = 0; t < 60 && state2.phase === 'RACING'; t++) {
-    await readySetBetLogic.processAction(state2, 'host', { type: 'RACE_TICK' });
-  }
-  assert.equal(state2.phase, 'RACE_RESULTS');
-  assert.equal(state2.gameData.money.p0, 150, '11/12 winning satisfies even_win and awards +$150');
-  assert.equal(state2.gameData.money.p1, 0, 'false choice loses prop bet (clamped to $0)');
-
-  // Test 11/12 with odd_win and 2/3 with even_win (combined horses cover both parities)
-  const state3 = makeState('ready-set-bet', 1);
-  await readySetBetLogic.onStart(state3);
-  await readySetBetLogic.processAction(state3, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
-  state3.gameData.propBet = { id: 'odd_win', desc: 'Will the winner be an odd numbered horse?' };
-  state3.gameData.positions['11/12'] = 16;
-  state3.gameData.finishers = ['11/12', '4'];
-  for (const h of ['2/3', '5', '6', '7', '8', '9', '10']) state3.gameData.positions[h] = 15;
-  for (let t = 0; t < 60 && state3.phase === 'RACING'; t++) {
-    await readySetBetLogic.processAction(state3, 'host', { type: 'RACE_TICK' });
-  }
-  assert.equal(state3.phase, 'RACE_RESULTS');
-  assert.equal(state3.gameData.money.p0, 150, '11/12 winning satisfies odd_win');
-
-  const state4 = makeState('ready-set-bet', 1);
-  await readySetBetLogic.onStart(state4);
-  await readySetBetLogic.processAction(state4, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
-  state4.gameData.propBet = { id: 'even_win', desc: 'Will the winner be an even numbered horse?' };
-  state4.gameData.positions['2/3'] = 16;
-  state4.gameData.finishers = ['2/3', '7'];
-  for (const h of ['4', '5', '6', '8', '9', '10', '11/12']) state4.gameData.positions[h] = 15;
-  for (let t = 0; t < 60 && state4.phase === 'RACING'; t++) {
-    await readySetBetLogic.processAction(state4, 'host', { type: 'RACE_TICK' });
-  }
-  assert.equal(state4.phase, 'RACE_RESULTS');
-  assert.equal(state4.gameData.money.p0, 150, '2/3 winning satisfies even_win');
+  assert.equal(state.gameData.propBetAnswers.p0.choice, true);
+  assert.equal(state.gameData.propBetAnswers.p0.pays, state.gameData.odds.prop[0], 'priced at the live YES odds');
 });
 
 test('Herd Mentality clears Pink Cow when outlier joins majority or tie breaks', async () => {

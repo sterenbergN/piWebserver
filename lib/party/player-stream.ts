@@ -67,12 +67,12 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'ready-set-bet':
       if (phase === 'RACING' || phase === 'RACE_RESULTS') {
-        out.positions = hd.positions;
-        out.trackLength = hd.trackLength;
-        out.lastRoll = hd.lastRoll;
-        out.commentary = hd.commentary;
-        out.finishers = hd.finishers;
-        out.bettingClosed = hd.bettingClosed;
+        for (const k of [
+          'positions', 'trackLength', 'redLine', 'lastRoll', 'lastRollHorse', 'bonus', 'commentary', 'finishers',
+          'bettingClosed', 'odds', 'priceStep', 'stepName', 'nextStepAt', 'raceNumber', 'totalRaces', 'propResult',
+        ]) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
       }
       break;
     case 'spyfall':
