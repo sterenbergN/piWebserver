@@ -4,12 +4,13 @@ import { useEffect, useRef, useState } from 'react';
 import { useWakeLock } from '@/components/useWakeLock';
 import { line, loadPrefs, partyAudio, type Mood, type SoundPrefs } from './audio';
 import { TEAMS } from '@/lib/party/clue-words';
+import { gameStandings } from '@/lib/party/awards';
 
 // Presentation layer for the TV: music, sound effects, a narrator, round title
 // cards, flying reactions and a live scoreboard. It only watches game state;
 // the games themselves are unchanged.
 
-type Player = { id: string; name: string; score: number; avatar?: string; avatarColor: string; connected?: boolean };
+type Player = { id: string; name: string; score: number; avatar?: string; avatarColor: string; connected?: boolean; left?: boolean };
 type Reaction = { id: number; from: string; emoji: string; at: number };
 type HostState = {
   gameType: string;
@@ -17,8 +18,9 @@ type HostState = {
   players: Record<string, Player>;
   playerOrder: string[];
   hostData: any;
+  /** The TV gets only lobby settings and the scores each player started this game with. */
+  gameData?: { baseScores?: Record<string, number> };
   paused?: unknown;
-  reactions?: Reaction[];
 };
 
 export const GAME_TITLES: Record<string, { title: string; tagline: string; color: string }> = {
@@ -232,8 +234,12 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     }
   }
   if (state.phase === 'FINAL_RESULTS') {
-    const top = Object.values(state.players).sort((a, b) => b.score - a.score)[0];
-    return { card: { title: 'Final Results' }, sfx: 'drumroll', say: top ? line(['And the winner is… {name}!', 'Your champion: {name}!'], { name: top.name }) : '' };
+    // This game's winner (its points, not the session's running total); a shared first place is a tie.
+    const winners = gameStandings(state.players, state.playerOrder, state.gameData?.baseScores).filter((r) => r.place === 1);
+    const say = winners.length > 1
+      ? `It’s a tie! ${names(state, winners.map((r) => r.id))} share the win!`
+      : winners.length ? line(['And the winner is… {name}!', 'Your champion: {name}!'], { name: state.players[winners[0].id].name }) : '';
+    return { card: { title: 'Final Results' }, sfx: 'drumroll', say };
   }
   return {};
 }
@@ -471,7 +477,8 @@ export function ScoreTicker({ players, order }: { players: Record<string, Player
     }
   }, [players, order]);
 
-  const ranked = [...order].filter((id) => players[id]).sort((a, b) => players[b].score - players[a].score);
+  // Players who left mid-game stay in state for names in results, but not on the strip.
+  const ranked = [...order].filter((id) => players[id] && !players[id].left).sort((a, b) => players[b].score - players[a].score);
   return (
     <div className="party-score-ticker">
       {ranked.map((id, i) => {

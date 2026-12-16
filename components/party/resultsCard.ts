@@ -4,7 +4,8 @@
 export type ResultsCardData = {
   gameName: string;
   roomCode: string;
-  standings: { name: string; score: number; color: string }[];
+  /** In finishing order. `score` is this game's points; `total` the session's, if it differs; tied players share a `place`. */
+  standings: { name: string; score: number; color: string; place?: number; total?: number }[];
   awards: { emoji: string; title: string; detail: string; names: string[] }[];
 };
 
@@ -41,26 +42,31 @@ export async function renderResultsCard(data: ResultsCardData): Promise<Blob> {
 
   // Podium: top three, winner in the middle and tallest.
   const podium = [data.standings[1], data.standings[0], data.standings[2]];
-  const heights = [200, 280, 150];
-  const medals = ['🥈', '🥇', '🥉'];
+  const heights = [280, 200, 150]; // by place
+  const medals = ['🥇', '🥈', '🥉'];
   const colW = 280;
   const baseY = 620;
   podium.forEach((p, i) => {
     if (!p) return;
     const x = W / 2 + (i - 1) * (colW + 20);
-    const h = heights[i];
+    const place = Math.min(p.place ?? [2, 1, 3][i], 3);
+    const h = heights[place - 1];
     ctx.fillStyle = p.color;
     ctx.globalAlpha = 0.85;
     ctx.fillRect(x - colW / 2, baseY - h, colW, h);
     ctx.globalAlpha = 1;
     ctx.font = font(400, 72);
-    ctx.fillText(medals[i], x, baseY - h - 90);
+    ctx.fillText(medals[place - 1], x, baseY - h - 90);
     ctx.fillStyle = '#ffffff';
     ctx.font = font(800, 40);
     ctx.fillText(fitText(ctx, p.name, colW - 20), x, baseY - h - 30);
     ctx.fillStyle = '#0b0b12';
     ctx.font = font(900, 44);
     ctx.fillText(String(p.score), x, baseY - h + 60);
+    if (p.total !== undefined) {
+      ctx.font = font(700, 26);
+      ctx.fillText(`${p.total} total`, x, baseY - h + 100);
+    }
   });
 
   // Everyone else, compactly.
@@ -68,7 +74,7 @@ export async function renderResultsCard(data: ResultsCardData): Promise<Blob> {
   ctx.font = font(600, 28);
   ctx.fillStyle = 'rgba(255,255,255,0.75)';
   if (rest.length) {
-    const line = rest.map((p, i) => `${i + 4}. ${p.name} ${p.score}`).join('   ');
+    const line = rest.map((p, i) => `${p.place ?? i + 4}. ${p.name} ${p.score}`).join('   ');
     ctx.fillText(fitText(ctx, line, W - 120), W / 2, baseY + 60);
   }
 

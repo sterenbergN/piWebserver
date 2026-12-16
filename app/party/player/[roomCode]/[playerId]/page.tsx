@@ -25,6 +25,9 @@ import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, GAME_INFO, gameLabel } from '@/lib/party/catalog';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import { GameType } from '@/lib/party/types';
+import { gameStandings, ordinal } from '@/lib/party/awards';
+import { formatClock } from '@/lib/party/pause';
+import { useAutoAdvanceFallback, usePartyStream } from '@/components/party/usePartyStream';
 
 const GAME_NAMES = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g.name])) as Record<string, string>;
 
@@ -70,15 +73,12 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [hostId, setHostId] = useState<string | null>(null);
   const [showQr, setShowQr] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const [showLobbySteps, setShowLobbySteps] = useState(false);
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
-  const [reconnecting, setReconnecting] = useState(false);
   const [sendError, setSendError] = useState('');
-  const autoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useImmersive('party-phone');
 
@@ -98,18 +98,10 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     }).catch(() => { /* the game goes on either way */ });
   }, [studyAnswer]);
 
-  // Detect VIP host token from URL or localStorage
+  // Keep the host token this phone created the room with: rejoining with it takes VIP back.
   useEffect(() => {
     const qHost = searchParams.get('hostId');
-    if (qHost) {
-      setHostId(qHost);
-      try { localStorage.setItem('host_' + roomCode, qHost); } catch { /* ignore */ }
-    } else {
-      try {
-        const saved = localStorage.getItem('host_' + roomCode);
-        if (saved) setHostId(saved);
-      } catch { /* ignore */ }
-    }
+    if (qHost) try { localStorage.setItem('host_' + roomCode, qHost); } catch { /* ignore */ }
   }, [roomCode, searchParams]);
 
   // Prompt packs for VIP lobby controls
@@ -140,24 +132,16 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     !!state && (inputPhases.includes(state.data?.phase) || (state.data?.phase === 'KILLING_FLOOR' && state.data?.isOnFloor))
   );
 
-  useEffect(() => {
-    const sse = new EventSource(`/api/party/stream/player?roomCode=${roomCode}&playerId=${playerId}`);
-    sse.onopen = () => setReconnecting(false);
-    sse.onerror = () => setReconnecting(true);
-    sse.onmessage = (event) => {
-      let data: any;
-      try { data = JSON.parse(event.data); } catch { return; }
-      setReconnecting(false);
+  const { reconnecting, epoch } = usePartyStream(`/api/party/stream/player?roomCode=${roomCode}&playerId=${playerId}`, {
+    onData: (data) => {
       if (data.error) {
         try { localStorage.removeItem('partyLastPlayed'); } catch { /* ignore */ }
         setError(data.error);
-        sse.close();
       } else {
         setState(data);
       }
-    };
-    return () => sse.close();
-  }, [roomCode, playerId]);
+    },
+  });
 
   const sendAction = async (action: any): Promise<boolean> => {
     try {
@@ -177,13 +161,14 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
 
   const sendHostAction = useCallback(async (action: any): Promise<boolean> => {
     if (!isVipPlayer) return false;
-    const credential = hostId || playerId;
-    if (!credential) return false;
+    // The VIP acts with their own player key (the server lets the VIP's key do host actions). The
+    // host token is only kept to claim VIP back on rejoining, never used to act or to watch the
+    // TV's stream, so a VIP who has handed the role on can't keep acting as host.
     try {
       const res = await fetch('/api/party/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomCode, playerId: credential, action }),
+        body: JSON.stringify({ roomCode, playerId, action }),
       });
       if (res.ok) { setSendError(''); return true; }
       const data = await res.json().catch(() => ({}));
@@ -192,20 +177,22 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       setSendError('Connection problem — try again');
     }
     return false;
-  }, [roomCode, hostId, playerId, isVipPlayer]);
+  }, [roomCode, playerId, isVipPlayer]);
 
-  // Fallback client auto-advance timer for VIP hosts
-  const autoAdvanceAt = state?.autoAdvanceAt ?? state?.hostData?.autoAdvanceAt;
-  const autoAdvanceAction = state?.autoAdvanceAction ?? state?.hostData?.autoAdvanceAction;
+  // Fallback client auto-advance timer for VIP hosts (retried, and re-armed when the stream reconnects).
+  const autoAdvanceAt = state?.autoAdvanceAt ?? null;
+  const autoAdvanceAction = state?.autoAdvanceAction ?? null;
+  useAutoAdvanceFallback(autoAdvanceAt, autoAdvanceAction, sendHostAction, { enabled: isVipPlayer, epoch });
+
+  // A short note when the VIP controls change hands (phones-only rooms).
+  const vipNotice = state?.vipNotice as { id: string; name: string; reason: string; at: number } | null | undefined;
+  const [shownNotice, setShownNotice] = useState<typeof vipNotice>(null);
   useEffect(() => {
-    if (!isVipPlayer || !autoAdvanceAt || !autoAdvanceAction) return;
-    const delay = Math.max(autoAdvanceAt - Date.now(), 250);
-    if (autoTimerRef.current) clearTimeout(autoTimerRef.current);
-    autoTimerRef.current = setTimeout(() => {
-      sendHostAction({ type: autoAdvanceAction, deadline: autoAdvanceAt });
-    }, delay);
-    return () => { if (autoTimerRef.current) clearTimeout(autoTimerRef.current); };
-  }, [isVipPlayer, autoAdvanceAt, autoAdvanceAction, sendHostAction]);
+    if (!vipNotice || Date.now() - vipNotice.at > 15_000) return;
+    setShownNotice(vipNotice);
+    const t = setTimeout(() => setShownNotice((n) => (n?.at === vipNotice.at ? null : n)), 7000);
+    return () => clearTimeout(t);
+  }, [vipNotice?.at]);
 
   const handleCloseRoomAsVip = async () => {
     await sendHostAction({ type: 'CLOSE_ROOM' });
@@ -233,7 +220,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
 
   const me = state.me;
   const isVip = Boolean(me && ((state?.vipId && me.id === state.vipId) || me.isVip === true));
-  const vipHostToken = isVip ? (hostId || playerId) : null;
+  const vipHostToken = isVip ? playerId : null;
   const pd = state.data;
   const hd = state.publicData || state.hostData || {};
   const myScore = pd?.money !== undefined ? pd.money : (state.players?.[me.id]?.score ?? 0);
@@ -241,7 +228,6 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const others = activePlayers.filter((p) => p.id !== me.id);
   const takenAvatars = others.map((p) => p.avatar).filter(Boolean) as string[];
   const standings = [...activePlayers].sort((a, b) => b.score - a.score);
-  const myRank = standings.findIndex((p) => p.id === me.id) + 1;
   const waitingOthers = (state.waitingOn || []).filter((n: string) => n !== me.name);
 
   const isPlaying = state.phase !== 'LOBBY' && state.phase !== 'FINAL_RESULTS';
@@ -250,7 +236,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     : (state.autoAdvanceAction ?? hd?.autoAdvanceAction);
   const canSkip = isVip && isPlaying && skipAction && skipAction !== 'RACE_TICK';
   const paused = !!state.paused;
-  const canPause = isVip && isPlaying && state.gameType === 'trivia-death' && (paused || autoAdvanceAt);
+  const canPause = isVip && isPlaying && (paused || state.pausable);
   const currentGameInfo = ALL_GAMES.find((g) => g.id === state.gameType) || ALL_GAMES[0];
   const PACK_LIST_KEY: Record<string, string> = {
     'quip-clash': 'quipClash',
@@ -328,7 +314,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                 <div style={{ width: `${pct}%`, height: '100%', background: pct < 25 ? 'var(--party-red)' : 'var(--party-cyan)', transition: 'width 0.25s linear' }} />
               </div>
               <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '0.9rem', color: pct < 25 ? 'var(--party-red)' : 'var(--party-text)' }}>
-                {Math.ceil(secondsLeft)}s
+                {formatClock(secondsLeft)}
               </span>
             </div>
           )}
@@ -378,6 +364,13 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       {reconnecting && (
         <div role="status" style={{ background: 'var(--party-yellow)', color: '#000', textAlign: 'center', fontWeight: 700, fontSize: '0.85rem', padding: '0.35rem' }}>
           Reconnecting…
+        </div>
+      )}
+      {shownNotice && (
+        <div role="status" style={{ background: 'rgba(6, 182, 212, 0.18)', borderBottom: '1px solid var(--party-cyan)', color: 'var(--party-cyan)', textAlign: 'center', fontWeight: 800, fontSize: '0.85rem', padding: '0.4rem' }}>
+          👑 {shownNotice.id === me.id
+            ? (shownNotice.reason === 'back' ? 'You’re the VIP again.' : 'You’re the VIP now: you start games and move things on.')
+            : `${shownNotice.name} ${shownNotice.reason === 'back' ? 'is back as VIP.' : 'is the VIP now.'}`}
         </div>
       )}
       {sendError && (
@@ -836,7 +829,11 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                   </div>
                 )}
 
-                {activePlayers.length >= currentGameInfo.minPlayers ? (
+                {state.startBlocked ? (
+                  <div role="status" style={{ textAlign: 'center', color: 'var(--party-yellow)', fontWeight: 800, fontSize: '0.9rem', padding: '0.5rem' }}>
+                    ⚠️ {state.startBlocked}
+                  </div>
+                ) : activePlayers.length >= currentGameInfo.minPlayers ? (
                   <button
                     type="button"
                     onClick={() => sendHostAction({ type: 'START_GAME' })}
@@ -944,41 +941,49 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         )}
 
         {/* ===== FINAL RESULTS ===== */}
-        {state.phase === 'FINAL_RESULTS' && (
+        {state.phase === 'FINAL_RESULTS' && (() => {
+          // This game's points decide the order; the session total is the second number.
+          const results = gameStandings(state.players, state.playerOrder, state.baseScores);
+          const mine = results.find((r) => r.id === me.id);
+          const tiedWithMe = mine ? results.filter((r) => r.place === mine.place).length > 1 : false;
+          const hasSession = results.some((r) => r.total !== r.points);
+          return (
           <div className="player-result-screen" style={{ gap: '0.75rem' }}>
             <div style={{ fontSize: '3.5rem' }}>🏆</div>
-            <div className="player-waiting-title">Session Leaderboard</div>
-            {myRank > 0 && (
+            <div className="player-waiting-title">{GAME_NAMES[state.gameType] || 'Game'} results</div>
+            {mine ? (
               <p style={{ fontSize: '1.15rem', fontWeight: 800 }}>
-                {myRank === 1 ? 'You lead the session! 🥇' : `Session Rank: #${myRank} of ${standings.length}`}
+                {mine.place === 1 ? (tiedWithMe ? 'You tied for the win! 🥇' : 'You won! 🥇') : `You came ${tiedWithMe ? 'joint ' : ''}${ordinal(mine.place)} of ${results.length}`}
               </p>
+            ) : (
+              <p className="player-waiting-sub">You’re in for the next game.</p>
             )}
 
-            {/* Compact Leaderboard for all phones */}
+            {/* Compact results for all phones */}
             <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.4rem', margin: '0.5rem 0' }}>
-              {standings.map((p, idx) => {
-                const delta = state.baseScores ? p.score - (state.baseScores[p.id] || 0) : null;
+              {results.map((r) => {
+                const p = state.players[r.id];
                 return (
                   <div
-                    key={p.id}
+                    key={r.id}
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
                       alignItems: 'center',
                       padding: '0.55rem 0.9rem',
                       borderRadius: '12px',
-                      background: p.id === me.id ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
-                      border: `1.5px solid ${idx === 0 ? 'var(--party-yellow)' : 'var(--party-border)'}`,
+                      background: r.id === me.id ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
+                      border: `1.5px solid ${r.place === 1 ? 'var(--party-yellow)' : 'var(--party-border)'}`,
                     }}
                   >
                     <span style={{ fontWeight: 800, color: p.avatarColor }}>
-                      {['🥇', '🥈', '🥉'][idx] || `#${idx + 1}`} {p.avatar} {p.name}
+                      {['🥇', '🥈', '🥉'][r.place - 1] || `#${r.place}`} {p.avatar} {p.name}
                     </span>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '1rem' }}>
-                      {p.score.toLocaleString()}
-                      {delta !== null && delta !== p.score && (
-                        <span style={{ fontSize: '0.78rem', color: 'var(--party-green)', marginLeft: '0.35rem' }}>
-                          ({delta >= 0 ? `+${delta}` : delta})
+                    <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '1rem', textAlign: 'right' }}>
+                      {r.points.toLocaleString()}
+                      {hasSession && (
+                        <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--party-text-muted)', fontWeight: 700 }}>
+                          {r.total.toLocaleString()} total
                         </span>
                       )}
                     </span>
@@ -997,7 +1002,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
             <button className="party-btn party-btn-outline" style={{ width: '100%' }} onClick={() => shareResultsCard({
               gameName: GAME_NAMES[state.gameType] || 'Party',
               roomCode: state.roomCode,
-              standings: standings.map((p: any) => ({ name: p.name, score: p.score, color: p.avatarColor })),
+              standings: results.map((r) => ({ name: state.players[r.id].name, score: r.points, total: hasSession ? r.total : undefined, place: r.place, color: state.players[r.id].avatarColor })),
               awards: (state.awards || []).map((a: any) => ({ emoji: a.emoji, title: a.title, detail: a.detail, names: a.playerIds.map((id: string) => state.players[id]?.name || '?') })),
             })}>📸 Share results</button>
 
@@ -1039,7 +1044,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
               </div>
             )}
           </div>
-        )}
+          );
+        })()}
       </div>
       {!isKartRacing && (
         <ReactionBar onReact={(emoji) => { sendAction({ type: 'SUBMIT_REACTION', emoji }); }} />

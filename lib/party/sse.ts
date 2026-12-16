@@ -46,16 +46,33 @@ export function latestFrameStream(onCancel: () => void) {
   };
 }
 
+/** How often a room stream says it's alive. Pages reconnect after PING_MS × 2 + 5 s of silence. */
+export const PING_MS = 15_000;
+
 /**
  * Server-sent-events stream that re-sends a view of the room on every update.
  * Guards every write so a closed connection (phone locked, tab closed) can't
  * throw from a heartbeat or a late update.
+ *
+ * Every PING_MS it sends a named `ping` event. (A comment line would keep proxies
+ * happy, but page code never sees comments, so a dead connection would look exactly
+ * like a quiet room; pages watch for pings to know their stream is still alive.)
+ *
+ * `events` adds named events outside the room file: the emitter channel
+ * `<name>-<roomCode>` sends `event: <name>` with whatever the function returns (the
+ * TV's reactions, which are kept in memory, not saved with the room).
  */
 export function roomEventStream(
   request: Request,
   roomCode: string,
   render: () => Promise<{ payload: unknown; close?: boolean }>,
-  hooks: { onOpen?: () => void | Promise<void>; onClose?: () => void | Promise<void> } = {},
+  hooks: {
+    onOpen?: () => void | Promise<void>;
+    onClose?: () => void | Promise<void>;
+    events?: Record<string, () => unknown>;
+    /** For tests: how often to ping. */
+    pingMs?: number;
+  } = {},
 ) {
   let cleanup = () => {};
 
@@ -81,13 +98,19 @@ export function roomEventStream(
       };
 
       const onUpdate = () => { push().catch(() => {}); };
-      const heartbeat = setInterval(() => send(':\n\n'), 15000);
+      const extra = Object.entries(hooks.events || {}).map(([name, payload]) => {
+        const handler = () => { try { send(`event: ${name}\ndata: ${JSON.stringify(payload())}\n\n`); } catch { /* skip one */ } };
+        return { channel: `${name}-${roomCode}`, handler };
+      });
+      const heartbeat = setInterval(() => send(`event: ping\ndata: ${Date.now()}\n\n`), hooks.pingMs ?? PING_MS);
       cleanup = () => {
         clearInterval(heartbeat);
         partyEmitter.off(`update-${roomCode}`, onUpdate);
+        for (const e of extra) partyEmitter.off(e.channel, e.handler);
       };
 
       partyEmitter.on(`update-${roomCode}`, onUpdate);
+      for (const e of extra) partyEmitter.on(e.channel, e.handler);
       request.signal.addEventListener('abort', () => {
         closed = true;
         cleanup();

@@ -1,6 +1,8 @@
 'use client';
-import { useEffect, useState, use } from 'react';
+import { useState, use } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { usePartyStream } from '@/components/party/usePartyStream';
 import { useImmersive } from '@/components/party/HostShow';
 import { ReactionBar, PhoneSessionControls } from '@/components/party/PhoneExtras';
 import { HeckleBox } from '@/components/party/DebateDuelViews';
@@ -18,6 +20,8 @@ type AudienceState = {
   poll: Poll | null;
   /** Debate Duel: someone is mid-pitch and can be heckled. */
   heckle?: { speaker: string; proposition: string } | null;
+  /** Between games with a free seat: they can play the next one. */
+  canJoinGame?: boolean;
 };
 
 const POLL_HINT: Record<string, string> = {
@@ -39,26 +43,45 @@ export default function AudiencePage({ params }: { params: Promise<{ roomCode: s
   const { roomCode, key } = use(params);
   const [state, setState] = useState<AudienceState | null>(null);
   const [error, setError] = useState('');
-  const [reconnecting, setReconnecting] = useState(false);
   const [pending, setPending] = useState<string | null>(null);
+  const [joining, setJoining] = useState(false);
+  const [joinError, setJoinError] = useState('');
+  const router = useRouter();
   useImmersive('party-phone');
 
-  useEffect(() => {
-    const sse = new EventSource(`/api/party/stream/audience?roomCode=${roomCode}&key=${key}`);
-    sse.onopen = () => setReconnecting(false);
-    sse.onerror = () => setReconnecting(true);
-    sse.onmessage = (event) => {
-      let data: any;
-      try { data = JSON.parse(event.data); } catch { return; }
-      setReconnecting(false);
+  const { reconnecting } = usePartyStream(`/api/party/stream/audience?roomCode=${roomCode}&key=${key}`, {
+    onData: (data) => {
       if (data.error) {
         try { localStorage.removeItem('partyLastPlayed'); } catch { /* ignore */ }
         setError(data.error);
-        sse.close();
       } else setState(data);
-    };
-    return () => sse.close();
-  }, [roomCode, key]);
+    },
+  });
+
+  // Step up from the audience into the next game, under the same name.
+  const joinNextGame = async () => {
+    setJoining(true);
+    setJoinError('');
+    try {
+      const res = await fetch('/api/party/join', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ roomCode, fromAudience: key }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.playerId) {
+        setJoinError(data.error || 'Couldn’t join, try again');
+        return;
+      }
+      const seat = { roomCode, playerId: data.playerId, at: Date.now() };
+      try { localStorage.setItem('partyLastPlayed', JSON.stringify(seat)); } catch { /* ignore */ }
+      router.push(`/party/player/${roomCode}/${data.playerId}`);
+    } catch {
+      setJoinError('Connection problem, try again');
+    } finally {
+      setJoining(false);
+    }
+  };
 
   const vote = async (choice: string) => {
     setPending(choice);
@@ -120,6 +143,14 @@ export default function AudiencePage({ params }: { params: Promise<{ roomCode: s
       )}
 
       <div className="player-body party-content">
+        {state.canJoinGame && (
+          <div style={{ marginBottom: '1rem', textAlign: 'center' }}>
+            <button type="button" className="party-btn party-btn-primary" style={{ width: '100%' }} disabled={joining} onClick={joinNextGame}>
+              🎮 Join the next game as {state.me.name}
+            </button>
+            {joinError && <p role="alert" style={{ color: 'var(--party-red)', fontWeight: 700, marginTop: '0.4rem' }}>{joinError}</p>}
+          </div>
+        )}
         {state.heckle ? (
           <HeckleBox
             speaker={state.heckle.speaker}

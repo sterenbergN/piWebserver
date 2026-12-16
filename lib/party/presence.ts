@@ -26,3 +26,47 @@ export function waitingFor(state: GameState, ids: string[], now = Date.now()): s
   const seated = ids.filter((pid) => state.players[pid] && !state.players[pid].left);
   return seated.length ? seated : ids;
 }
+
+// ─── The VIP in phones-only rooms ──────────────────────────────────────────────
+// With no TV, one phone holds the host controls (Start, Skip, Next). If that
+// player leaves, or their phone is gone past the grace period, the room would
+// have nobody to press Start, so the role passes to the next connected player in
+// join order. The player who created the room takes it back when they return.
+
+function giveVip(state: GameState, id: string, reason: 'left' | 'away' | 'back', now: number) {
+  for (const p of Object.values(state.players)) if (p.isVip) p.isVip = false;
+  state.vipId = id;
+  state.players[id].isVip = true;
+  state.vipNotice = { id, name: state.players[id].name, reason, at: now };
+}
+
+const connectedNow = (p: Player | undefined) => !!p && !p.left && p.connected !== false;
+
+/**
+ * Hand the VIP role on if it needs to be (phones-only rooms only). Returns whether it changed,
+ * so the caller knows to save.
+ */
+export function ensureVip(state: GameState, now = Date.now()): boolean {
+  if (!state.settings?.phonesOnly) return false;
+  const owner = state.vipOwnerId ? state.players[state.vipOwnerId] : undefined;
+  if (owner && state.vipId !== owner.id && connectedNow(owner)) {
+    giveVip(state, owner.id, 'back', now);
+    return true;
+  }
+  const current = state.vipId ? state.players[state.vipId] : undefined;
+  if (current && isPresent(current, now)) return false;
+  const next = state.playerOrder.find((pid) => pid !== state.vipId && connectedNow(state.players[pid]));
+  if (!next) return false;
+  giveVip(state, next, current && !current.left ? 'away' : 'left', now);
+  return true;
+}
+
+/** Make `id` the VIP because they hold the host token (they created the room). */
+export function claimVip(state: GameState, id: string, now = Date.now()) {
+  state.vipOwnerId = id;
+  if (state.vipId === id && state.players[id]?.isVip) return;
+  const hadOther = Boolean(state.vipId && state.vipId !== id && state.players[state.vipId]);
+  giveVip(state, id, 'back', now);
+  // The very first VIP needs no announcement.
+  if (!hadOther) delete state.vipNotice;
+}

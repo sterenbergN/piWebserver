@@ -84,12 +84,13 @@ test('a pause takes the deadline away, and resuming gives back the time that was
   assert.equal(state.playerData.a.timerStart, state.hostData.timerStart);
 });
 
-test('only a timed moment in Trivia Death can pause', async () => {
+test('only a timed moment can pause, and never a kart race', async () => {
   const lobby = room();
   assert.ok(!canPause(lobby), 'no clock in the lobby');
   const state = room();
   await triviaDeathLogic.onStart(state);
-  assert.ok(!canPause({ ...state, gameType: 'quip-clash' }), 'other games keep running');
+  assert.ok(canPause(state), 'a Trivia Death question has a clock');
+  assert.ok(!canPause({ ...state, gameType: 'kart-clash', phase: 'RACING' }), 'a race runs on its own clock');
 });
 
 test('the TV never gets the deck itself', () => {

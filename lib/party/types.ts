@@ -49,6 +49,21 @@ export interface AudienceVote {
   prompt: string;
   choices: { id: string; label: string }[];
   votes: Record<string, string>; // audienceId -> choice id
+  /**
+   * The choices are players (choice id = player id, label shows their name), as in Spyfall's or The
+   * Faker's "who is it?" poll. Only then does a rename relabel a choice; answer polls (Quip Clash,
+   * Bracket Battles) use author ids for answers, and their labels must stay the answer text.
+   */
+  choicesArePlayers?: boolean;
+}
+
+/** Who holds the VIP controls changed (phones-only rooms); phones show it briefly. */
+export interface VipNotice {
+  id: string;
+  name: string;
+  /** 'left': the VIP left; 'away': their phone was gone too long; 'back': the room's creator took it back. */
+  reason: 'left' | 'away' | 'back';
+  at: number;
 }
 
 export interface GameState {
@@ -60,6 +75,10 @@ export interface GameState {
   hostId: string;
   /** Public player ID of the VIP host in phones-only/VIP rooms. */
   vipId?: string;
+  /** The player who created the phones-only room (joined with the host token). They take VIP back when they return. */
+  vipOwnerId?: string;
+  /** The last VIP hand-over, for a short note on the phones. */
+  vipNotice?: VipNotice;
   // Secret key -> player id. The key is the player's credential (it's in their
   // URL); the id is public (other players vote by it), so the two must differ.
   playerKeys?: Record<string, string>;
@@ -68,8 +87,6 @@ export interface GameState {
   audience?: Record<string, AudienceMember>;
   audienceKeys?: Record<string, string>;
   audienceVote?: AudienceVote | null;
-  /** Recent reactions for the TV to animate (newest last, capped). */
-  reactions?: Reaction[];
   /** Host choices that survive between games in the room. */
   settings?: {
     packs?: string[];
@@ -83,7 +100,7 @@ export interface GameState {
   aiOwner?: { key: string; who: { userId: string | null; isAdmin: boolean } };
   /** The questions behind `settings.study`. Answers are in here, so it never leaves the server. */
   studyDeck?: TriviaStudyQuestion[];
-  /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, so a party doesn't repeat itself. */
+  /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, and is seeded from (and saved to) the household's memory, so next week's party doesn't repeat itself either. */
   seen?: Record<string, string[]>;
   /** The host has stopped the clock. Holds the deadline to put back on resuming (see pause.ts). */
   paused?: { at: number; autoAdvanceAt: number; autoAdvanceAction: string };

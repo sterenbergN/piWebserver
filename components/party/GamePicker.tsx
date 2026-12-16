@@ -149,17 +149,19 @@ export function GameSwitcher({
               {games.map((g) => {
                 const active = g.id === current;
                 const short = playerCount < g.minPlayers;
+                // Too many players for it: it couldn't start, so it isn't offered (the current game says why at Start).
+                const over = playerCount > g.maxPlayers;
                 return (
                   <button
                     key={g.id}
                     type="button"
                     className="party-chip"
                     aria-pressed={active}
-                    disabled={active}
-                    title={short ? `Needs at least ${g.minPlayers} players` : undefined}
+                    disabled={active || over}
+                    title={over ? `Up to ${g.maxPlayers} players (${playerCount} here)` : short ? `Needs at least ${g.minPlayers} players` : undefined}
                     onClick={() => onPick(g.id)}
                   >
-                    {gameLabel(g)}{short ? ` (${g.minPlayers}+)` : ''}
+                    {gameLabel(g)}{over ? ` (max ${g.maxPlayers})` : short ? ` (${g.minPlayers}+)` : ''}
                   </button>
                 );
               })}

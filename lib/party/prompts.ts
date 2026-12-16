@@ -1,6 +1,6 @@
 import fs from 'fs/promises';
 import path from 'path';
-import { writeJsonAtomic } from '@/lib/json-store';
+import { readJson, updateJson, writeJsonAtomic } from '@/lib/json-store';
 import { BUILT_IN_PACKS } from './prompt-packs';
 import {
   DEFAULT_BLUFF_FACTS,
@@ -360,7 +360,7 @@ function draw<T>(list: T[], count: number): T[] {
   return result;
 }
 
-// ── Not repeating within a party ─────────────────────────────────────────────
+// ── Not repeating within a party (or next week's) ──────────────────────────────
 
 /** What a room has already been shown, per list, oldest first. Kept on the room, so it lasts between games. */
 export type SeenContent = Record<string, string[]>;
@@ -376,18 +376,24 @@ const contentKey = (item: unknown): string => {
 };
 
 /**
- * Up to `count` entries, ones this room hasn't seen first. Once everything has been seen, the ones
- * seen longest ago come back first. With `repeat`, a pool smaller than `count` repeats to fill it.
- * Records what was picked on the room.
+ * Up to `count` entries, ones this room hasn't seen first. Once everything has been seen, ones
+ * seen longest ago come back, shuffled (not in the order they came last time, so a second game of
+ * the night doesn't ask the same questions in the same order). With `repeat`, a pool smaller than
+ * `count` repeats to fill it. Records what was picked on the room.
  */
 export function drawFresh<T>(room: SeenRoom | undefined, listKey: string, list: T[], count: number, repeat = false): T[] {
   const byKey = new Map<string, T>();
   for (const item of list) if (!byKey.has(contentKey(item))) byKey.set(contentKey(item), item);
   const seen = room?.seen?.[listKey] ?? [];
   const seenSet = new Set(seen);
-  const unseen = shuffled([...byKey.keys()].filter((k) => !seenSet.has(k)));
-  const oldestFirst = seen.filter((k) => byKey.has(k));
-  const keys = [...unseen, ...oldestFirst].slice(0, count);
+  const unseen = shuffled([...byKey.keys()].filter((k) => !seenSet.has(k))).slice(0, count);
+  const need = count - unseen.length;
+  let refill: string[] = [];
+  if (need > 0) {
+    // The ones seen longest ago come back, in a new order.
+    refill = shuffled(seen.filter((k) => byKey.has(k)).slice(0, need));
+  }
+  const keys = [...unseen, ...refill];
   const picked = keys.map((k) => byKey.get(k)!);
   if (repeat && picked.length < count && picked.length > 0) picked.push(...draw(picked, count - picked.length));
   if (room) {
@@ -395,6 +401,33 @@ export function drawFresh<T>(room: SeenRoom | undefined, listKey: string, list: 
     room.seen = { ...room.seen, [listKey]: [...seen.filter((k) => !chosen.has(k)), ...keys].slice(-SEEN_CAP) };
   }
   return picked;
+}
+
+// The household's memory: every room's `seen` is merged in here when the room is saved, and a
+// new room starts from it, so next week's party doesn't open with last week's questions. Not a
+// 4-letter name, so it can never be mistaken for a room file (room codes are 4 capitals).
+const HOUSEHOLD_SEEN_FILE = path.join(DATA_DIR, 'party', 'household-seen.json');
+
+/** What the household has seen, per list, oldest first. */
+export async function loadHouseholdSeen(): Promise<SeenContent> {
+  const data = await readJson<SeenContent>(HOUSEHOLD_SEEN_FILE, {}).catch(() => ({} as SeenContent));
+  const clean: SeenContent = {};
+  for (const [k, v] of Object.entries(data || {})) {
+    if (Array.isArray(v)) clean[k] = v.filter((x): x is string => typeof x === 'string').slice(-SEEN_CAP);
+  }
+  return clean;
+}
+
+/** Merge a room's memory into the household's (newest last, capped per list). */
+export async function rememberHouseholdSeen(seen: SeenContent | undefined): Promise<void> {
+  if (!seen || !Object.keys(seen).length) return;
+  await updateJson<SeenContent>(HOUSEHOLD_SEEN_FILE, {}, (all) => {
+    for (const [list, keys] of Object.entries(seen)) {
+      if (!Array.isArray(keys)) continue;
+      const fresh = new Set(keys);
+      all[list] = [...(Array.isArray(all[list]) ? all[list] : []).filter((k) => !fresh.has(k)), ...keys].slice(-SEEN_CAP);
+    }
+  });
 }
 
 /** Whether the room has seen this entry of a list (for games that pick from a board they show, like Spyfall). */

@@ -146,9 +146,12 @@ test('audience: full rooms offer the audience, and audience votes only count in 
   assert.equal((await engine.processAction(roomCode, key, { type: 'SUBMIT_ANSWER', promptIndex: 0, answer: 'hi' })).success, false);
   assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: 'x' })).success, false);
 
+  // Quip Clash takes 8 players: the host removes the extras before starting.
+  let state = (await engine.getGameState(roomCode))!;
+  for (const pid of state.playerOrder.slice(8)) await engine.processAction(roomCode, hostId, { type: 'KICK_PLAYER', targetId: pid });
   await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
   await engine.processAction(roomCode, hostId, { type: 'FORCE_VOTING' });
-  let state = (await engine.getGameState(roomCode))!;
+  state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'VOTING');
   const owner = state.gameData.promptOwners[0][0];
   assert.equal((await engine.processAction(roomCode, key, { type: 'AUDIENCE_VOTE', choice: 'nobody' })).success, false);
@@ -205,7 +208,7 @@ test('avatars are unique per room and reactions are validated and rate-limited',
   const a = await engine.joinRoom(roomCode, 'Ann', { avatar: '🦊' });
   const b = await engine.joinRoom(roomCode, 'Bob', { avatar: '🦊' });
   await engine.joinRoom(roomCode, 'Cy', { avatar: 'not-an-avatar' });
-  let state = (await engine.getGameState(roomCode))!;
+  const state = (await engine.getGameState(roomCode))!;
   const avatars = Object.values(state.players).map((p) => p.avatar);
   assert.equal(avatars[0], '🦊');
   assert.equal(new Set(avatars).size, 3);
@@ -214,8 +217,7 @@ test('avatars are unique per room and reactions are validated and rate-limited',
   await engine.processAction(roomCode, keyA, { type: 'SUBMIT_REACTION', emoji: '😂' });
   await engine.processAction(roomCode, keyA, { type: 'SUBMIT_REACTION', emoji: '🔥' }); // too soon: dropped
   await engine.processAction(roomCode, (b as { playerId: string }).playerId, { type: 'SUBMIT_REACTION', emoji: '<script>' }); // not allowed
-  state = (await engine.getGameState(roomCode))!;
-  assert.deepEqual(state.reactions?.map((r) => r.emoji), ['😂']);
+  assert.deepEqual(engine.recentReactions(roomCode).map((r) => r.emoji), ['😂']);
 });
 
 test('in-session profile updates, leaving rooms, closing rooms, and disconnected player advance', async () => {

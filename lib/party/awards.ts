@@ -105,22 +105,71 @@ const AWARDS: Record<GameType, AwardDef[]> = {
 
 export type Award = { emoji: string; title: string; detail: string; playerIds: string[] };
 
+/** Who took part in this game: seated (not left), and in the game's starting scores if it has them. */
+function playedThisGame(state: GameState, pid: string) {
+  const p = state.players[pid];
+  if (!p || p.left) return false;
+  const base = state.gameData?.baseScores as Record<string, number> | undefined;
+  return !base || pid in base;
+}
+
 export function computeAwards(state: GameState): Award[] {
   const stats = (state.gameData?.stats || {}) as Record<string, Record<string, number>>;
+  // Players who left (or joined after it ended) don't win anything for this game.
+  const eligible = state.playerOrder.filter((pid) => playedThisGame(state, pid));
   const awards: Award[] = [];
   for (const def of AWARDS[state.gameType] || []) {
     const bucket = stats[def.stat] || {};
     // 'min' awards compare every player (a missing counter counts as 0).
     const entries = def.mode === 'min'
-      ? state.playerOrder.map((pid) => [pid, bucket[pid] || 0] as const)
-      : Object.entries(bucket).filter(([pid]) => state.players[pid]);
+      ? eligible.map((pid) => [pid, bucket[pid] || 0] as const)
+      : Object.entries(bucket).filter(([pid]) => playedThisGame(state, pid));
     if (entries.length === 0) continue;
     const best = def.mode === 'min' ? Math.min(...entries.map(([, n]) => n)) : Math.max(...entries.map(([, n]) => n));
     if (def.atLeast !== undefined && best < def.atLeast) continue;
     const winners = entries.filter(([, n]) => n === best).map(([pid]) => pid);
     // A "min" award shared by everyone says nothing.
-    if (def.mode === 'min' && winners.length === state.playerOrder.length) continue;
+    if (def.mode === 'min' && winners.length === eligible.length) continue;
     awards.push({ emoji: def.emoji, title: def.title, detail: def.detail(best), playerIds: winners });
   }
   return awards;
 }
+
+export type Standing = {
+  id: string;
+  /** Points scored in this game (score − the score they started it with). */
+  points: number;
+  /** Running total for the session. */
+  total: number;
+  /** 1-based; tied players share a place (1, 2, 2, 4). */
+  place: number;
+};
+
+type StandingPlayer = { id: string; score: number; left?: boolean };
+
+/**
+ * The final results of the game just played: ordered by this game's points (not the session's
+ * running totals, or the night's leader would win every game), session total breaking ties in
+ * the order only. Ties share a place. Players who left, or who joined after the game began
+ * (not in `baseScores`), aren't on it. Safe to import from client components.
+ */
+export function gameStandings(
+  players: Record<string, StandingPlayer>,
+  order: string[],
+  baseScores?: Record<string, number> | null,
+): Standing[] {
+  const rows = order
+    .map((id) => players[id])
+    .filter((p): p is StandingPlayer => !!p && !p.left && (!baseScores || p.id in baseScores))
+    .map((p) => ({ id: p.id, points: p.score - (baseScores?.[p.id] ?? 0), total: p.score, place: 0 }));
+  rows.sort((a, b) => b.points - a.points || b.total - a.total);
+  rows.forEach((r, i) => { r.place = i > 0 && rows[i - 1].points === r.points ? rows[i - 1].place : i + 1; });
+  return rows;
+}
+
+/** "1st", "2nd", "3rd", "4th"… */
+export const ordinal = (n: number) => {
+  const tens = n % 100;
+  const suffix = tens >= 11 && tens <= 13 ? 'th' : ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[n % 10] || 'th';
+  return `${n}${suffix}`;
+};

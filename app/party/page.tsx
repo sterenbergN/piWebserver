@@ -8,6 +8,10 @@ import { GAME_INFO } from '@/lib/party/catalog';
 import { HowToPlayModal } from '@/components/party/PhoneExtras';
 import GamePicker, { rememberHostedGame } from '@/components/party/GamePicker';
 
+function savedHostToken(code: string): string | undefined {
+  try { return localStorage.getItem(`host_${code}`) || undefined; } catch { return undefined; }
+}
+
 export default function PartyPage() {
   return <Suspense fallback={null}><PartyLobby /></Suspense>;
 }
@@ -104,7 +108,8 @@ function PartyLobby() {
       const res = await fetch('/api/party/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomCode: roomCode.toUpperCase(), playerName, asAudience, avatar }),
+        // The phone that created a phones-only room keeps its host token: rejoining with it takes VIP back.
+        body: JSON.stringify({ roomCode: roomCode.toUpperCase(), playerName, asAudience, avatar, hostId: savedHostToken(roomCode.toUpperCase()) }),
       });
       const data = await res.json();
       if (!res.ok || data.error) {

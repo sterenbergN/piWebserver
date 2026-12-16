@@ -18,6 +18,8 @@ export async function POST(request: Request) {
       asAudience: body?.asAudience === true,
       avatar: body?.avatar,
       hostId: typeof body?.hostId === 'string' ? body.hostId : undefined,
+      // An audience member's key: they take a seat in the next game under the same name.
+      fromAudience: typeof body?.fromAudience === 'string' ? body.fromAudience : undefined,
     });
     if ('error' in result) {
       return NextResponse.json({ error: result.error, audienceAvailable: result.audienceAvailable === true }, { status: 400 });

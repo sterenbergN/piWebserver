@@ -1,8 +1,8 @@
 import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
-import { GameState, GameType } from './types';
-import { emitStateUpdate } from './emitter';
+import { GameState, GameType, Reaction } from './types';
+import { emitStateUpdate, partyEmitter } from './emitter';
 import { writeJsonAtomic } from '@/lib/json-store';
 import { fakerLogic } from './games/the-faker';
 import { quipClashLogic } from './games/quip-clash';
@@ -23,7 +23,8 @@ import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience
 import { computeAwards } from './awards';
 import { AVATARS, isAvatar, isReaction } from './avatars';
 import { canPause, pauseGame, resumeGame } from './pause';
-import { getPrompts, listPacks } from './prompts';
+import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
+import { DISCONNECT_GRACE_MS, claimVip, ensureVip } from './presence';
 import { doneMap } from './progress';
 
 const DATA_DIR = path.join(process.cwd(), '.data', 'party');
@@ -109,17 +110,83 @@ async function withRoomLock<R>(roomCode: string, fn: () => Promise<R>): Promise<
   }
 }
 
+// ─── Process memory ────────────────────────────────────────────────────────────
+// Timers, reactions and the "already recovered" list live in memory. They're kept on
+// globalThis so a dev hot reload (or a second route chunk in production) shares them
+// instead of starting over and treating every room as if the server had restarted.
+
+type PartyMemory = {
+  autoTimers: Map<string, ReturnType<typeof setTimeout>>;
+  vipTimers: Map<string, ReturnType<typeof setTimeout>>;
+  /** Rooms this process has read or written since it started (see recoverAfterRestart). */
+  liveRooms: Set<string>;
+  reactions: Map<string, Reaction[]>;
+  /** The household memory of seen prompts as this process last saved it, per room. */
+  seenSaved: Map<string, string>;
+  lastReactionId: number;
+};
+const memory: PartyMemory = ((globalThis as unknown as { partyMemory?: PartyMemory }).partyMemory ||= {
+  autoTimers: new Map(),
+  vipTimers: new Map(),
+  liveRooms: new Set(),
+  reactions: new Map(),
+  seenSaved: new Map(),
+  lastReactionId: 0,
+});
+
 // ─── Storage ───────────────────────────────────────────────────────────────────
 
-export async function getGameState(roomCode: string): Promise<GameState | null> {
-  const code = normalizeRoomCode(roomCode);
-  if (!code) return null;
+async function readRoom(code: string): Promise<GameState | null> {
   try {
     const data = await fs.readFile(roomPath(code), 'utf-8');
     return JSON.parse(data);
   } catch {
     return null;
   }
+}
+
+/**
+ * A room file this process didn't write was left by an earlier run (a restart or an install).
+ * Its timers died with that process and so did every live connection, so: mark everyone
+ * disconnected as of now (their reconnecting streams set them back; anyone who doesn't come
+ * back is skipped after the grace period, and can rejoin by name), and re-arm the phase timer
+ * (it fires straight away if the deadline already passed; a paused room keeps its deadline out
+ * of hostData, so it stays paused). Returns whether anything changed.
+ */
+export function recoverAfterRestart(state: GameState, now = Date.now()): boolean {
+  let changed = false;
+  for (const p of Object.values(state.players)) {
+    if (!p.left && p.connected !== false) {
+      p.connected = false;
+      p.disconnectedAt = now;
+      changed = true;
+    }
+  }
+  for (const a of Object.values(state.audience || {})) {
+    if (a.connected) { a.connected = false; changed = true; }
+  }
+  return changed;
+}
+
+/** Read a room while holding its lock, recovering it first if it's from an earlier run. */
+async function loadLocked(code: string): Promise<GameState | null> {
+  const state = await readRoom(code);
+  if (!state || memory.liveRooms.has(code)) return state;
+  memory.liveRooms.add(code);
+  if (recoverAfterRestart(state)) {
+    await writeState(state);
+    emitStateUpdate(code);
+  }
+  scheduleAutoAdvance(state);
+  if (state.settings?.phonesOnly) scheduleVipCheck(code);
+  return state;
+}
+
+export async function getGameState(roomCode: string): Promise<GameState | null> {
+  const code = normalizeRoomCode(roomCode);
+  if (!code) return null;
+  if (memory.liveRooms.has(code)) return readRoom(code);
+  return withRoomLock(code, () => loadLocked(code));
 }
 
 async function writeState(state: GameState) {
@@ -131,9 +198,20 @@ async function writeState(state: GameState) {
 
 export async function saveGameState(state: GameState): Promise<void> {
   state.updatedAt = Date.now();
+  memory.liveRooms.add(state.roomCode);
   await writeState(state);
   scheduleAutoAdvance(state);
   emitStateUpdate(state.roomCode);
+  await saveHouseholdSeen(state);
+}
+
+/** Keep the household's memory of seen prompts up to date when a room's changes. */
+async function saveHouseholdSeen(state: GameState) {
+  if (!state.seen) return;
+  const json = JSON.stringify(state.seen);
+  if (memory.seenSaved.get(state.roomCode) === json) return;
+  memory.seenSaved.set(state.roomCode, json);
+  await rememberHouseholdSeen(state.seen).catch((error) => console.error('Party: could not save the seen prompts', error));
 }
 
 /**
@@ -145,21 +223,29 @@ export async function updateRoom(roomCode: string, change: (state: GameState) =>
   const code = normalizeRoomCode(roomCode);
   if (!code) return false;
   return withRoomLock(code, async () => {
-    const state = await getGameState(code);
+    const state = await loadLocked(code);
     if (!state || change(state) === false) return false;
     await saveGameState(state);
     return true;
   });
 }
 
+/** Room files are named by their 4-letter code; anything else in the folder isn't a room. */
+const ROOM_FILE_RE = /^[A-Z]{4}\.json$/;
+/** Leftovers of an atomic write cut short (a power cut mid-save); never read, safe to drop once old. */
+const TEMP_FILE_RE = /\.tmp$/;
+/** A temp file older than this can't belong to a save still in progress. */
+const TEMP_TTL_MS = 10 * 60 * 1000;
+
 async function pruneStaleRooms() {
   try {
-    const cutoff = Date.now() - ROOM_TTL_MS;
+    const now = Date.now();
     for (const file of await fs.readdir(DATA_DIR)) {
-      if (!file.endsWith('.json')) continue;
+      const isRoom = ROOM_FILE_RE.test(file);
+      if (!isRoom && !TEMP_FILE_RE.test(file)) continue;
       const full = path.join(DATA_DIR, file);
       const stat = await fs.stat(full).catch(() => null);
-      if (stat && stat.mtimeMs < cutoff) await fs.unlink(full).catch(() => {});
+      if (stat && stat.mtimeMs < now - (isRoom ? ROOM_TTL_MS : TEMP_TTL_MS)) await fs.unlink(full).catch(() => {});
     }
   } catch {
     // Directory missing — nothing to prune.
@@ -172,7 +258,7 @@ async function pruneStaleRooms() {
 // timer is only a fallback. Either way the action carries the deadline it was
 // scheduled for, and a stale one (from an earlier round) is ignored.
 
-const autoTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const autoTimers = memory.autoTimers;
 
 function scheduleAutoAdvance(state: GameState) {
   const existing = autoTimers.get(state.roomCode);
@@ -192,6 +278,27 @@ function scheduleAutoAdvance(state: GameState) {
   // Don't keep the process alive just for a party timer.
   (timer as { unref?: () => void }).unref?.();
   autoTimers.set(state.roomCode, timer);
+}
+
+// ─── VIP hand-over (phones-only rooms) ─────────────────────────────────────────
+// A VIP whose phone dropped is still the VIP for the grace period (see presence.ts).
+// Once that runs out with nobody having reconnected them, the next connected player
+// takes over. Nothing else would notice the time passing, so a timer checks.
+
+function scheduleVipCheck(code: string, delay = DISCONNECT_GRACE_MS + 250) {
+  const existing = memory.vipTimers.get(code);
+  if (existing) clearTimeout(existing);
+  const timer = setTimeout(() => {
+    memory.vipTimers.delete(code);
+    checkVip(code).catch((error) => console.error('Party VIP check failed:', error));
+  }, delay);
+  (timer as { unref?: () => void }).unref?.();
+  memory.vipTimers.set(code, timer);
+}
+
+/** Hand the VIP role on if its holder has gone (exported for tests). Resolves whether it changed. */
+export async function checkVip(roomCode: string): Promise<boolean> {
+  return updateRoom(roomCode, (state) => ensureVip(state));
 }
 
 // ─── Rooms & players ───────────────────────────────────────────────────────────
@@ -229,6 +336,12 @@ export async function createRoom(gameType: GameType, options?: { phonesOnly?: bo
     ...(options?.aiOwner ? { aiOwner: options.aiOwner } : {}),
     updatedAt: Date.now(),
   };
+  // Start from what the household has already seen, so this party doesn't repeat the last one.
+  const seen = await loadHouseholdSeen();
+  if (Object.keys(seen).length) {
+    initialState.seen = seen;
+    memory.seenSaved.set(roomCode, JSON.stringify(seen));
+  }
 
   await saveGameState(initialState);
   return { roomCode, hostId };
@@ -244,26 +357,39 @@ export type JoinResult =
   | { playerId: string; rejoined?: boolean; audience?: boolean }
   | { error: string; audienceAvailable?: boolean };
 
-export async function joinRoom(roomCode: string, playerName: string, options: { asAudience?: boolean; avatar?: unknown; hostId?: string } = {}): Promise<JoinResult> {
+/** Players can join in the lobby and on the final results (for the next game); not mid-game. */
+const JOINABLE_PHASES = new Set(['LOBBY', 'FINAL_RESULTS']);
+
+/** Players in their seats (not left). */
+const seatedCount = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left).length;
+
+export async function joinRoom(
+  roomCode: string,
+  playerName: string,
+  options: { asAudience?: boolean; avatar?: unknown; hostId?: string; fromAudience?: string } = {},
+): Promise<JoinResult> {
   const code = normalizeRoomCode(roomCode);
-  const name = sanitizePlayerName(playerName);
   if (!code) return { error: 'Room codes are 4 letters' };
-  if (!name) return { error: 'Enter a nickname' };
 
   return withRoomLock(code, async () => {
-    const state = await getGameState(code);
+    const state = await loadLocked(code);
     if (!state) return { error: 'Room not found' };
+
+    // An audience member stepping up to play keeps their name and gives up their audience seat.
+    const fromAudienceId = options.fromAudience ? resolveAudienceKey(state, options.fromAudience) : null;
+    if (options.fromAudience && !fromAudienceId) return { error: 'You are no longer in this audience' };
+    const name = fromAudienceId ? state.audience![fromAudienceId].name : sanitizePlayerName(playerName);
+    if (!name) return { error: 'Enter a nickname' };
+    const holdsHostToken = Boolean(options.hostId && options.hostId === state.hostId);
 
     const existing = Object.values(state.players).find((p) => !p.left && p.name.toLowerCase() === name.toLowerCase());
     if (existing) {
       // Let a player who lost their tab get back in (same name, not currently connected).
-      if (!existing.connected) {
+      if (!existing.connected && !fromAudienceId) {
         existing.connected = true;
         delete existing.disconnectedAt;
-        if (options.hostId && options.hostId === state.hostId && (!state.vipId || state.vipId === existing.id)) {
-          state.vipId = existing.id;
-          existing.isVip = true;
-        }
+        // The room's creator takes the VIP controls back (phones-only rooms).
+        if (holdsHostToken) claimVip(state, existing.id);
         const key = Object.keys(state.playerKeys || {}).find((k) => state.playerKeys![k] === existing.id) || newPlayerKey(state, existing.id);
         await saveGameState(state);
         return { playerId: key, rejoined: true };
@@ -271,12 +397,13 @@ export async function joinRoom(roomCode: string, playerName: string, options: { 
       return { error: 'Name already taken' };
     }
 
-    if (options.asAudience) return joinAudience(state, name);
-    if (state.phase !== 'LOBBY') return { error: 'This game has already started', audienceAvailable: true };
-    if (state.playerOrder.length >= MAX_PLAYERS) return { error: `Room is full (${MAX_PLAYERS} players)`, audienceAvailable: true };
-    if (Object.values(state.audience || {}).some((a) => a.name.toLowerCase() === name.toLowerCase())) {
+    if (options.asAudience && !fromAudienceId) return joinAudience(state, name);
+    if (!JOINABLE_PHASES.has(state.phase)) return { error: 'This game has already started', audienceAvailable: true };
+    if (seatedCount(state) >= MAX_PLAYERS) return { error: `Room is full (${MAX_PLAYERS} players)`, audienceAvailable: true };
+    if (Object.values(state.audience || {}).some((a) => a.id !== fromAudienceId && a.name.toLowerCase() === name.toLowerCase())) {
       return { error: 'Name already taken' };
     }
+    if (fromAudienceId) removeAudienceMember(state, fromAudienceId);
 
     const playerId = `P_${crypto.randomBytes(6).toString('hex')}`;
     const usedColors = new Set(Object.values(state.players).filter((p) => !p.left).map((p) => p.avatarColor));
@@ -287,14 +414,23 @@ export async function joinRoom(roomCode: string, playerName: string, options: { 
     const avatar = isAvatar(options.avatar) && !usedAvatars.has(options.avatar)
       ? options.avatar
       : AVATARS.find((a) => !usedAvatars.has(a)) || AVATARS[state.playerOrder.length % AVATARS.length];
-    const isVip = Boolean(options.hostId && options.hostId === state.hostId && !state.vipId);
-    state.players[playerId] = { id: playerId, name, score: 0, connected: true, avatarColor: color, avatar, ...(isVip ? { isVip: true } : {}) };
-    if (isVip) state.vipId = playerId;
+    state.players[playerId] = { id: playerId, name, score: 0, connected: true, avatarColor: color, avatar };
     state.playerOrder.push(playerId);
+    if (holdsHostToken) claimVip(state, playerId);
+    // A phones-only room whose VIP has gone gets one as soon as someone is here.
+    else ensureVip(state);
     const key = newPlayerKey(state, playerId);
     await saveGameState(state);
     return { playerId: key };
   });
+}
+
+function removeAudienceMember(state: GameState, audienceId: string) {
+  delete state.audience?.[audienceId];
+  if (state.audienceKeys) {
+    for (const [k, aid] of Object.entries(state.audienceKeys)) if (aid === audienceId) delete state.audienceKeys[k];
+  }
+  if (state.audienceVote?.votes) delete state.audienceVote.votes[audienceId];
 }
 
 async function joinAudience(state: GameState, name: string): Promise<JoinResult> {
@@ -360,6 +496,9 @@ export function audienceView(state: GameState, audienceId: string) {
     audienceSize: members.length,
     audienceLeaders: members.filter((m) => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 5).map(({ name, score }) => ({ name, score })),
     poll: poll ? { key: poll.key, prompt: poll.prompt, choices: poll.choices, myChoice: poll.votes[audienceId] ?? null } : null,
+    /** Between games there's a seat for them: they can play the next one (see joinRoom's fromAudience). */
+    canJoinGame: JOINABLE_PHASES.has(state.phase) && seatedCount(state) < MAX_PLAYERS
+      && !Object.values(state.players).some((p) => !p.left && p.name.toLowerCase() === me.name.toLowerCase()),
     /** Debate Duel: someone is mid-pitch and can be heckled. */
     heckle: state.gameType === 'debate-duel' && state.phase === 'PITCH'
       ? { speaker: state.players[state.hostData?.speakerId]?.name || 'The speaker', proposition: (state.hostData?.words || []).join(' ') }
@@ -372,7 +511,7 @@ export async function setAudienceConnected(roomCode: string, audienceId: string,
   const code = normalizeRoomCode(roomCode);
   if (!code) return;
   await withRoomLock(code, async () => {
-    const state = await getGameState(code);
+    const state = await loadLocked(code);
     const member = state?.audience?.[audienceId];
     if (!state || !member || member.connected === connected) return;
     member.connected = connected;
@@ -409,6 +548,9 @@ export function hostView(state: GameState) {
   return {
     ...rest,
     gameData: tvGameData,
+    reactions: recentReactions(state.roomCode),
+    pausable: canPause(state),
+    startBlocked: state.phase === 'LOBBY' ? startBlockedBy(state) : null,
     done: state.phase === 'LOBBY' ? {} : doneMap(state),
     audienceSize: Object.keys(audience || {}).length,
     audienceVote: poll ? { prompt: poll.prompt, voteCount: Object.keys(poll.votes).length } : null,
@@ -417,13 +559,15 @@ export function hostView(state: GameState) {
   };
 }
 
-/** Put a host's own study questions in a new room. */
+/** Put a host's own study questions in a new room (under the room's lock, so a join landing meanwhile isn't lost). */
 export async function setStudyDeck(roomCode: string, deck: NonNullable<GameState['studyDeck']>, study: { count: number; seconds: number }) {
-  const state = await getGameState(roomCode);
-  if (!state) throw new Error('Room not found');
-  state.studyDeck = deck;
-  state.settings = { ...(state.settings || {}), study };
-  await saveGameState(state);
+  const code = normalizeRoomCode(roomCode);
+  if (!code) throw new Error('Room not found');
+  const saved = await updateRoom(code, (state) => {
+    state.studyDeck = deck;
+    state.settings = { ...(state.settings || {}), study };
+  });
+  if (!saved) throw new Error('Room not found');
 }
 
 /** Mark a player's live connection state (called by the player stream). */
@@ -431,13 +575,17 @@ export async function setPlayerConnected(roomCode: string, playerId: string, con
   const code = normalizeRoomCode(roomCode);
   if (!code) return;
   await withRoomLock(code, async () => {
-    const state = await getGameState(code);
+    const state = await loadLocked(code);
     const player = state?.players[playerId];
     if (!state || !player || player.connected === connected) return;
     player.connected = connected;
     // Games keep waiting on a dropped phone for a short grace period (see presence.ts).
     if (connected) delete player.disconnectedAt;
     else player.disconnectedAt = Date.now();
+    // Phones-only rooms: the creator coming back takes VIP back; a VIP who drops gets the
+    // grace period, then a check hands the role on if they haven't come back.
+    ensureVip(state);
+    if (!connected && state.vipId === playerId && state.settings?.phonesOnly) scheduleVipCheck(code);
     await saveGameState(state);
   });
 }
@@ -471,15 +619,53 @@ function sanitizeAction(action: Record<string, any>) {
 const REACTION_GAP_MS = 600;
 const MAX_REACTIONS = 30;
 
-function addReaction(state: GameState, from: string, emoji: unknown): boolean {
+/** The room's recent reactions for the TV to animate (newest last). In memory only. */
+export function recentReactions(roomCode: string): Reaction[] {
+  return memory.reactions.get(roomCode) || [];
+}
+
+function addReaction(roomCode: string, from: string, emoji: unknown): boolean {
   if (!isReaction(emoji)) return false;
-  const list = (state.reactions ||= []);
+  const list = memory.reactions.get(roomCode) || [];
   const now = Date.now();
   const last = [...list].reverse().find((r) => r.from === from);
   if (last && now - last.at < REACTION_GAP_MS) return false;
-  list.push({ id: (list[list.length - 1]?.id || 0) + 1, from, emoji, at: now });
-  if (list.length > MAX_REACTIONS) list.splice(0, list.length - MAX_REACTIONS);
+  // Ids keep rising across restarts (a TV skips ids it has already shown).
+  memory.lastReactionId = Math.max(memory.lastReactionId + 1, now);
+  memory.reactions.set(roomCode, [...list, { id: memory.lastReactionId, from, emoji, at: now }].slice(-MAX_REACTIONS));
   return true;
+}
+
+/**
+ * A phone threw an emoji at the TV. Reading the room only to check who's asking, it never takes
+ * the room's lock or writes the room: the TV's stream gets a small `reactions` event instead.
+ */
+async function submitReaction(code: string, actorKey: string, emoji: unknown): Promise<{ success: boolean; error?: string }> {
+  const state = await getGameState(code);
+  if (!state) return { success: false, error: 'Room not found' };
+  let from: string | null = null;
+  if (actorKey === state.hostId) from = state.hostId;
+  else {
+    const pid = resolvePlayerKey(state, actorKey);
+    if (pid && state.players[pid] && !state.players[pid].left) from = pid;
+    else from = resolveAudienceKey(state, actorKey);
+  }
+  if (!from) return { success: false, error: 'You are not in this room' };
+  // Rate-limited; a dropped reaction isn't an error worth showing.
+  if (addReaction(code, from, emoji)) partyEmitter.emit(`reactions-${code}`);
+  return { success: true };
+}
+
+/**
+ * Why the current game can't start with this many players (too many for it), or null. The
+ * message says what to do, since the host sees it as is.
+ */
+export function startBlockedBy(state: Pick<GameState, 'gameType' | 'playerOrder' | 'players'>): string | null {
+  const info = GAME_INFO[state.gameType];
+  const count = state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left).length;
+  if (!info || count <= info.maxPlayers) return null;
+  const extra = count - info.maxPlayers;
+  return `${info.name} takes up to ${info.maxPlayers} players and ${count} are in. Remove ${extra} (they can join the audience) or pick another game.`;
 }
 
 /** Whether `playerId` is the active VIP host for this room. */
@@ -555,10 +741,14 @@ function updateProfile(
       state.players[actor.playerId].avatar = action.avatar;
     }
     if (nextName) {
+      const oldName = state.players[actor.playerId].name;
       state.players[actor.playerId].name = nextName;
-      if (state.audienceVote) {
+      // Only a poll of players shows names; in an answer poll the choice id is the author's,
+      // and its label is their answer, which a rename must leave alone.
+      if (state.audienceVote?.choicesArePlayers) {
         for (const c of state.audienceVote.choices) {
-          if (c.id === actor.playerId) c.label = nextName;
+          if (c.id !== actor.playerId) continue;
+          c.label = c.label === oldName ? nextName : c.label.replace(oldName, nextName);
         }
       }
     }
@@ -606,8 +796,12 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
   }
   const action = sanitizeAction(rawAction);
 
+  // Reactions are kept in memory and never touch the room file or its lock, so a burst of
+  // taps can't hold up anyone's answer.
+  if (action.type === 'SUBMIT_REACTION') return submitReaction(code, actorKey, action.emoji);
+
   return withRoomLock(code, async () => {
-    const state = await getGameState(code);
+    const state = await loadLocked(code);
     if (!state) return { success: false, error: 'Room not found' };
 
     const isHostToken = actorKey === state.hostId;
@@ -618,17 +812,8 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
     if (!playerId) {
       const audienceId = resolveAudienceKey(state, actorKey);
       if (!audienceId) return { success: false, error: 'You are not in this room' };
-      if (action.type === 'SUBMIT_REACTION') {
-        if (!addReaction(state, audienceId, action.emoji)) return { success: true };
-        await saveGameState(state);
-        return { success: true };
-      }
       if (action.type === 'LEAVE_ROOM') {
-        delete state.audience?.[audienceId];
-        if (state.audienceKeys) {
-          for (const [k, aid] of Object.entries(state.audienceKeys)) if (aid === audienceId) delete state.audienceKeys[k];
-        }
-        if (state.audienceVote?.votes) delete state.audienceVote.votes[audienceId];
+        removeAudienceMember(state, audienceId);
         await saveGameState(state);
         return { success: true };
       }
@@ -659,13 +844,10 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
     }
 
     switch (action.type) {
-      case 'SUBMIT_REACTION':
-        // Rate-limited; a dropped reaction isn't an error worth showing.
-        if (!addReaction(state, playerId, action.emoji)) return { success: true };
-        break;
       case 'LEAVE_ROOM':
         removePlayerFromRoom(state, playerId);
         await afterPlayerLeft(state, playerId);
+        ensureVip(state);
         break;
       case 'UPDATE_PROFILE': {
         const res = updateProfile(state, { playerId }, action);
@@ -674,9 +856,13 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
       }
       case 'CLOSE_ROOM': {
         stopKartSimulation(state.roomCode);
-        const existingTimer = autoTimers.get(state.roomCode);
-        if (existingTimer) clearTimeout(existingTimer);
-        autoTimers.delete(state.roomCode);
+        for (const timers of [autoTimers, memory.vipTimers]) {
+          const existingTimer = timers.get(state.roomCode);
+          if (existingTimer) clearTimeout(existingTimer);
+          timers.delete(state.roomCode);
+        }
+        memory.reactions.delete(state.roomCode);
+        memory.seenSaved.delete(state.roomCode);
         await fs.unlink(roomPath(state.roomCode)).catch(() => {});
         emitStateUpdate(state.roomCode);
         return { success: true };
@@ -697,6 +883,8 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         }
         const min = MIN_PLAYERS[state.gameType];
         if (state.playerOrder.length < min) return { success: false, error: `Need at least ${min} players` };
+        const overCap = startBlockedBy(state);
+        if (overCap) return { success: false, error: overCap };
         const baseScores: Record<string, number> = {};
         for (const pid of state.playerOrder) baseScores[pid] = state.players[pid]?.score || 0;
         await LOGIC[state.gameType].onStart(state);
@@ -750,6 +938,7 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         if (!state.players[target]) return { success: false, error: 'Player not found' };
         removePlayerFromRoom(state, target);
         await afterPlayerLeft(state, target);
+        ensureVip(state);
         break;
       }
       default: {

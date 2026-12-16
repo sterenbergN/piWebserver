@@ -1,5 +1,6 @@
 import { computeAwards } from './awards';
-import { isVipPlayer } from './engine';
+import { isVipPlayer, startBlockedBy } from './engine';
+import { canPause } from './pause';
 import { computeWaitingOnNames } from './progress';
 import { GameState } from './types';
 
@@ -148,6 +149,8 @@ export function buildPlayerPayload(state: GameState, playerId: string) {
     playerOrder: state.playerOrder,
     settings: state.settings,
     vipId: state.vipId || null,
+    /** The last VIP hand-over, for a short note (phones-only rooms). */
+    vipNotice: state.vipNotice || null,
     audienceSize: Object.keys(state.audience || {}).length,
     paused: state.paused || null,
     baseScores: state.gameData?.baseScores || null,
@@ -156,6 +159,10 @@ export function buildPlayerPayload(state: GameState, playerId: string) {
     timerDuration: typeof state.hostData?.timerDuration === 'number' ? state.hostData.timerDuration : null,
     autoAdvanceAt: isVip ? (state.hostData?.autoAdvanceAt ?? null) : null,
     autoAdvanceAction: isVip ? (state.hostData?.autoAdvanceAction ?? null) : null,
+    /** The VIP can stop the clock now (see pause.ts). */
+    pausable: isVip ? canPause(state) : false,
+    /** Why Start won't work with this many players, if it won't (VIP lobby). */
+    startBlocked: isVip && state.phase === 'LOBBY' ? startBlockedBy(state) : null,
     publicData: sanitizePublicData(state, playerId),
     kartConfig: state.gameType === 'kart-clash' ? {
       format: state.gameData?.format || (state.playerOrder.length > 8 ? 'tournament' : 'grand-prix'),
