@@ -1,85 +1,7 @@
 import { computeAwards } from './awards';
 import { isVipPlayer } from './engine';
-import { waitingFor } from './presence';
+import { computeWaitingOnNames } from './progress';
 import { GameState } from './types';
-
-export function computeWaitingOnNames(state: GameState): string[] {
-  const ids = waitingFor(state, state.playerOrder);
-
-  const isDone = (pid: string): boolean => {
-    const pd = state.playerData?.[pid];
-    switch (state.gameType) {
-      case 'quip-clash': {
-        if (state.phase === 'PROMPTING') return Boolean(pd?.answers?.[0] && pd?.answers?.[1]);
-        if (state.phase === 'VOTING') {
-          const idx = state.gameData?.currentPromptIndex ?? 0;
-          const owners: string[] = state.gameData?.promptOwners?.[idx] || [];
-          return owners.includes(pid) || Boolean(state.gameData?.votes?.[idx]?.[pid]);
-        }
-        return true;
-      }
-      case 'the-faker':
-        if (state.phase === 'VOTING') {
-          return !(state.gameData?.activePlayers || []).includes(pid) || Boolean(state.gameData?.votes?.[pid]);
-        }
-        return true;
-      case 'trivia-death':
-        if (state.phase === 'QUESTION') return state.gameData?.currentAnswers?.[pid] !== undefined;
-        if (state.phase === 'KILLING_FLOOR') {
-          return !(state.gameData?.killingFloorPlayers || []).includes(pid)
-            || state.gameData?.killingFloorAnswers?.[pid] !== undefined;
-        }
-        if (state.phase === 'FINAL_ESCAPE') {
-          return state.gameData?.playerStatuses?.[pid] === 'escaped' || Boolean(state.gameData?.escapeAnswers?.[pid]);
-        }
-        return true;
-      case 'bracket-battles':
-        if (state.phase === 'PROMPTING') return Boolean(state.gameData?.answers?.[pid] || pd?.phase === 'WAITING');
-        if (state.phase === 'PREDICTION') return Boolean(state.gameData?.predictions?.[pid] || pd?.phase === 'WAITING');
-        if (state.phase === 'MATCHUP') return !pd?.answers?.length || Boolean(state.gameData?.votes?.[pid] || pd?.phase === 'WAITING');
-        return true;
-      case 'spyfall':
-        if (state.phase === 'VOTING') return Boolean(pd?.hasVoted || state.gameData?.votes?.[pid]);
-        return true;
-      case 'herd-mentality':
-        if (state.phase === 'PROMPTING') return Boolean(pd?.submitted);
-        return true;
-      case 'wavelength':
-        if (state.phase === 'CLUE_GIVING') return pid !== state.gameData?.psychicId;
-        if (state.phase === 'DIALING') return pid === state.gameData?.psychicId || Boolean(pd?.submitted || pd?.lockedDial !== null);
-        return true;
-      case 'bluff-clash':
-        if (state.phase === 'BLUFFING') return Boolean(pd?.submitted);
-        if (state.phase === 'VOTING') return Boolean(pd?.voted || state.gameData?.votes?.[pid]);
-        return true;
-      case 'emoji-telephone':
-        if (state.phase === 'TRANSLATE' || state.phase === 'GUESS') return Boolean(pd?.submitted);
-        return true;
-      case 'debate-duel':
-        if (state.phase === 'TOPIC') return Boolean(pd?.topic);
-        if (state.phase === 'SWITCH') return Boolean(pd?.proposed);
-        if (state.phase === 'VERDICT') return !(pd?.canVote || pd?.canRate) || (pd?.chosen !== null && pd?.chosen !== undefined);
-        return true;
-      case 'clue-crew': {
-        const team = state.gameData?.turnTeam;
-        const giver = state.gameData?.givers?.[team];
-        if (state.phase === 'CLUE') return pid !== giver;
-        if (state.phase === 'GUESSING') return pd?.phase !== 'GUESSING' || pd?.myPick !== null;
-        return true;
-      }
-      case 'kart-clash':
-        if (state.phase === 'TRACK_VOTE') return !pd?.isRacing || Boolean(pd?.votedTrackId);
-        return true;
-      default:
-        return true;
-    }
-  };
-
-  return ids
-    .filter((pid) => !isDone(pid))
-    .map((pid) => state.players[pid]?.name)
-    .filter(Boolean);
-}
 
 /**
  * Extract only strictly non-secret / already-revealed UI fields for phone screens.
@@ -188,7 +110,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       for (const k of [
         'words', 'switch', 'matchNumber', 'totalMatches', 'debateRound',
         'speakerSide', 'speakerId', 'heckles', 'typed', 'winnerSide',
-        'mode', 'tally', 'micDrop', 'points',
+        'mode', 'tally', 'micDrop', 'points', 'debaters', 'crowd', 'voters',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

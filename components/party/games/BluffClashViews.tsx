@@ -30,7 +30,7 @@ export function BluffClashHost({ state, secondsLeft, pct, seated }: { state: any
           {state.phase === 'BLUFFING' && (
             <div className="host-player-status-grid">
               {seated.map((p: any) => {
-                const done = state.playerData?.[p.id]?.submitted;
+                const done = state.done?.[p.id];
                 return (
                   <div key={p.id} className="host-player-status">
                     <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
@@ -49,7 +49,7 @@ export function BluffClashHost({ state, secondsLeft, pct, seated }: { state: any
               </div>
               <div className="host-player-status-grid">
                 {seated.map((p: any) => {
-                  const done = state.playerData?.[p.id]?.voted;
+                  const done = state.done?.[p.id];
                   return (
                     <div key={p.id} className="host-player-status">
                       <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>

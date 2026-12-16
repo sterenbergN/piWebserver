@@ -83,7 +83,7 @@ function DebateHeader({ h, players, topicClass }: { h: any; players: Record<stri
 // ─── TV ────────────────────────────────────────────────────────────────────────
 
 export function DebateDuelHost({ state, secondsLeft, pct }: {
-  state: { phase: string; players: Record<string, Player>; playerData: Record<string, any>; hostData?: any; publicData?: any };
+  state: { phase: string; players: Record<string, Player>; done?: Record<string, boolean>; hostData?: any; publicData?: any };
   secondsLeft: number | null;
   pct: number;
 }) {
@@ -103,7 +103,7 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
         <Timer secondsLeft={secondsLeft} pct={pct} width={600} />
         <div className="host-player-status-grid">
           {seated.map((p) => {
-            const done = Boolean(state.playerData[p.id]?.topic);
+            const done = Boolean(state.done?.[p.id]);
             return (
               <div key={p.id} className="host-player-status">
                 <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>

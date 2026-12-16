@@ -76,7 +76,7 @@ export function WavelengthHost({ state, secondsLeft, pct, seated }: { state: any
               {seated
                 .filter((p: any) => p.id !== state.hostData.psychicId)
                 .map((p: any) => {
-                  const done = state.playerData?.[p.id]?.submitted;
+                  const done = state.done?.[p.id];
                   return (
                     <div key={p.id} className="host-player-status">
                       <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>

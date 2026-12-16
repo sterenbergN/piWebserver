@@ -23,7 +23,7 @@ export function QuipClashHost({ state, secondsLeft, pct, seated }: { state: any;
           )}
           <div className="host-player-status-grid">
             {seated.map((p: any) => {
-              const done = state.playerData[p.id]?.answers?.[0] && state.playerData[p.id]?.answers?.[1];
+              const done = state.done?.[p.id];
               return (
                 <div key={p.id} className="host-player-status">
                   <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>

@@ -58,7 +58,7 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
           )}
           <div className="host-player-status-grid">
             {Object.entries(state.hostData.playerStatuses || {}).map(([pid, status]: [string, any]) => {
-              const done = state.gameData?.currentAnswers?.[pid] !== null && state.gameData?.currentAnswers?.[pid] !== undefined;
+              const done = Boolean(state.done?.[pid]);
               return (
                 <div key={pid} className="host-player-status" style={{ opacity: status === 'ghost' ? 0.55 : 1 }}>
                   <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`} style={{ borderColor: status === 'ghost' ? 'var(--party-purple-lt)' : undefined }}>

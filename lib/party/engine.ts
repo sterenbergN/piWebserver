@@ -24,6 +24,7 @@ import { computeAwards } from './awards';
 import { AVATARS, isAvatar, isReaction } from './avatars';
 import { canPause, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks } from './prompts';
+import { doneMap } from './progress';
 
 const DATA_DIR = path.join(process.cwd(), '.data', 'party');
 const ROOM_CODE_RE = /^[A-Z]{4}$/;
@@ -53,6 +54,12 @@ export const GAME_TYPES: GameType[] = [
 type GameLogic = {
   onStart: (state: GameState, ...args: any[]) => Promise<void> | void;
   processAction: (state: GameState, playerId: string, action: any) => Promise<void> | void;
+  /**
+   * A player left or was kicked mid-game (they're already marked `left`). The game should drop
+   * them from whatever it was waiting on and move on if everyone left is now done, or void the
+   * round if the player was essential (the spy, the Faker, a debater, a clue giver).
+   */
+  onPlayerLeft?: (state: GameState, playerId: string) => Promise<void> | void;
 };
 
 const LOGIC: Record<GameType, GameLogic> = {
@@ -386,12 +393,23 @@ export function resolvePlayerKey(state: GameState, key: string | null | undefine
   return state.players[key] ? key : null;
 }
 
-/** State as sent to the host screen: everything except credentials and who voted for what. */
+/** Room settings kept in gameData that the TV lobby shows; everything else there is the game's secrets. */
+const TV_GAME_DATA_KEYS = ['targetRounds', 'format', 'totalRaces', 'heatSize', 'aiBots', 'speedClass', 'itemsMode', 'laps', 'botLevel', 'baseScores'] as const;
+
+/**
+ * State as sent to the host screen: everything except credentials, who voted for what, and
+ * the game's own data. `gameData` and `playerData` hold answers, roles, the spy's place and
+ * the Clue Crew key, so the TV gets only the lobby settings and a `done` tick per player.
+ */
 export function hostView(state: GameState) {
-  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, aiOwner: _aiOwner, ...rest } = state;
+  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, aiOwner: _aiOwner, gameData, playerData: _playerData, ...rest } = state;
   const poll = activeAudienceVote(state);
+  const tvGameData: Record<string, unknown> = {};
+  for (const k of TV_GAME_DATA_KEYS) if (gameData?.[k] !== undefined) tvGameData[k] = gameData[k];
   return {
     ...rest,
+    gameData: tvGameData,
+    done: state.phase === 'LOBBY' ? {} : doneMap(state),
     audienceSize: Object.keys(audience || {}).length,
     audienceVote: poll ? { prompt: poll.prompt, voteCount: Object.keys(poll.votes).length } : null,
     audienceLeaders: Object.values(audience || {}).filter((m) => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3),
@@ -496,6 +514,12 @@ function removePlayerFromRoom(state: GameState, target: string) {
       for (const [k, pid] of Object.entries(state.playerKeys)) if (pid === target) delete state.playerKeys[k];
     }
   }
+}
+
+/** Let the running game react to a player leaving (see GameLogic.onPlayerLeft). */
+async function afterPlayerLeft(state: GameState, playerId: string) {
+  if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS' || !state.players[playerId]?.left) return;
+  await LOGIC[state.gameType].onPlayerLeft?.(state, playerId);
 }
 
 function updateProfile(
@@ -641,6 +665,7 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         break;
       case 'LEAVE_ROOM':
         removePlayerFromRoom(state, playerId);
+        await afterPlayerLeft(state, playerId);
         break;
       case 'UPDATE_PROFILE': {
         const res = updateProfile(state, { playerId }, action);
@@ -724,6 +749,7 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         const target = String(action.targetId || '');
         if (!state.players[target]) return { success: false, error: 'Player not found' };
         removePlayerFromRoom(state, target);
+        await afterPlayerLeft(state, target);
         break;
       }
       default: {
