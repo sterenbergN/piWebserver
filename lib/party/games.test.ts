@@ -341,17 +341,20 @@ test('Spyfall: discussion, spy location guess, and voting flow', async () => {
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'DISCUSSION');
 
-  // Anyone can call a vote
-  await engine.processAction(roomCode, nonSpyKey, { type: 'CALL_VOTE' });
+  // After the first minute anyone can accuse someone by name (tests/party-spyfall.test.ts covers the rules)
+  state.gameData.accuseOpensAt = 0;
+  await engine.saveGameState(state);
+  await engine.processAction(roomCode, nonSpyKey, { type: 'SUBMIT_ACCUSATION', accusedId: spyId });
   state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING');
+  assert.equal(state.phase, 'ACCUSATION');
 
-  // Everyone votes for the Spy
-  for (const k of keys) {
-    const myId = engine.resolvePlayerKey(state, k)!;
-    const target = myId === spyId ? engine.resolvePlayerKey(state, nonSpyKey)! : spyId;
-    await engine.processAction(roomCode, k, { type: 'SUBMIT_VOTE', votedFor: target });
+  // Everyone else agrees; the caught Spy's last chance runs out
+  for (const k of keys.filter((k) => k !== spyKey && k !== nonSpyKey)) {
+    await engine.processAction(roomCode, k, { type: 'SUBMIT_ACCUSATION_VOTE', agree: true });
   }
+  state = (await engine.getGameState(roomCode))!;
+  assert.equal(state.phase, 'SPY_LAST_CHANCE');
+  await engine.processAction(roomCode, hostId, { type: 'FORCE_LAST_CHANCE' });
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'RESULTS');
   assert.equal(state.hostData.spyCaught, true);

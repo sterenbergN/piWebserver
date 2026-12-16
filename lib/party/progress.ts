@@ -34,9 +34,12 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
       if (state.phase === 'PREDICTION') return Boolean(state.gameData?.predictions?.[pid] || pd?.phase === 'WAITING');
       if (state.phase === 'MATCHUP') return !pd?.answers?.length || Boolean(state.gameData?.votes?.[pid] || pd?.phase === 'WAITING');
       return true;
-    case 'spyfall':
-      if (state.phase === 'VOTING') return Boolean(pd?.hasVoted || state.gameData?.votes?.[pid]);
+    case 'spyfall': {
+      const acc = state.gameData?.accusation;
+      if (state.phase === 'ACCUSATION') return !acc || pid === acc.accusedId || acc.votes?.[pid] !== undefined;
+      if (state.phase === 'ACCUSE_TURN') return pid !== state.gameData?.finalQueue?.[state.gameData?.finalIndex];
       return true;
+    }
     case 'herd-mentality':
       if (state.phase === 'PROMPTING') return Boolean(pd?.submitted);
       return true;
