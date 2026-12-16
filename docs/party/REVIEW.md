@@ -84,4 +84,10 @@ spectrums). The fixes below are grouped into waves.
 
 ## Kart Clash
 
-(Audit pending.)
+Solid: physics (no stuck karts or teleports in ~70 headless races), lap counting, phone input, Three.js cleanup.
+
+- **Bugs**: bot scores mix between races (`BOT_${slot}` id reshuffled each race); disconnected racers delay every start 20 s (orientation wait); a server restart mid-race strands the room; no wake lock on phones; WebGL context not released (`forceContextLoss`); fixed 25 s finish window DNFs slow players; Lightning counts one hit per victim, rocket start counts as a drift; no pause.
+- **Fun**: Normal bots won 17 of 18 races against equally skilled humans (bot top speed above a human's and they only ease off 4.5 s ahead) → cap bots and hold the leader within ~1.5 s; autopilot outdrives real newbies (limit it to ~85% speed, no items/drifts/shortcuts); catch-up by gap to the leader, not rank; laps by class; rocket start with timing skill; garage between races; tracks that actually differ on Hard/Expert.
+- **Looks**: TV sidebar text 0.74–0.8 rem (use vh, hide host controls in a drawer); track-vote and results text too small.
+- **Names**: bots, items and turbo labels copy a commercial kart game; rename and restyle the mushroom/shell models.
+- **Perf**: ~10.5 KB per tick (~1.2 MB/s with 8 phones); send coins/boxes only on change and give phones an own-kart payload.
