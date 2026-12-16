@@ -19,16 +19,23 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
         return !(state.gameData?.activePlayers || []).includes(pid) || Boolean(state.gameData?.votes?.[pid]);
       }
       return true;
-    case 'trivia-death':
-      if (state.phase === 'QUESTION') return state.gameData?.currentAnswers?.[pid] !== undefined;
+    case 'trivia-death': {
+      const gd = state.gameData || {};
+      if (state.phase === 'QUESTION') return gd.playerStatuses?.[pid] === 'escaped' || gd.currentAnswers?.[pid] !== undefined;
       if (state.phase === 'KILLING_FLOOR') {
-        return !(state.gameData?.killingFloorPlayers || []).includes(pid)
-          || state.gameData?.killingFloorAnswers?.[pid] !== undefined;
+        if (!(gd.killingFloorPlayers || []).includes(pid)) return true;
+        // The Wheel and Hot Coffin run on the clock, and the Séance asks nothing while it shows its symbols.
+        const mg = gd.killingFloorMiniGame;
+        if (mg === 'spin' || mg === 'hotpotato') return true;
+        if (mg === 'memory' && gd.killingFloorData?.stage !== 'ask') return true;
+        if (mg === 'auction') return gd.auctionBids?.[pid] !== undefined;
+        return gd.killingFloorAnswers?.[pid] !== undefined;
       }
       if (state.phase === 'FINAL_ESCAPE') {
-        return state.gameData?.playerStatuses?.[pid] === 'escaped' || Boolean(state.gameData?.escapeAnswers?.[pid]);
+        return !(gd.escapeRacers || []).includes(pid) || Boolean(gd.escapeAnswers?.[pid]);
       }
       return true;
+    }
     case 'bracket-battles':
       if (state.phase === 'PROMPTING') return Boolean(state.gameData?.answers?.[pid] || pd?.phase === 'WAITING');
       if (state.phase === 'PREDICTION') return Boolean(state.gameData?.predictions?.[pid] || pd?.phase === 'WAITING');

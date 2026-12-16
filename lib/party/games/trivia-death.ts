@@ -7,18 +7,46 @@ import { getRandomTriviaQuestions, TriviaQuestion } from '../prompts';
 const TOTAL_ROUNDS = 7;
 const QUESTION_TIME = 15;
 const KILLING_FLOOR_TIME = 10;
-const ESCAPE_QUESTIONS = 4;
+const SPIN_TIME = 6;
+/**
+ * The TV covers the screen with a "The Killing Floor" title card for this long on entering it
+ * (components/party/HostShow.tsx), so a mini-game's clock starts after it.
+ */
+export const TITLE_CARD_MS = 2600;
+/** The Séance shows its symbols for this long, then asks where one of them was. */
+const SEANCE_SHOW_TIME = 4;
+const SEANCE_ANSWER_TIME = 8;
+/** Alone on the Chainsaw floor you live if you tap within this long of the "TAP!" (server time). */
+export const CHAINSAW_SOLO_WINDOW_MS = 1000;
+/** A tap this close before the reveal still counts, for phones whose clock runs slightly ahead. */
+const CHAINSAW_EARLY_GRACE_MS = 150;
+/** Wheel of Misfortune: each spinner's chance of dying, alone or not. */
+const WHEEL_DEATH_CHANCE = 0.4;
+/** Steps from the start to the door in the Final Escape. Starting positions are 0–2. */
+export const ESCAPE_STEPS = 5;
+const ESCAPE_START_SPREAD = 2;
+/** If nobody has escaped after this many questions, the one furthest along wins. */
+const MAX_ESCAPE_QUESTIONS = 10;
 const ESCAPE_TIME = 12;
+const ESCAPE_RESULTS_TIME = 6;
+const ESCAPE_WINNER_TIME = 9;
+export const ESCAPE_CORRECT_CASH = 300;
+export const ESCAPE_WIN_BONUS = 1000;
+const START_CASH = 500;
 /** Long enough to read an explanation on the TV. */
 const EXPLAINED_RESULTS_TIME = 15;
 const RESULTS_TIME = 6;
+const KILLING_FLOOR_RESULTS_TIME = 7;
 
 /** A host's study questions are patient scenarios, so they get the time the host picked. */
 const questionTime = (state: GameState) => state.settings?.study?.seconds ?? QUESTION_TIME;
 const escapeTime = (state: GameState) => state.settings?.study?.seconds ?? ESCAPE_TIME;
 
 type PlayerStatus = 'alive' | 'ghost' | 'escaped';
-type MiniGame = 'spin' | 'math' | 'password' | 'memory' | 'hotpotato' | 'scramble' | 'reaction' | 'auction';
+export type MiniGame = 'spin' | 'math' | 'password' | 'memory' | 'hotpotato' | 'scramble' | 'reaction' | 'auction';
+type ReactionTap = { at: number; early: boolean };
+
+const MINI_GAMES: MiniGame[] = ['spin', 'math', 'password', 'memory', 'hotpotato', 'scramble', 'reaction', 'auction'];
 
 const MINI_GAME_NAMES: Record<MiniGame, string> = {
   spin:      'Wheel of Misfortune',
@@ -34,12 +62,18 @@ const MINI_GAME_NAMES: Record<MiniGame, string> = {
 const MINI_GAME_SUBTITLES: Record<MiniGame, string> = {
   spin:      'Fate decides who dies. The killer spins the wheel...',
   math:      'Solve the equation or meet your maker.',
-  password:  'One door leads to safety. The others... do not.',
-  memory:    'The spirits revealed symbols. Did you pay attention?',
+  password:  'One door hides the killer. Pick a door... or one gets picked for you.',
+  memory:    'Memorize the symbols. The spirits will ask where one was.',
   hotpotato: 'Your phone is a ticking coffin. Tap to pass the doom!',
   scramble:  'Unscramble the word before the killer unscrambles YOU.',
-  reaction:  'Dodge the chainsaw. First to tap survives.',
+  reaction:  'Wait for the green... then TAP. Too early or too slow and you\'re sawn in half.',
   auction:   'Bid your hard-earned cash to escape the floor.',
+};
+
+/** Subtitles for a lone player, whose rules differ (see resolveKillingFloor). */
+const SOLO_SUBTITLES: Partial<Record<MiniGame, string>> = {
+  reaction: 'Wait for the green, then TAP within a second. Too early or too slow and you\'re sawn in half.',
+  auction:  'The killer has a secret price. Bid at least that much to walk free. Your bid is spent.',
 };
 
 const HOST_FLAVOR: Record<string, string[]> = {
@@ -73,8 +107,18 @@ function randomFlavor(key: string): string {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
-function pickMiniGame(): MiniGame {
-  const games: MiniGame[] = ['spin', 'math', 'password', 'memory', 'hotpotato', 'scramble', 'reaction', 'auction'];
+function shuffle<T>(items: T[]): T[] {
+  const out = [...items];
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [out[i], out[j]] = [out[j], out[i]];
+  }
+  return out;
+}
+
+/** A mini-game that works for this many players: Hot Coffin needs someone to pass to. */
+export function pickMiniGame(floorCount: number): MiniGame {
+  const games = MINI_GAMES.filter((g) => g !== 'hotpotato' || floorCount >= 2);
   return games[Math.floor(Math.random() * games.length)];
 }
 
@@ -89,10 +133,7 @@ function generateMathQuestion(): { question: string; answer: number } {
 }
 
 const MEMORY_SYMBOLS = ['🦇', '🕷️', '💀', '🕯️', '🌙', '⚰️', '🔮', '🩸', '🗡️', '🦴'];
-function generateMemoryGrid(size: number): string[] {
-  const symbols = MEMORY_SYMBOLS.slice(0, size);
-  return [...symbols, ...symbols].sort(() => Math.random() - 0.5);
-}
+export const SEANCE_TILES = 6;
 
 const SCRAMBLE_WORDS = [
   'GHOST', 'COFFIN', 'MURDER', 'KILLER', 'ESCAPE', 'HAUNT', 'CORPSE', 'VICTIM',
@@ -100,22 +141,22 @@ const SCRAMBLE_WORDS = [
 ];
 function pickScrambleWord(): { word: string; scrambled: string } {
   const word = SCRAMBLE_WORDS[Math.floor(Math.random() * SCRAMBLE_WORDS.length)];
-  const scrambled = word.split('').sort(() => Math.random() - 0.5).join('');
+  let scrambled = word;
+  for (let i = 0; i < 10 && scrambled === word; i++) scrambled = shuffle(word.split('')).join('');
   return { word, scrambled };
 }
 
-function getSafeChoice(arr: any[]) {
-  if (!arr || arr.length === 0) return null;
-  return arr[Math.floor(Math.random() * arr.length)];
-}
+/** Players still in the room (not left). */
+const seated = (state: GameState, ids: string[]) => ids.filter((pid) => state.players[pid] && !state.players[pid].left);
 
 export const triviaDeathLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
 
+    // A host's own deck is shuffled for every game, so Play Again doesn't repeat the last one.
     const questions = state.studyDeck?.length
-      ? (state.studyDeck as unknown as TriviaQuestion[])
-      : await getRandomTriviaQuestions(TOTAL_ROUNDS + ESCAPE_QUESTIONS + 20, state.settings?.packs, state);
+      ? shuffle(state.studyDeck as unknown as TriviaQuestion[])
+      : await getRandomTriviaQuestions(TOTAL_ROUNDS + MAX_ESCAPE_QUESTIONS + 14, state.settings?.packs, state);
 
     const baseScores: Record<string, number> = {};
     for (const pid of state.playerOrder) {
@@ -138,8 +179,9 @@ export const triviaDeathLogic = {
       currentAnswers: {} as Record<string, number | null>,
       escapeProgress: {} as Record<string, number>,
       escapeAnswers: {} as Record<string, any>,
+      escapeRacers: [] as string[],
       escapedPlayers: [] as string[],
-      reactionTaps: {} as Record<string, number>,
+      winnerId: null as string | null,
       hotPotatoHolder: null as string | null,
       hotPotatoPasses: 0,
       auctionBids: {} as Record<string, number>,
@@ -148,7 +190,7 @@ export const triviaDeathLogic = {
     for (const pid of state.playerOrder) {
       state.gameData.playerStatuses[pid] = 'alive';
       state.gameData.ghostStreaks[pid] = 0;
-      state.gameData.money[pid] = 500; // Starting cash for hotel auctions
+      state.gameData.money[pid] = START_CASH; // Starting cash for hotel auctions
       state.gameData.escapeProgress[pid] = 0;
     }
 
@@ -163,14 +205,7 @@ export const triviaDeathLogic = {
         if (state.gameData.currentAnswers[playerId] !== undefined) return;
         if (state.gameData.playerStatuses[playerId] === 'escaped' || !Number.isInteger(action.answer)) return;
         state.gameData.currentAnswers[playerId] = action.answer;
-        const allEligible = state.playerOrder.filter(
-          (pid: string) => state.gameData.playerStatuses[pid] !== 'escaped'
-        );
-        const target = waitingFor(state, allEligible);
-        const allDone = target.every(
-          (pid: string) => state.gameData.currentAnswers[pid] !== null && state.gameData.currentAnswers[pid] !== undefined
-        );
-        if (allDone) revealTriviaAnswers(state);
+        if (everyoneAnswered(state)) revealTriviaAnswers(state);
         break;
       }
 
@@ -181,10 +216,11 @@ export const triviaDeathLogic = {
 
       case 'PROCEED_TO_KILLING_FLOOR':
         if (state.phase !== 'QUESTION_RESULTS') return;
+        state.gameData.killingFloorPlayers = seated(state, state.gameData.killingFloorPlayers);
         if (state.gameData.killingFloorPlayers.length === 0) {
           await nextRoundOrEscape(state);
         } else {
-          await startKillingFloor(state);
+          startKillingFloor(state);
         }
         break;
 
@@ -193,64 +229,67 @@ export const triviaDeathLogic = {
         // Only players on the killing floor take part in its mini-game.
         if (!state.gameData.killingFloorPlayers.includes(playerId)) return;
         const mg = state.gameData.killingFloorMiniGame as MiniGame;
-        const kfTargets = waitingFor(state, state.gameData.killingFloorPlayers);
+
+        if (mg === 'spin') return;
 
         if (mg === 'hotpotato') {
-          // Pass the hot potato to a random alive player
+          // Pass the coffin to another random player on the floor.
           if (playerId !== state.gameData.hotPotatoHolder) return;
           const candidates = state.gameData.killingFloorPlayers.filter((p: string) => p !== playerId);
           if (candidates.length === 0) return;
-          const next = candidates[Math.floor(Math.random() * candidates.length)];
-          state.gameData.hotPotatoHolder = next;
+          setHotPotatoHolder(state, candidates[Math.floor(Math.random() * candidates.length)]);
           state.gameData.hotPotatoPasses++;
-          for (const pid of state.playerOrder) {
-            state.playerData[pid] = {
-              ...state.playerData[pid],
-              hotPotatoHolder: next,
-              isHolder: pid === next,
-            };
-          }
-          state.hostData = { ...state.hostData, hotPotatoHolder: next, passes: state.gameData.hotPotatoPasses };
+          state.hostData = { ...state.hostData, passes: state.gameData.hotPotatoPasses };
           return;
         }
 
         if (mg === 'reaction') {
-          // First tap survives — record tap time
           if (state.gameData.killingFloorAnswers[playerId] !== undefined) return;
-          state.gameData.killingFloorAnswers[playerId] = Date.now();
-          // If all have tapped, resolve immediately
-          const allTapped = kfTargets.every(
-            (pid: string) => state.gameData.killingFloorAnswers[pid] !== undefined
-          );
-          if (allTapped) { resolveKillingFloor(state); return; }
+          // Judged on the server's clock against the reveal on the TV and phones.
+          const now = Date.now();
+          const revealAt = Number(state.hostData?.revealAt) || 0;
+          const tap: ReactionTap = { at: now, early: now < revealAt - CHAINSAW_EARLY_GRACE_MS };
+          state.gameData.killingFloorAnswers[playerId] = tap;
+          if (killingFloorAllDone(state)) resolveKillingFloor(state);
           return;
         }
 
         if (mg === 'auction') {
-          // Store bid amount
           if (state.gameData.auctionBids[playerId] !== undefined) return;
           const raw = Math.floor(Number(action.answer) || 0);
           const bid = Math.max(0, Math.min(raw, state.gameData.money[playerId] || 0));
           state.gameData.auctionBids[playerId] = bid;
-          const allBid = kfTargets.every(
-            (pid: string) => state.gameData.auctionBids[pid] !== undefined
-          );
-          if (allBid) { resolveKillingFloor(state); return; }
+          if (killingFloorAllDone(state)) resolveKillingFloor(state);
           return;
         }
 
-        if (!state.gameData.killingFloorPlayers.includes(playerId)) return;
+        if (mg === 'memory') {
+          // No answers while the symbols are still showing; the answer is a tile's position.
+          if (state.gameData.killingFloorData?.stage !== 'ask') return;
+          if (!Number.isInteger(action.answer) || action.answer < 0 || action.answer >= SEANCE_TILES) return;
+        }
+
+        if (mg === 'password' && !(Number.isInteger(action.answer) && action.answer >= 1 && action.answer <= 5)) return;
+
         if (state.gameData.killingFloorAnswers[playerId] !== undefined) return;
         state.gameData.killingFloorAnswers[playerId] = action.answer;
-        const allAnswered = kfTargets.every(
-          (pid: string) => state.gameData.killingFloorAnswers[pid] !== undefined
-        );
-        if (allAnswered) resolveKillingFloor(state);
+        if (killingFloorAllDone(state)) resolveKillingFloor(state);
         break;
       }
 
+      case 'SEANCE_HIDE':
+        if (state.phase !== 'KILLING_FLOOR' || state.gameData.killingFloorMiniGame !== 'memory') return;
+        if (state.gameData.killingFloorData?.stage !== 'show') return;
+        askSeance(state);
+        break;
+
       case 'FORCE_KILLING_FLOOR_RESOLVE':
         if (state.phase !== 'KILLING_FLOOR') return;
+        // Skipping the Séance's memorize step goes to its question, not straight to the deaths.
+        if (state.gameData.killingFloorMiniGame === 'memory' && state.gameData.killingFloorData?.stage === 'show') {
+          askSeance(state);
+          return;
+        }
         resolveKillingFloor(state);
         break;
 
@@ -261,16 +300,12 @@ export const triviaDeathLogic = {
 
       case 'SUBMIT_ESCAPE_ANSWER': {
         if (state.phase !== 'FINAL_ESCAPE') return;
-        const pid = playerId;
-        if (state.gameData.playerStatuses[pid] === 'escaped') return;
-        if (state.gameData.escapeAnswers[pid] || !Number.isInteger(action.answer)) return;
-        state.gameData.escapeAnswers[pid] = { answer: action.answer, doubleDown: action.doubleDown === true };
-        state.playerData[pid].voted = true;
-        const allEligible = state.playerOrder.filter((id: string) => state.gameData.playerStatuses[id] !== 'escaped');
-        const target = waitingFor(state, allEligible);
-        if (target.length > 0 && target.every((id: string) => state.gameData.escapeAnswers[id])) {
-          resolveEscapeAnswers(state);
-        }
+        if (!state.gameData.escapeRacers.includes(playerId)) return;
+        if (state.gameData.escapeAnswers[playerId] || !Number.isInteger(action.answer)) return;
+        const mayDouble = state.playerData[playerId]?.allowDoubleDown === true;
+        state.gameData.escapeAnswers[playerId] = { answer: action.answer, doubleDown: mayDouble && action.doubleDown === true };
+        state.playerData[playerId] = { ...state.playerData[playerId], voted: true };
+        if (escapeAllAnswered(state)) resolveEscapeAnswers(state);
         break;
       }
 
@@ -279,56 +314,107 @@ export const triviaDeathLogic = {
         resolveEscapeAnswers(state);
         break;
       }
+
+      case 'NEXT_ESCAPE_STEP': {
+        if (state.phase !== 'ESCAPE_RESULTS') return;
+        if (state.gameData.winnerId) endTriviaGame(state);
+        else askEscapeQuestion(state);
+        break;
+      }
+    }
+  },
+
+  /** Stop waiting on someone who left, and keep them off the Killing Floor and the escape. */
+  onPlayerLeft: async (state: GameState, playerId: string) => {
+    const gd = state.gameData;
+    if (!gd) return;
+    switch (state.phase) {
+      case 'QUESTION':
+        if (everyoneAnswered(state)) revealTriviaAnswers(state);
+        break;
+      case 'QUESTION_RESULTS':
+        dropFromFloor(state, playerId);
+        break;
+      case 'KILLING_FLOOR': {
+        if (!gd.killingFloorPlayers.includes(playerId)) return;
+        dropFromFloor(state, playerId);
+        if (gd.killingFloorPlayers.length === 0) {
+          await nextRoundOrEscape(state);
+          return;
+        }
+        if (gd.killingFloorMiniGame === 'hotpotato') {
+          if (gd.killingFloorPlayers.length < 2) {
+            // Nobody left to pass to: the coffin left with them.
+            gd.hotPotatoHolder = null;
+            resolveKillingFloor(state);
+            return;
+          }
+          if (gd.hotPotatoHolder === playerId) {
+            setHotPotatoHolder(state, gd.killingFloorPlayers[Math.floor(Math.random() * gd.killingFloorPlayers.length)]);
+          }
+          return;
+        }
+        if (killingFloorAllDone(state)) resolveKillingFloor(state);
+        break;
+      }
+      case 'FINAL_ESCAPE':
+      case 'ESCAPE_RESULTS':
+        gd.escapeRacers = gd.escapeRacers.filter((p: string) => p !== playerId);
+        if (state.hostData) state.hostData = { ...state.hostData, escapeRacers: gd.escapeRacers };
+        if (gd.escapeRacers.length === 0) {
+          endTriviaGame(state);
+          return;
+        }
+        if (state.phase === 'FINAL_ESCAPE' && escapeAllAnswered(state)) resolveEscapeAnswers(state);
+        break;
     }
   },
 };
 
-function syncTriviaScores(state: GameState) {
+function dropFromFloor(state: GameState, playerId: string) {
+  const floor = state.gameData.killingFloorPlayers.filter((p: string) => p !== playerId);
+  state.gameData.killingFloorPlayers = floor;
+  if (state.hostData) state.hostData = { ...state.hostData, killingFloorPlayers: floor };
   for (const pid of state.playerOrder) {
-    const base = state.gameData.baseScores?.[pid] || 0;
-    const earned = Math.max(0, (state.gameData.money[pid] ?? 500) - 500);
-    if (state.players[pid]) {
-      state.players[pid].score = base + earned;
-    }
+    if (state.playerData[pid]) state.playerData[pid] = { ...state.playerData[pid], killingFloorPlayers: floor };
   }
 }
 
-function resolveEscapeAnswers(state: GameState) {
-  const escQ = state.gameData.currentEscapeQuestion as TriviaQuestion;
-  let anyoneEscaped = false;
-
+function setHotPotatoHolder(state: GameState, next: string) {
+  state.gameData.hotPotatoHolder = next;
   for (const pid of state.playerOrder) {
-    if (state.gameData.playerStatuses[pid] === 'escaped') continue;
-    const ans = state.gameData.escapeAnswers[pid];
-    if (!ans) continue;
-
-    if (ans.answer === escQ.answer) {
-      state.gameData.money[pid] += 300;
-      if (ans.doubleDown) {
-        state.gameData.escapeProgress[pid] += 2;
-      } else {
-        state.gameData.escapeProgress[pid] += 1;
-      }
-    } else {
-      if (ans.doubleDown) {
-        state.gameData.escapeProgress[pid] = Math.max(0, state.gameData.escapeProgress[pid] - 2);
-      }
-    }
-
-    if (state.gameData.escapeProgress[pid] >= ESCAPE_QUESTIONS) {
-      state.gameData.playerStatuses[pid] = 'escaped';
-      state.gameData.escapedPlayers.push(pid);
-      state.gameData.money[pid] += 1000; // Escape bonus
-      anyoneEscaped = true;
-    }
+    state.playerData[pid] = { ...state.playerData[pid], hotPotatoHolder: next, isHolder: pid === next };
   }
+  state.hostData = { ...state.hostData, hotPotatoHolder: next };
+}
 
-  syncTriviaScores(state);
+function everyoneAnswered(state: GameState) {
+  const eligible = seated(state, state.playerOrder).filter((pid) => state.gameData.playerStatuses[pid] !== 'escaped');
+  return waitingFor(state, eligible).every((pid) => state.gameData.currentAnswers[pid] !== undefined && state.gameData.currentAnswers[pid] !== null);
+}
 
-  if (anyoneEscaped) {
-    endTriviaGame(state);
-  } else {
-    advanceEscapeQuestion(state);
+/** Whether everyone still on the floor has done what the mini-game asks (Wheel and Hot Coffin run on the clock). */
+function killingFloorAllDone(state: GameState) {
+  const mg = state.gameData.killingFloorMiniGame as MiniGame;
+  if (mg === 'spin' || mg === 'hotpotato') return false;
+  if (mg === 'memory' && state.gameData.killingFloorData?.stage !== 'ask') return false;
+  const targets = waitingFor(state, state.gameData.killingFloorPlayers);
+  const record = mg === 'auction' ? state.gameData.auctionBids : state.gameData.killingFloorAnswers;
+  return targets.length > 0 && targets.every((pid: string) => record[pid] !== undefined);
+}
+
+function escapeAllAnswered(state: GameState) {
+  const targets = waitingFor(state, state.gameData.escapeRacers);
+  return targets.length > 0 && targets.every((id: string) => state.gameData.escapeAnswers[id]);
+}
+
+function syncTriviaScores(state: GameState) {
+  for (const pid of state.playerOrder) {
+    const base = state.gameData.baseScores?.[pid] || 0;
+    const earned = Math.max(0, (state.gameData.money[pid] ?? START_CASH) - START_CASH);
+    if (state.players[pid]) {
+      state.players[pid].score = base + earned;
+    }
   }
 }
 
@@ -365,26 +451,22 @@ async function startTriviaRound(state: GameState) {
 
   for (const pid of state.playerOrder) {
     const status = state.gameData.playerStatuses[pid];
-    if (status === 'escaped') {
-      state.playerData[pid] = { phase: 'ESCAPED', money: state.gameData.money[pid] };
-    } else {
-      state.playerData[pid] = {
-        phase: 'QUESTION',
-        question: q.question,
-        choices: q.choices,
-        category: q.category,
-        status,
-        ghostStreak: state.gameData.ghostStreaks[pid] || 0,
-        round: state.gameData.round,
-        totalRounds: state.gameData.totalRounds,
-        money: state.gameData.money[pid],
-        timerStart: now,
-        timerDuration: questionTime(state),
-        flavor: status === 'ghost'
-          ? '👻 Answer correctly 3 times in a row to resurrect!'
-          : '💀 Answer wrong and you go to the Killing Floor...',
-      };
-    }
+    state.playerData[pid] = {
+      phase: 'QUESTION',
+      question: q.question,
+      choices: q.choices,
+      category: q.category,
+      status,
+      ghostStreak: state.gameData.ghostStreaks[pid] || 0,
+      round: state.gameData.round,
+      totalRounds: state.gameData.totalRounds,
+      money: state.gameData.money[pid],
+      timerStart: now,
+      timerDuration: questionTime(state),
+      flavor: status === 'ghost'
+        ? '👻 Answer correctly 3 times in a row to resurrect!'
+        : '💀 Answer wrong and you go to the Killing Floor...',
+    };
   }
 }
 
@@ -404,6 +486,8 @@ function revealTriviaAnswers(state: GameState) {
   }
 
   for (const pid of state.playerOrder) {
+    // Someone who left isn't sent to the Killing Floor.
+    if (!state.players[pid] || state.players[pid].left) continue;
     const status = state.gameData.playerStatuses[pid];
     if (status === 'escaped') continue;
 
@@ -482,308 +566,208 @@ function revealTriviaAnswers(state: GameState) {
   }
 }
 
-async function startKillingFloor(state: GameState) {
-  const now = Date.now();
-  const miniGame = pickMiniGame();
+/** Send this round's wrong answerers to a mini-game (random unless one is given, as tests do). */
+export function startKillingFloor(state: GameState, forced?: MiniGame) {
+  const floor: string[] = state.gameData.killingFloorPlayers;
+  const miniGame = forced ?? pickMiniGame(floor.length);
+  const solo = floor.length === 1;
+  // The clock starts once the TV's title card has gone.
+  const start = Date.now() + TITLE_CARD_MS;
   state.gameData.killingFloorMiniGame = miniGame;
   state.gameData.killingFloorAnswers = {};
-  state.gameData.reactionTaps = {};
   state.gameData.hotPotatoPasses = 0;
+  state.gameData.hotPotatoHolder = null;
   state.gameData.auctionBids = {};
-  let miniGameData: any = {};
+  state.phase = 'KILLING_FLOOR';
 
-  const baseHostData = {
+  const duration = miniGame === 'spin' ? SPIN_TIME : miniGame === 'memory' ? SEANCE_SHOW_TIME : KILLING_FLOOR_TIME;
+  const hostData: Record<string, any> = {
     phase: 'KILLING_FLOOR',
     miniGame,
     miniGameName: MINI_GAME_NAMES[miniGame],
-    miniGameSubtitle: MINI_GAME_SUBTITLES[miniGame],
-    killingFloorPlayers: state.gameData.killingFloorPlayers,
+    miniGameSubtitle: (solo && SOLO_SUBTITLES[miniGame]) || MINI_GAME_SUBTITLES[miniGame],
+    killingFloorPlayers: floor,
     playerStatuses: state.gameData.playerStatuses,
     playerMoney: state.gameData.money,
     flavor: randomFlavor('KILLING_FLOOR'),
+    solo,
+    timerStart: start,
+    timerDuration: duration,
+    autoAdvanceAt: start + duration * 1000,
+    autoAdvanceAction: miniGame === 'memory' ? 'SEANCE_HIDE' : 'FORCE_KILLING_FLOOR_RESOLVE',
   };
-
-  const basePlayerData = (pid: string) => ({
-    phase: 'KILLING_FLOOR',
-    miniGame,
-    miniGameName: MINI_GAME_NAMES[miniGame],
-    killingFloorPlayers: state.gameData.killingFloorPlayers,
-    isOnFloor: state.gameData.killingFloorPlayers.includes(pid),
-    status: state.gameData.playerStatuses[pid],
-    money: state.gameData.money[pid],
-  });
+  const extra: Record<string, (pid: string) => Record<string, any>> = {};
+  let data: any = { type: miniGame };
 
   if (miniGame === 'spin') {
-    const DEATH_CHANCE = 0.4;
+    // Every spinner, alone or not, has the same chance of the wheel stopping on death.
     const outcomes: Record<string, boolean> = {};
-    for (const pid of state.gameData.killingFloorPlayers) {
-      outcomes[pid] = state.gameData.killingFloorPlayers.length === 1
-        ? false
-        : Math.random() > DEATH_CHANCE;
-    }
-    miniGameData = { type: 'spin', outcomes };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      timerStart: now,
-      timerDuration: 6,
-      autoAdvanceAt: now + 6_000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      state.playerData[pid] = { ...basePlayerData(pid) };
-    }
-    return;
-  }
-
-  if (miniGame === 'math') {
+    for (const pid of floor) outcomes[pid] = Math.random() >= WHEEL_DEATH_CHANCE;
+    data = { type: 'spin', outcomes };
+  } else if (miniGame === 'math') {
     const mathQ = generateMathQuestion();
-    miniGameData = { type: 'math', question: mathQ.question, answer: mathQ.answer };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      question: mathQ.question,
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        mathQuestion: isOnFloor ? mathQ.question : null,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
-  }
-
-  if (miniGame === 'password') {
-    const deathNumber = Math.floor(Math.random() * 5) + 1;
-    miniGameData = { type: 'password', deathNumber };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
-  }
-
-  if (miniGame === 'memory') {
-    // Show a grid of symbols for 4 seconds, then hide them. Player picks the sequence.
-    const gridSize = 3; // 3 pairs = 6 tiles
-    const grid = generateMemoryGrid(gridSize);
-    const solution = grid; // The correct grid
-    miniGameData = { type: 'memory', grid, solution };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      grid,
-      revealPhase: true, // show symbols
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        grid: isOnFloor ? grid : null,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
-  }
-
-  if (miniGame === 'hotpotato') {
-    // Pick a random starting holder from killing floor players
-    const holder = state.gameData.killingFloorPlayers[
-      Math.floor(Math.random() * state.gameData.killingFloorPlayers.length)
-    ];
+    data = { type: 'math', question: mathQ.question, answer: mathQ.answer };
+    hostData.question = mathQ.question;
+    extra.math = (pid) => ({ mathQuestion: floor.includes(pid) ? mathQ.question : null });
+  } else if (miniGame === 'password') {
+    data = { type: 'password', deathNumber: Math.floor(Math.random() * 5) + 1 };
+  } else if (miniGame === 'memory') {
+    const grid = shuffle(MEMORY_SYMBOLS).slice(0, SEANCE_TILES);
+    const targetIndex = Math.floor(Math.random() * SEANCE_TILES);
+    data = { type: 'memory', grid, targetIndex, target: grid[targetIndex], stage: 'show' };
+    hostData.grid = grid;
+    hostData.seanceStage = 'show';
+    extra.memory = (pid) => ({ grid: floor.includes(pid) ? grid : null, seanceStage: 'show' });
+  } else if (miniGame === 'hotpotato') {
+    const holder = floor[Math.floor(Math.random() * floor.length)];
     state.gameData.hotPotatoHolder = holder;
-    miniGameData = { type: 'hotpotato', startHolder: holder };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      hotPotatoHolder: holder,
-      passes: 0,
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        hotPotatoHolder: holder,
-        isHolder: pid === holder,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
-  }
-
-  if (miniGame === 'scramble') {
+    data = { type: 'hotpotato', startHolder: holder };
+    hostData.hotPotatoHolder = holder;
+    hostData.passes = 0;
+    extra.hotpotato = (pid) => ({ hotPotatoHolder: holder, isHolder: pid === holder });
+  } else if (miniGame === 'scramble') {
     const { word, scrambled } = pickScrambleWord();
-    miniGameData = { type: 'scramble', word, scrambled };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      scrambled,
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
-    };
-    for (const pid of state.playerOrder) {
-      const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        scrambled: isOnFloor ? scrambled : null,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
+    data = { type: 'scramble', word, scrambled };
+    hostData.scrambled = scrambled;
+    extra.scramble = (pid) => ({ scrambled: floor.includes(pid) ? scrambled : null });
+  } else if (miniGame === 'reaction') {
+    // The TV and phones show WAIT until revealAt, then TAP. Phones read it from the TV's data
+    // (player-stream), which is where a pause shifts it (shiftOnResume).
+    const revealAt = start + 2000 + Math.floor(Math.random() * 4000);
+    data = { type: 'reaction' };
+    hostData.revealAt = revealAt;
+    hostData.shiftOnResume = ['revealAt'];
+  } else if (miniGame === 'auction') {
+    // Alone, the killer has a secret reserve price between 20% and 60% of your cash.
+    const reserves: Record<string, number> = {};
+    for (const pid of floor) {
+      const cash = state.gameData.money[pid] || 0;
+      reserves[pid] = Math.round((cash * (0.2 + Math.random() * 0.4)) / 10) * 10;
     }
-    return;
+    data = { type: 'auction', reserves };
+    extra.auction = (pid) => ({ maxBid: floor.includes(pid) ? state.gameData.money[pid] : 0, solo });
   }
 
-  if (miniGame === 'reaction') {
-    // First player to tap after a hidden countdown survives
-    miniGameData = { type: 'reaction', revealAt: now + 3000 + Math.random() * 4000 };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
-      revealAt: miniGameData.revealAt,
-      timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
+  state.gameData.killingFloorData = data;
+  state.hostData = hostData;
+  for (const pid of state.playerOrder) {
+    state.playerData[pid] = {
+      phase: 'KILLING_FLOOR',
+      miniGame,
+      miniGameName: MINI_GAME_NAMES[miniGame],
+      killingFloorPlayers: floor,
+      isOnFloor: floor.includes(pid),
+      status: state.gameData.playerStatuses[pid],
+      money: state.gameData.money[pid],
+      solo,
+      timerStart: start,
+      timerDuration: duration,
+      ...(extra[miniGame]?.(pid) || {}),
     };
-    for (const pid of state.playerOrder) {
-      const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        revealAt: isOnFloor ? miniGameData.revealAt : null,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
   }
+}
 
-  if (miniGame === 'auction') {
-    // Players bid money; highest bidder (or bidders above threshold) survive
-    // Everyone on floor must bid. Lowest bidder dies. All bids are spent.
-    miniGameData = { type: 'auction' };
-    state.gameData.killingFloorData = miniGameData;
-    state.phase = 'KILLING_FLOOR';
-    state.hostData = {
-      ...baseHostData,
+/** The Séance hides its symbols and asks where one of them was. */
+function askSeance(state: GameState) {
+  const now = Date.now();
+  const data = state.gameData.killingFloorData;
+  data.stage = 'ask';
+  const floor: string[] = state.gameData.killingFloorPlayers;
+  const { grid: _grid, ...rest } = state.hostData;
+  state.hostData = {
+    ...rest,
+    seanceStage: 'ask',
+    seanceTarget: data.target,
+    tiles: SEANCE_TILES,
+    timerStart: now,
+    timerDuration: SEANCE_ANSWER_TIME,
+    autoAdvanceAt: now + SEANCE_ANSWER_TIME * 1000,
+    autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
+  };
+  for (const pid of state.playerOrder) {
+    const { grid: _g, ...pd } = state.playerData[pid] || {};
+    state.playerData[pid] = {
+      ...pd,
+      seanceStage: 'ask',
+      seanceTarget: floor.includes(pid) ? data.target : null,
+      tiles: SEANCE_TILES,
       timerStart: now,
-      timerDuration: KILLING_FLOOR_TIME,
-      autoAdvanceAt: now + KILLING_FLOOR_TIME * 1000,
-      autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
+      timerDuration: SEANCE_ANSWER_TIME,
     };
-    for (const pid of state.playerOrder) {
-      const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
-      state.playerData[pid] = {
-        ...basePlayerData(pid),
-        maxBid: isOnFloor ? state.gameData.money[pid] : 0,
-        timerStart: now,
-        timerDuration: KILLING_FLOOR_TIME,
-      };
-    }
-    return;
   }
 }
 
 function resolveKillingFloor(state: GameState) {
   const now = Date.now();
-  state.phase = 'KILLING_FLOOR_RESULTS';
   const miniGame = state.gameData.killingFloorMiniGame as MiniGame;
   const data = state.gameData.killingFloorData;
+  const floor: string[] = seated(state, state.gameData.killingFloorPlayers);
+  state.gameData.killingFloorPlayers = floor;
+  const answers = state.gameData.killingFloorAnswers;
+  const solo = floor.length === 1;
+  const dying = new Set<string>();
+
+  if (miniGame === 'spin') {
+    for (const pid of floor) if (!data.outcomes[pid]) dying.add(pid);
+  } else if (miniGame === 'math') {
+    for (const pid of floor) if (parseInt(answers[pid] ?? '-999', 10) !== data.answer) dying.add(pid);
+  } else if (miniGame === 'password') {
+    // Not picking a door doesn't make you safe: the killer picks one for you.
+    for (const pid of floor) {
+      if (answers[pid] === undefined) answers[pid] = Math.floor(Math.random() * 5) + 1;
+      if (answers[pid] === data.deathNumber) dying.add(pid);
+    }
+  } else if (miniGame === 'memory') {
+    for (const pid of floor) if (answers[pid] !== data.targetIndex) dying.add(pid);
+  } else if (miniGame === 'hotpotato') {
+    // Whoever is holding when time runs out dies.
+    for (const pid of floor) if (pid === state.gameData.hotPotatoHolder) dying.add(pid);
+  } else if (miniGame === 'scramble') {
+    for (const pid of floor) if (String(answers[pid] || '').trim().toUpperCase() !== data.word) dying.add(pid);
+  } else if (miniGame === 'reaction') {
+    const revealAt = Number(state.hostData?.revealAt) || 0;
+    const tap = (pid: string) => answers[pid] as ReactionTap | undefined;
+    if (solo) {
+      const t = tap(floor[0]);
+      if (!t || t.early || t.at - revealAt > CHAINSAW_SOLO_WINDOW_MS) dying.add(floor[0]);
+    } else {
+      // Too early or never: dead. If everyone tapped in time, the slowest is.
+      for (const pid of floor) if (!tap(pid) || tap(pid)!.early) dying.add(pid);
+      const valid = floor.filter((pid) => tap(pid) && !tap(pid)!.early).sort((a, b) => tap(a)!.at - tap(b)!.at);
+      if (dying.size === 0 && valid.length > 0) dying.add(valid[valid.length - 1]);
+    }
+  } else if (miniGame === 'auction') {
+    const bids = state.gameData.auctionBids;
+    for (const pid of floor) {
+      if (bids[pid] === undefined) bids[pid] = 0;
+      state.gameData.money[pid] = Math.max(0, state.gameData.money[pid] - bids[pid]);
+    }
+    if (solo) {
+      if (bids[floor[0]] < (data.reserves?.[floor[0]] ?? 0)) dying.add(floor[0]);
+    } else if (floor.length > 1) {
+      // Lowest bid dies. If everyone bid the same, the killer picks one of them, so a floor
+      // can't agree to all bid nothing and walk away.
+      const lowest = Math.min(...floor.map((pid) => bids[pid]));
+      const atLowest = floor.filter((pid) => bids[pid] === lowest);
+      if (atLowest.length === floor.length) dying.add(atLowest[Math.floor(Math.random() * atLowest.length)]);
+      else for (const pid of atLowest) dying.add(pid);
+    }
+  }
+
   const dead: string[] = [];
   const survived: string[] = [];
-
-  for (const pid of state.gameData.killingFloorPlayers) {
-    let survives = false;
-
-    if (miniGame === 'spin') {
-      survives = data.outcomes[pid];
-    } else if (miniGame === 'math') {
-      const theirAnswer = parseInt(state.gameData.killingFloorAnswers[pid] ?? '-999', 10);
-      survives = theirAnswer === data.answer;
-    } else if (miniGame === 'password') {
-      const theirPick = state.gameData.killingFloorAnswers[pid];
-      survives = theirPick !== data.deathNumber;
-    } else if (miniGame === 'memory') {
-      // Player must have typed the first symbol of the grid sequence; normalize VS-16 (\uFE0F)
-      const normalizeSym = (s: unknown) => String(s ?? '').replace(/\uFE0F/g, '').trim().toUpperCase();
-      const theirAnswer = normalizeSym(state.gameData.killingFloorAnswers[pid]);
-      const correct = normalizeSym(data.word || data.grid?.[0] || '');
-      survives = Boolean(correct && theirAnswer.includes(correct));
-    } else if (miniGame === 'hotpotato') {
-      // Whoever is holding when time runs out dies
-      survives = pid !== state.gameData.hotPotatoHolder;
-    } else if (miniGame === 'scramble') {
-      const theirAnswer = (state.gameData.killingFloorAnswers[pid] || '').toString().trim().toUpperCase();
-      survives = theirAnswer === data.word;
-    } else if (miniGame === 'reaction') {
-      // First to tap survives, rest die (or: all but last to tap survive if multiple on floor)
-      const taps = state.gameData.killingFloorAnswers;
-      const tapTimes = state.gameData.killingFloorPlayers
-        .filter((p: string) => taps[p] !== undefined)
-        .sort((a: string, b: string) => taps[a] - taps[b]);
-      // Only the last person (or no-tappers) dies
-      const lastOrNonTapper = tapTimes.length > 0 ? tapTimes[tapTimes.length - 1] : pid;
-      survives = taps[pid] !== undefined && pid !== lastOrNonTapper;
-    } else if (miniGame === 'auction') {
-      const bids = state.gameData.auctionBids;
-      // Deduct bid from money
-      const bid = bids[pid] ?? 0;
-      state.gameData.money[pid] = Math.max(0, state.gameData.money[pid] - bid);
-      // Lowest bidder(s) die; if tie at bottom, all tied die
-      const sortedBids = state.gameData.killingFloorPlayers
-        .map((p: string) => ({ pid: p, bid: bids[p] ?? 0 }))
-        .sort((a: any, b: any) => a.bid - b.bid);
-      const lowestBid = sortedBids[0].bid;
-      survives = (bids[pid] ?? 0) > lowestBid;
-    }
-
-    if (survives) {
-      survived.push(pid);
-      bumpStat(state, 'survived', pid);
-    } else {
+  for (const pid of floor) {
+    if (dying.has(pid)) {
       dead.push(pid);
       bumpStat(state, 'deaths', pid);
       state.gameData.playerStatuses[pid] = 'ghost';
       state.gameData.ghostStreaks[pid] = 0;
+    } else {
+      survived.push(pid);
+      bumpStat(state, 'survived', pid);
     }
   }
 
-  // Sync scores
   syncTriviaScores(state);
 
   let revealAnswer: any = null;
@@ -792,7 +776,16 @@ function resolveKillingFloor(state: GameState) {
   if (miniGame === 'scramble') revealAnswer = data.word;
   if (miniGame === 'hotpotato') revealAnswer = state.gameData.hotPotatoHolder;
   if (miniGame === 'auction') revealAnswer = state.gameData.auctionBids;
+  if (miniGame === 'memory') revealAnswer = { grid: data.grid, targetIndex: data.targetIndex };
+  if (miniGame === 'reaction') {
+    const revealAt = Number(state.hostData?.revealAt) || 0;
+    revealAnswer = Object.fromEntries(floor.map((pid) => {
+      const t = answers[pid] as ReactionTap | undefined;
+      return [pid, t ? (t.early ? 'early' : Math.max(0, t.at - revealAt)) : null];
+    }));
+  }
 
+  state.phase = 'KILLING_FLOOR_RESULTS';
   state.hostData = {
     phase: 'KILLING_FLOOR_RESULTS',
     miniGame,
@@ -800,29 +793,32 @@ function resolveKillingFloor(state: GameState) {
     dead,
     survived,
     answer: revealAnswer,
-    killingFloorPlayers: state.gameData.killingFloorPlayers,
+    solo,
+    ...(miniGame === 'auction' && solo ? { reserve: data.reserves?.[floor[0]] ?? 0 } : {}),
+    ...(miniGame === 'password' ? { doors: { ...answers } } : {}),
+    killingFloorPlayers: floor,
     playerStatuses: state.gameData.playerStatuses,
     playerMoney: state.gameData.money,
     flavor: dead.length > 0 ? randomFlavor('DEATH') : randomFlavor('SURVIVE'),
     timerStart: now,
-    timerDuration: 7,
-    autoAdvanceAt: now + 7_000,
+    timerDuration: KILLING_FLOOR_RESULTS_TIME,
+    autoAdvanceAt: now + KILLING_FLOOR_RESULTS_TIME * 1000,
     autoAdvanceAction: 'NEXT_TRIVIA_ROUND',
   };
 
   for (const pid of state.playerOrder) {
     const isDead = dead.includes(pid);
-    const isOnFloor = state.gameData.killingFloorPlayers.includes(pid);
+    const isOnFloor = floor.includes(pid);
     state.playerData[pid] = {
       phase: 'KILLING_FLOOR_RESULTS',
       miniGame,
       miniGameName: MINI_GAME_NAMES[miniGame],
-      killingFloorPlayers: state.gameData.killingFloorPlayers,
+      killingFloorPlayers: floor,
       dead,
       isDead,
       isOnFloor,
       status: state.gameData.playerStatuses[pid],
-      yourAnswer: state.gameData.killingFloorAnswers[pid],
+      yourAnswer: answers[pid],
       money: state.gameData.money[pid],
       message: !isOnFloor ? 'Look at the TV!' : isDead ? '💀 You\'ve been slain...' : '🎉 You survived!',
     };
@@ -831,45 +827,71 @@ function resolveKillingFloor(state: GameState) {
 
 async function nextRoundOrEscape(state: GameState) {
   if (state.gameData.round >= state.gameData.totalRounds) {
-    await startFinalEscape(state);
+    startFinalEscape(state);
   } else {
     await startTriviaRound(state);
   }
 }
 
-async function startFinalEscape(state: GameState) {
-  const now = Date.now();
-  state.phase = 'FINAL_ESCAPE';
-
-  const activePids = state.playerOrder.filter((pid) => !state.players[pid]?.left);
-  const sortedPids = [...activePids].sort((a, b) => (state.gameData.money[a] || 0) - (state.gameData.money[b] || 0));
-  const N = sortedPids.length;
-  const maxStart = ESCAPE_QUESTIONS - 1;
-  for (let i = 0; i < N; i++) {
-    // Spread starting steps across 0..(ESCAPE_QUESTIONS - 1) so 1st place cannot auto-win on Q1.
-    const startStep = N <= 1 ? 0 : Math.floor((i * maxStart) / (N - 1));
-    state.gameData.escapeProgress[sortedPids[i]] = startStep;
+/**
+ * Starting steps by standing: the richest start ESCAPE_START_SPREAD steps in, the poorest at the
+ * start, the rest between (ties share a step). Ghosts start one step further back.
+ */
+export function escapeStartSteps(state: GameState, racers: string[]): Record<string, number> {
+  const n = racers.length;
+  const money = (pid: string) => state.gameData.money[pid] || 0;
+  const steps: Record<string, number> = {};
+  for (const pid of racers) {
+    const below = racers.filter((o) => money(o) < money(pid)).length;
+    let step = n <= 1 ? 0 : Math.round((ESCAPE_START_SPREAD * below) / (n - 1));
+    if (state.gameData.playerStatuses[pid] === 'ghost') step = Math.max(0, step - 1);
+    steps[pid] = step;
   }
-  
-  state.gameData.escapeQuestionIndex = TOTAL_ROUNDS;
+  return steps;
+}
+
+function startFinalEscape(state: GameState) {
+  const racers = seated(state, state.playerOrder);
+  state.gameData.escapeRacers = racers;
+  state.gameData.escapeProgress = escapeStartSteps(state, racers);
+  state.gameData.escapeQuestionIndex = state.gameData.totalRounds;
+  state.gameData.escapeAsked = 0;
   state.gameData.escapedPlayers = [];
+  state.gameData.winnerId = null;
+  if (racers.length === 0) {
+    endTriviaGame(state);
+    return;
+  }
+  askEscapeQuestion(state);
+}
 
-  const q = state.gameData.questions[state.gameData.escapeQuestionIndex] as TriviaQuestion;
-  state.gameData.currentEscapeQuestion = q;
-  state.gameData.escapeAnswers = {};
+function askEscapeQuestion(state: GameState) {
+  const now = Date.now();
+  const gd = state.gameData;
+  const q = gd.questions[gd.escapeQuestionIndex] as TriviaQuestion | undefined;
+  if (!q || gd.escapeAsked >= MAX_ESCAPE_QUESTIONS) {
+    // Out of questions: the doors open for whoever got furthest.
+    crownFurthest(state);
+    return;
+  }
+  gd.escapeAsked++;
+  gd.currentEscapeQuestion = q;
+  gd.escapeAnswers = {};
+  const maxProg = Math.max(...gd.escapeRacers.map((pid: string) => gd.escapeProgress[pid] || 0));
 
-  const maxProg = Math.max(...Object.values(state.gameData.escapeProgress) as number[]);
-
+  state.phase = 'FINAL_ESCAPE';
   state.hostData = {
     phase: 'FINAL_ESCAPE',
     question: q.question,
     choices: q.choices,
     category: q.category,
-    escapeProgress: state.gameData.escapeProgress,
-    escapedPlayers: state.gameData.escapedPlayers,
-    playerStatuses: state.gameData.playerStatuses,
-    playerMoney: state.gameData.money,
-    escapeStepsNeeded: ESCAPE_QUESTIONS,
+    escapeNumber: gd.escapeAsked,
+    escapeProgress: gd.escapeProgress,
+    escapeRacers: gd.escapeRacers,
+    escapedPlayers: gd.escapedPlayers,
+    playerStatuses: gd.playerStatuses,
+    playerMoney: gd.money,
+    escapeStepsNeeded: ESCAPE_STEPS,
     timerStart: now,
     timerDuration: escapeTime(state),
     autoAdvanceAt: now + escapeTime(state) * 1000,
@@ -877,84 +899,158 @@ async function startFinalEscape(state: GameState) {
   };
 
   for (const pid of state.playerOrder) {
-    const isLeader = state.gameData.escapeProgress[pid] === maxProg;
+    if (!gd.escapeRacers.includes(pid)) continue;
     state.playerData[pid] = {
       phase: 'FINAL_ESCAPE',
       question: q.question,
       choices: q.choices,
       category: q.category,
-      status: state.gameData.playerStatuses[pid],
-      escapeProgress: state.gameData.escapeProgress[pid],
-      escapeStepsNeeded: ESCAPE_QUESTIONS,
-      money: state.gameData.money[pid],
+      status: gd.playerStatuses[pid],
+      escapeProgress: gd.escapeProgress[pid],
+      escapeStepsNeeded: ESCAPE_STEPS,
+      money: gd.money[pid],
       timerStart: now,
       timerDuration: escapeTime(state),
-      flavor: '🚪 Answer correctly to escape the Murder Hotel!',
-      allowDoubleDown: !isLeader
+      flavor: `🚪 ${ESCAPE_STEPS - (gd.escapeProgress[pid] || 0)} step${ESCAPE_STEPS - (gd.escapeProgress[pid] || 0) === 1 ? '' : 's'} to the door. First one out wins!`,
+      // Anyone not in the lead may gamble: +2 steps if right, −2 if wrong.
+      allowDoubleDown: (gd.escapeProgress[pid] || 0) < maxProg,
     };
   }
 }
 
-function advanceEscapeQuestion(state: GameState) {
-  const now = Date.now();
-  state.gameData.escapeQuestionIndex++;
-  const q = state.gameData.questions[state.gameData.escapeQuestionIndex] as TriviaQuestion;
+function resolveEscapeAnswers(state: GameState) {
+  const gd = state.gameData;
+  const q = gd.currentEscapeQuestion as TriviaQuestion;
+  const moves: Record<string, { delta: number; correct: boolean; answered: boolean; doubleDown: boolean }> = {};
 
-  if (!q) {
+  for (const pid of gd.escapeRacers as string[]) {
+    const ans = gd.escapeAnswers[pid];
+    const correct = Boolean(ans) && ans.answer === q.answer;
+    const doubleDown = Boolean(ans?.doubleDown);
+    const before = gd.escapeProgress[pid] || 0;
+    let after = before;
+    if (correct) {
+      gd.money[pid] += ESCAPE_CORRECT_CASH;
+      after = before + (doubleDown ? 2 : 1);
+    } else if (doubleDown) {
+      after = before - 2;
+    }
+    after = Math.max(0, Math.min(ESCAPE_STEPS, after));
+    gd.escapeProgress[pid] = after;
+    moves[pid] = { delta: after - before, correct, answered: Boolean(ans), doubleDown };
+  }
+
+  // Everyone who reached the door this question escapes; the richest of them wins.
+  const escapers = (gd.escapeRacers as string[]).filter((pid) => gd.escapeProgress[pid] >= ESCAPE_STEPS);
+  let winner: string | null = null;
+  if (escapers.length) {
+    winner = [...escapers].sort((a, b) => (gd.money[b] || 0) - (gd.money[a] || 0))[0];
+  } else {
+    const outOfQuestions = !gd.questions[gd.escapeQuestionIndex + 1] || gd.escapeAsked >= MAX_ESCAPE_QUESTIONS;
+    if (outOfQuestions) winner = furthestRacer(state);
+  }
+  gd.escapeQuestionIndex++;
+  showEscapeResults(state, moves, escapers, winner, q);
+}
+
+function furthestRacer(state: GameState): string | null {
+  const gd = state.gameData;
+  return [...(gd.escapeRacers as string[])].sort((a, b) =>
+    (gd.escapeProgress[b] - gd.escapeProgress[a]) || ((gd.money[b] || 0) - (gd.money[a] || 0)))[0] ?? null;
+}
+
+function crownFurthest(state: GameState) {
+  const winner = furthestRacer(state);
+  if (!winner) {
     endTriviaGame(state);
     return;
   }
+  showEscapeResults(state, {}, [], winner, null);
+}
 
-  state.gameData.currentEscapeQuestion = q;
-  state.gameData.escapeAnswers = {};
-  
-  const maxProg = Math.max(...Object.values(state.gameData.escapeProgress) as number[]);
+function showEscapeResults(
+  state: GameState,
+  moves: Record<string, { delta: number; correct: boolean; answered: boolean; doubleDown: boolean }>,
+  escapers: string[],
+  winner: string | null,
+  q: TriviaQuestion | null,
+) {
+  const now = Date.now();
+  const gd = state.gameData;
+  for (const pid of escapers) {
+    gd.playerStatuses[pid] = 'escaped';
+    if (!gd.escapedPlayers.includes(pid)) gd.escapedPlayers.push(pid);
+  }
+  if (winner) {
+    gd.winnerId = winner;
+    gd.playerStatuses[winner] = 'escaped';
+    if (!gd.escapedPlayers.includes(winner)) gd.escapedPlayers.push(winner);
+    gd.money[winner] += ESCAPE_WIN_BONUS;
+  }
+  syncTriviaScores(state);
 
+  const winnerName = winner ? state.players[winner]?.name : null;
+  const time = winner ? ESCAPE_WINNER_TIME : ESCAPE_RESULTS_TIME;
+  state.phase = 'ESCAPE_RESULTS';
   state.hostData = {
-    phase: 'FINAL_ESCAPE',
-    question: q.question,
-    choices: q.choices,
-    category: q.category,
-    escapeProgress: state.gameData.escapeProgress,
-    escapedPlayers: state.gameData.escapedPlayers,
-    playerStatuses: state.gameData.playerStatuses,
-    playerMoney: state.gameData.money,
-    escapeStepsNeeded: ESCAPE_QUESTIONS,
+    phase: 'ESCAPE_RESULTS',
+    question: q?.question ?? null,
+    choices: q?.choices ?? null,
+    correctAnswer: q ? q.answer : null,
+    escapeNumber: gd.escapeAsked,
+    escapeMoves: moves,
+    escapeProgress: gd.escapeProgress,
+    escapeRacers: gd.escapeRacers,
+    escapedPlayers: gd.escapedPlayers,
+    escapeStepsNeeded: ESCAPE_STEPS,
+    playerStatuses: gd.playerStatuses,
+    playerMoney: gd.money,
+    winnerId: winner,
+    winnerName,
+    winBonus: ESCAPE_WIN_BONUS,
     timerStart: now,
-    timerDuration: escapeTime(state),
-    autoAdvanceAt: now + escapeTime(state) * 1000,
-    autoAdvanceAction: 'FORCE_ESCAPE_ADVANCE',
+    timerDuration: time,
+    autoAdvanceAt: now + time * 1000,
+    autoAdvanceAction: 'NEXT_ESCAPE_STEP',
   };
 
   for (const pid of state.playerOrder) {
-    if (state.gameData.playerStatuses[pid] === 'escaped') {
-      state.playerData[pid] = { phase: 'ESCAPED', money: state.gameData.money[pid] };
-      continue;
-    }
-    const isLeader = state.gameData.escapeProgress[pid] === maxProg;
-    state.playerData[pid] = {
-      phase: 'FINAL_ESCAPE',
-      question: q.question,
-      choices: q.choices,
-      status: state.gameData.playerStatuses[pid],
-      escapeProgress: state.gameData.escapeProgress[pid],
-      escapeStepsNeeded: ESCAPE_QUESTIONS,
-      money: state.gameData.money[pid],
-      timerStart: now,
-      timerDuration: escapeTime(state),
-      allowDoubleDown: !isLeader
+    const move = moves[pid];
+    const base = {
+      status: gd.playerStatuses[pid],
+      escapeProgress: gd.escapeProgress[pid] || 0,
+      escapeStepsNeeded: ESCAPE_STEPS,
+      money: gd.money[pid],
+      winnerId: winner,
+      winnerName,
     };
+    state.playerData[pid] = pid === winner
+      ? { ...base, phase: 'ESCAPED', winner: true, bonus: ESCAPE_WIN_BONUS }
+      : {
+        ...base,
+        phase: 'ESCAPE_RESULTS',
+        correct: move?.correct ?? false,
+        answered: move?.answered ?? false,
+        delta: move?.delta ?? 0,
+        doubleDown: move?.doubleDown ?? false,
+        correctAnswer: q ? q.answer : null,
+        choices: q?.choices ?? null,
+        escaped: gd.playerStatuses[pid] === 'escaped',
+      };
   }
 }
 
 function endTriviaGame(state: GameState) {
   state.phase = 'FINAL_RESULTS';
   syncTriviaScores(state);
+  const winner = state.gameData.winnerId as string | null;
   state.hostData = {
     phase: 'FINAL_RESULTS',
     escapedPlayers: state.gameData.escapedPlayers,
     playerStatuses: state.gameData.playerStatuses,
     playerMoney: state.gameData.money,
+    winnerId: winner,
+    winnerName: winner ? state.players[winner]?.name : null,
     flavor: 'The Murder Hotel thanks you for your... patronage.',
   };
   for (const pid of state.playerOrder) {
@@ -963,6 +1059,7 @@ function endTriviaGame(state: GameState) {
       status: state.gameData.playerStatuses[pid],
       money: state.gameData.money[pid],
       escaped: state.gameData.playerStatuses[pid] === 'escaped',
+      winner: pid === winner,
     };
   }
 }

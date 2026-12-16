@@ -29,9 +29,11 @@ function room(study = true): GameState {
 test('her deck and timer replace the usual questions', async () => {
   const state = room();
   await triviaDeathLogic.onStart(state);
-  assert.equal(state.gameData.questions, deck);
+  // Shuffled for each game (so Play Again doesn't repeat), but every question is hers.
+  const ids = (qs: { studyId: string }[]) => qs.map((q) => q.studyId).sort();
+  assert.deepEqual(ids(state.gameData.questions), ids(deck));
   assert.equal(state.phase, 'QUESTION');
-  assert.equal(state.hostData.question, 'Study question 0');
+  assert.equal(state.hostData.question, state.gameData.questions[0].question);
   assert.equal(state.hostData.timerDuration, 60);
   assert.equal(state.playerData.a.timerDuration, 60);
   assert.equal(state.hostData.explanation, undefined, 'no explanation before the answers are in');
@@ -45,13 +47,14 @@ test('the reveal explains itself, stays up longer, and tells each phone what to 
   await triviaDeathLogic.processAction(state, 'b', { type: 'SUBMIT_TRIVIA_ANSWER', answer: 0 });
   await triviaDeathLogic.processAction(state, 'h', { type: 'FORCE_TRIVIA_REVEAL' });
   assert.equal(state.phase, 'QUESTION_RESULTS');
-  assert.equal(state.hostData.explanation, 'Because of 0');
+  const first = state.gameData.questions[0];
+  assert.equal(state.hostData.explanation, first.explanation);
   assert.equal(state.hostData.timerDuration, 15);
-  assert.equal(state.playerData.a.explanation, 'Because of 0');
+  assert.equal(state.playerData.a.explanation, first.explanation);
   // The choices were shuffled, so answers are sent back as the original choice.
-  assert.deepEqual(state.playerData.a.study, { questionId: 'q0', answer: [0], round: 1 });
-  assert.deepEqual(state.playerData.b.study, { questionId: 'q0', answer: [2], round: 1 });
-  assert.deepEqual(state.playerData.c.study, { questionId: 'q0', answer: [], round: 1 }, 'no answer counts as missed');
+  assert.deepEqual(state.playerData.a.study, { questionId: first.studyId, answer: [0], round: 1 });
+  assert.deepEqual(state.playerData.b.study, { questionId: first.studyId, answer: [2], round: 1 });
+  assert.deepEqual(state.playerData.c.study, { questionId: first.studyId, answer: [], round: 1 }, 'no answer counts as missed');
 });
 
 test('a regular game is unchanged', async () => {
@@ -73,7 +76,7 @@ test('a pause takes the deadline away, and resuming gives back the time that was
   pauseGame(state, timerStart + 10_000);
   assert.equal(state.hostData.autoAdvanceAt, undefined, 'nothing left for a timer to fire');
   assert.equal(state.hostData.autoAdvanceAction, undefined, 'and nothing for Skip to send');
-  assert.equal(state.hostData.question, 'Study question 0', 'the question stays on screen');
+  assert.equal(state.hostData.question, state.gameData.questions[0].question, 'the question stays on screen');
   assert.ok(!canPause(state), 'already paused');
 
   resumeGame(state, timerStart + 70_000);

@@ -1824,16 +1824,16 @@ test('Trivia Death fixes Final Escape auto-win, duplicate correct stat, and Sean
   await triviaDeathLogic.processAction(state, 'host', { type: 'FORCE_TRIVIA_REVEAL' });
   assert.equal(state.gameData.stats.correct.p0, 1, 'correct stat incremented once per right answer');
 
-  // Séance ('memory'): emoji with VS-16 like 🕷️ matches both full emoji and stripped variant
+  // Séance ('memory'): the answer is the tile where the symbol was (tests/party-trivia.test.ts has the rest).
   state.gameData.killingFloorPlayers = ['p1', 'p2'];
   state.gameData.killingFloorMiniGame = 'memory';
-  state.gameData.killingFloorData = { type: 'memory', grid: ['🕷️', '💀', '🕯️', '🕷️', '💀', '🕯️'] };
+  state.gameData.killingFloorData = { type: 'memory', grid: ['🕷️', '💀', '🕯️', '🦇', '🌙', '🔮'], targetIndex: 0, target: '🕷️', stage: 'ask' };
   state.phase = 'KILLING_FLOOR';
-  await triviaDeathLogic.processAction(state, 'p1', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: '🕷️' });
-  await triviaDeathLogic.processAction(state, 'p2', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: '🦇' });
+  await triviaDeathLogic.processAction(state, 'p1', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: 0 });
+  await triviaDeathLogic.processAction(state, 'p2', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: 3 });
   await triviaDeathLogic.processAction(state, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
-  assert.equal(state.playerData.p1.isDead, false, 'full multi-codepoint emoji survives Seance');
-  assert.equal(state.playerData.p2.isDead, true, 'wrong symbol still dies in Seance');
+  assert.equal(state.playerData.p1.isDead, false, 'the right tile survives the Séance');
+  assert.equal(state.playerData.p2.isDead, true, 'the wrong tile still dies');
 
   // Fast-forward into Final Escape with 5 players having distinct money totals
   state.gameData.round = state.gameData.totalRounds;
@@ -1849,8 +1849,11 @@ test('Trivia Death fixes Final Escape auto-win, duplicate correct stat, and Sean
   const wrongIdx = (escQ.answer + 1) % 4;
   await triviaDeathLogic.processAction(state, 'p4', { type: 'SUBMIT_ESCAPE_ANSWER', answer: wrongIdx });
   await triviaDeathLogic.processAction(state, 'host', { type: 'FORCE_ESCAPE_ADVANCE' });
-  assert.equal(state.phase, 'FINAL_ESCAPE', '1st place wrong answer on Q1 does not auto-win');
+  assert.equal(state.phase, 'ESCAPE_RESULTS', 'the answer is shown before the next question');
+  assert.equal(state.hostData.winnerId, null, '1st place wrong answer on Q1 does not auto-win');
   assert.equal(state.gameData.playerStatuses.p4, 'alive');
+  await triviaDeathLogic.processAction(state, 'host', { type: 'NEXT_ESCAPE_STEP' });
+  assert.equal(state.phase, 'FINAL_ESCAPE');
 });
 
 test('The Faker rotates fakerId each round across active players', async () => {
