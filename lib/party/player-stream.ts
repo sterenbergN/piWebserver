@@ -115,7 +115,13 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'wavelength':
       if (hd.psychicId) out.psychicId = hd.psychicId;
-      if (phase === 'ROUND_RESULTS') out.results = hd.results;
+      if (phase === 'ROUND_RESULTS') {
+        out.results = hd.results;
+        if (hd.voided) {
+          out.voided = true;
+          out.voidReason = hd.voidReason;
+        }
+      }
       break;
     case 'bluff-clash':
       if (phase === 'ROUND_RESULTS') {

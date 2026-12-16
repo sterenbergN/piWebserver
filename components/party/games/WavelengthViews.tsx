@@ -16,8 +16,13 @@ export function WavelengthHost({ state, secondsLeft, pct, seated }: { state: any
           <div className="host-phase-title" style={state.phase === 'CLUE_GIVING' ? undefined : { fontSize: 'clamp(1.8rem, 3.5vw, 3rem)', overflowWrap: 'anywhere' }}>
             <EmojiText text={state.phase === 'CLUE_GIVING'
               ? `🔮 ${state.players[state.hostData.psychicId]?.name} is the Psychic!`
+              : state.hostData.voided
+              ? '📡 No clue this round'
               : `📡 Clue: "${state.hostData.clue}"`} />
           </div>
+          {state.hostData.voided && (
+            <p className="host-prompting-sub">{state.hostData.voidReason}, so this round is skipped. Nobody scores.</p>
+          )}
           {secondsLeft !== null && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0.5rem auto' }}>
               <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-cyan)' }} /></div>
@@ -62,7 +67,7 @@ export function WavelengthHost({ state, secondsLeft, pct, seated }: { state: any
                 />
               ))}
             </div>
-            {state.phase === 'ROUND_RESULTS' && (
+            {state.phase === 'ROUND_RESULTS' && !state.hostData.voided && (
               <div style={{ textAlign: 'center', fontSize: '1.5rem', fontWeight: 900, color: 'var(--party-yellow)', marginTop: '1rem' }}>
                 🎯 Target: {state.hostData.target}%
                 {state.hostData.psychicBonus > 0 && (
@@ -130,6 +135,15 @@ export function WavelengthPhone({ state, pd, hd, sendAction }: { state: any; pd:
     if (!(await sendAction(action))) setVoted(false);
   };
 
+  // Same rule as the server (clueHasNumber in lib/party/games/wavelength.ts).
+  const clueHasNumber = /[\p{N}%٪％]/u.test(inputValue);
+  // The server refused the clue: let the Psychic fix it.
+  const clueError: string | undefined = pd?.clueError;
+  const clueRejected: number = pd?.clueRejected || 0;
+  useEffect(() => {
+    if (clueRejected) setVoted(false);
+  }, [clueRejected]);
+
   return (
     <>
       {pd?.phase === 'CLUE_GIVING' && (
@@ -168,7 +182,7 @@ export function WavelengthPhone({ state, pd, hd, sendAction }: { state: any; pd:
               style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
               onSubmit={(e) => {
                 e.preventDefault();
-                if (inputValue.trim()) submitOnce({ type: 'SUBMIT_CLUE', clue: inputValue.trim() });
+                if (inputValue.trim() && !clueHasNumber) submitOnce({ type: 'SUBMIT_CLUE', clue: inputValue.trim() });
               }}
             >
               <div style={{ textAlign: 'center', fontSize: '0.9rem', color: 'var(--party-text-muted)', fontWeight: 700 }}>
@@ -185,7 +199,12 @@ export function WavelengthPhone({ state, pd, hd, sendAction }: { state: any; pd:
                 enterKeyHint="send"
                 style={{ textAlign: 'center', fontSize: '1.15rem', padding: '1rem' }}
               />
-              <button type="submit" disabled={!inputValue.trim()} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
+              {(clueHasNumber || (clueError && !voted)) && (
+                <div role="alert" style={{ textAlign: 'center', color: 'var(--party-red)', fontWeight: 800, fontSize: '0.9rem' }}>
+                  No numbers or % in your clue. Describe it in words!
+                </div>
+              )}
+              <button type="submit" disabled={!inputValue.trim() || clueHasNumber || voted} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
                 Broadcast Clue 📡
               </button>
             </form>
@@ -268,7 +287,14 @@ export function WavelengthPhone({ state, pd, hd, sendAction }: { state: any; pd:
           )}
         </div>
       )}
-      {pd?.phase === 'ROUND_RESULTS' && (
+      {pd?.phase === 'ROUND_RESULTS' && pd.voided && (
+        <div className="player-waiting">
+          <div style={{ fontSize: '3rem' }}>📡</div>
+          <div className="player-waiting-title">Round skipped</div>
+          <p className="player-waiting-sub">{pd.message}</p>
+        </div>
+      )}
+      {pd?.phase === 'ROUND_RESULTS' && !pd.voided && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: 'var(--party-yellow)' }}>
             🎯 Target: {pd.target}% — Clue: "{pd.clue}"
