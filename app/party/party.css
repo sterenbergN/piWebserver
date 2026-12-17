@@ -3012,3 +3012,125 @@ body.party-tv .host-stage:has(> .final-show) { padding-bottom: 0.75rem; }
 .phone-final-pts small { display: block; font-size: 0.72rem; color: var(--party-text-muted); }
 .phone-final-vip { width: 100%; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem; border-radius: 16px; border: 1.5px solid rgba(6,182,212,0.3); background: rgba(6,182,212,0.05); }
 .phone-final-vip-title { font-weight: 900; font-size: 0.9rem; color: var(--party-cyan); text-align: left; }
+
+/* ===== Minds + deception reveals (wave 2): Faker, Herd, Wavelength, Trivia Death, waiting dots ===== */
+/* TV status dots: the player's avatar, with a tick badge once they're done. */
+.status-avatar-grid .host-player-status { font-size: 1.05rem; font-weight: 700; }
+.host-player-status-dot.status-avatar { position: relative; width: clamp(48px, 6vh, 64px); height: clamp(48px, 6vh, 64px); font-size: clamp(1.5rem, 3.2vh, 2.1rem); font-family: inherit; }
+.host-player-status-dot.status-avatar.waiting { background: rgba(255,255,255,0.05); opacity: 0.8; }
+.host-player-status-dot.status-avatar.done { background: rgba(34,197,94,0.18); border-color: var(--party-green); box-shadow: var(--party-glow-green); }
+.status-avatar-face { line-height: 1; }
+.status-avatar-tick {
+  position: absolute; right: -6px; bottom: -6px; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 0.85rem; font-weight: 900; color: #fff;
+  background: var(--party-green); border: 2px solid var(--party-bg); animation: revealPop 320ms cubic-bezier(0.2, 0.9, 0.3, 1.6) both;
+}
+
+/* Shared bits: a voter's face, a points chip, your own outcome on the phone. */
+.mind-face {
+  display: inline-grid; place-items: center; width: clamp(1.9rem, 4.2vh, 2.6rem); height: clamp(1.9rem, 4.2vh, 2.6rem);
+  border-radius: 50%; border: 2px solid; background: rgba(0,0,0,0.35); font-size: clamp(1.1rem, 2.5vh, 1.55rem); line-height: 1;
+}
+.mind-face.small { width: clamp(1.6rem, 3.4vh, 2.2rem); height: clamp(1.6rem, 3.4vh, 2.2rem); font-size: clamp(1rem, 2vh, 1.3rem); }
+.mind-points {
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.25rem 0.8rem; border-radius: 999px;
+  background: rgba(34,197,94,0.16); border: 2px solid var(--party-green); color: var(--party-green);
+  font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.1rem, 2.4vh, 1.5rem);
+}
+.mind-my-outcome { width: 100%; max-width: none; padding: 0.9rem 1rem; text-align: center; font-weight: 900; font-size: 1.15rem; }
+
+/* The Faker: the votes, then the Faker. */
+.faker-reveal { width: 100%; max-width: 1150px; display: flex; flex-direction: column; align-items: center; gap: clamp(0.4rem, 1.6vh, 1rem); text-align: center; }
+.faker-reveal-title { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.6rem, 4vh, 2.6rem); }
+.faker-suspects { display: flex; flex-wrap: nowrap; justify-content: center; gap: clamp(0.4rem, 1vw, 0.9rem); width: 100%; }
+.faker-suspect {
+  flex: 1 1 0; min-width: 0; max-width: 230px; padding: clamp(0.4rem, 1.2vh, 0.8rem) 0.5rem; border-radius: var(--party-radius-lg);
+  background: rgba(255,255,255,0.06); border: 3px solid var(--party-border); transition: border-color 0.3s, opacity 0.4s, transform 0.4s;
+}
+.faker-suspect.is-faker { border-color: var(--party-red); box-shadow: 0 0 36px rgba(239,68,68,0.55); transform: scale(1.06); }
+.faker-suspect.cleared { opacity: 0.55; }
+.faker-suspect-avatar { width: clamp(2.8rem, 6.5vh, 4.2rem); height: clamp(2.8rem, 6.5vh, 4.2rem); margin: 0 auto; border-radius: 50%; border: 3px solid; display: grid; place-items: center; font-size: clamp(1.6rem, 3.8vh, 2.5rem); }
+.faker-suspect-name { font-weight: 900; font-size: clamp(1.1rem, 2.4vh, 1.5rem); margin-top: 0.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.faker-suspect-faces { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.25rem; margin-top: 0.35rem; min-height: clamp(1.9rem, 4.2vh, 2.6rem); }
+.faker-reveal-none { font-size: 1.4rem; font-weight: 800; color: var(--party-text-muted); }
+.faker-reveal-answer { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; }
+.faker-reveal-label { color: var(--party-text-muted); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; font-size: clamp(1.1rem, 2.4vh, 1.5rem); }
+.faker-reveal-name { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(2.2rem, 6vh, 4rem); color: var(--party-text); line-height: 1.1; }
+.faker-reveal-verdict { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(2.2rem, 6.5vh, 4.5rem); line-height: 1.05; display: flex; flex-direction: column; align-items: center; }
+.faker-reveal-verdict.caught { color: var(--party-green); text-shadow: 0 0 40px rgba(34,197,94,0.7); }
+.faker-reveal-verdict.escaped { color: var(--party-red); text-shadow: 0 0 40px rgba(239,68,68,0.7); }
+.faker-reveal-count { font-family: var(--party-font-body); font-size: clamp(1.1rem, 2.3vh, 1.4rem); font-weight: 800; color: var(--party-text); text-shadow: none; }
+.faker-reveal-points { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; min-height: 2.4rem; }
+.faker-reveal-next { width: 100%; color: var(--party-yellow); font-weight: 900; font-size: clamp(1.2rem, 2.6vh, 1.6rem); }
+
+/* Herd Mentality: smallest groups first, the herd last. */
+.herd-reveal { width: 100%; max-width: 1000px; }
+.herd-reveal .herd-reveal-title { font-size: clamp(1.7rem, 4.2vh, 2.6rem); margin-bottom: 0.2rem; }
+.herd-reveal-prompt { color: var(--party-text-muted); font-size: clamp(1.1rem, 2.4vh, 1.4rem); margin: 0 0 0.6rem; }
+.herd-reveal-rows { width: 100%; display: flex; flex-direction: column; gap: clamp(0.3rem, 1vh, 0.55rem); }
+.herd-row { max-width: none; width: 100%; text-align: left; padding: clamp(0.35rem, 1.1vh, 0.6rem) 1.1rem; }
+.herd-row-label { font-weight: 900; font-size: 1.1rem; color: var(--party-text-muted); text-transform: uppercase; margin-bottom: 0.3rem; }
+.herd-lone-chips { display: flex; flex-wrap: wrap; gap: 0.35rem 0.5rem; }
+.herd-chip { padding: 0.15rem 0.65rem; border-radius: 999px; font-weight: 800; font-size: 1.1rem; background: rgba(255,255,255,0.06); border: 1px solid var(--party-border); }
+.herd-chip.cow { background: rgba(236,72,153,0.22); border-color: #ec4899; color: #f472b6; }
+.herd-group { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border: 2px solid var(--party-border); }
+.herd-group.herd { border: 3px solid var(--party-green); background: rgba(34,197,94,0.12); box-shadow: 0 0 30px rgba(34,197,94,0.35); }
+.herd-group-label { font-size: clamp(1.25rem, 2.9vh, 1.75rem); font-weight: 900; overflow-wrap: anywhere; }
+.herd-group-names { color: var(--party-text-muted); font-weight: 700; font-size: 1.1rem; }
+.herd-group-count { display: flex; align-items: center; gap: 0.6rem; font-size: clamp(1.35rem, 3vh, 1.9rem); font-weight: 900; white-space: nowrap; flex-shrink: 0; }
+.herd-points { color: var(--party-green); font-family: var(--party-font-display); }
+.herd-noanswer { color: var(--party-text-muted); font-weight: 700; font-size: 1.1rem; }
+.herd-banner { margin-top: 0.7rem; padding: 0.5rem 1.4rem; border-radius: var(--party-radius-lg); font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.5rem, 3.6vh, 2.3rem); display: flex; flex-direction: column; align-items: center; }
+.herd-banner.split { color: var(--party-yellow); background: rgba(250,204,21,0.12); border: 3px solid var(--party-yellow); }
+.herd-banner.cow { color: #f472b6; background: rgba(236,72,153,0.16); border: 3px solid #ec4899; box-shadow: 0 0 40px rgba(236,72,153,0.45); }
+.herd-banner-sub { font-family: var(--party-font-body); font-size: 1.1rem; font-weight: 700; color: var(--party-text); }
+.herd-cow-note { margin-top: 0.6rem; color: #f472b6; font-weight: 900; font-size: 1.1rem; }
+
+/* Wavelength: guesses land on the dial, the target wedge sweeps in. */
+.wl-double {
+  display: inline-block; margin-bottom: 0.4rem; padding: 0.3rem 1rem; border-radius: 999px; font-family: var(--party-font-display); font-weight: 900;
+  font-size: clamp(1.1rem, 2.6vh, 1.6rem); color: #0b0b12; background: var(--party-yellow); box-shadow: var(--party-glow-yellow); animation: revealSlam 360ms both;
+}
+.wl-dial-card { width: 100%; max-width: none; padding: clamp(0.7rem, 2vh, 1.25rem) 1.75rem; margin: 0.4rem 0 0.7rem; }
+.wl-dial-ends { display: flex; justify-content: space-between; font-size: clamp(1.2rem, 2.8vh, 1.6rem); font-weight: 900; margin-bottom: 0.4rem; }
+.wl-marks { position: relative; height: 2.7rem; }
+.wl-mark { position: absolute; transform: translateX(-50%); }
+.wl-mark.reveal-land { animation-name: wlMarkLand; }
+@keyframes wlMarkLand { from { opacity: 0; transform: translate(-50%, -28px) scale(0.9); } to { opacity: 1; transform: translateX(-50%); } }
+.wl-mark-face { display: grid; place-items: center; width: 2.4rem; height: 2.4rem; border-radius: 50%; border: 3px solid; background: var(--party-surface, #241238); font-size: 1.4rem; }
+.wl-bar { position: relative; height: 42px; border-radius: 999px; background: linear-gradient(90deg, #06b6d4, #a855f7, #f97316); }
+.wl-wedge { position: absolute; inset: -8px 0; }
+.wl-wedge.reveal-fill { transform-origin: center; animation-duration: 900ms; }
+.wl-zone { position: absolute; top: 0; bottom: 0; border-radius: 8px; }
+.wl-zone-0 { background: rgba(34,197,94,0.9); z-index: 3; }
+.wl-zone-1 { background: rgba(250,204,21,0.75); z-index: 2; }
+.wl-zone-2 { background: rgba(255,255,255,0.45); z-index: 1; }
+.wl-target { position: absolute; top: -6px; bottom: -6px; width: 6px; margin-left: -3px; background: #fff; border-radius: 3px; z-index: 4; box-shadow: 0 0 12px #fff; }
+.wl-pin { position: absolute; top: 6px; bottom: 6px; width: 12px; margin-left: -6px; border: 2px solid #000; border-radius: 999px; z-index: 5; }
+.wl-target-label { margin-top: 0.6rem; text-align: center; font-size: clamp(1.2rem, 2.8vh, 1.6rem); font-weight: 900; color: var(--party-yellow); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.6rem; }
+.wl-zone-key { display: inline-flex; gap: 0.4rem; }
+.wl-key { padding: 0.1rem 0.55rem; border-radius: 999px; font-size: 1.1rem; color: #0b0b12; }
+.wl-results { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; width: 100%; }
+.wl-result { display: flex; align-items: center; gap: 0.6rem; padding: 0.35rem 0.9rem; border-radius: 14px; background: rgba(255,255,255,0.06); border: 2px solid var(--party-border); font-size: 1.15rem; }
+.wl-result.scored { border-color: var(--party-green); }
+.wl-result-name { font-weight: 900; white-space: nowrap; }
+.wl-result-label { color: var(--party-text-muted); font-weight: 700; white-space: nowrap; }
+.wl-result-points { font-weight: 900; color: var(--party-green); }
+.wl-result:not(.scored) .wl-result-points { color: var(--party-text-muted); }
+.wl-psychic { margin-top: 0.6rem; font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.3rem, 3vh, 1.9rem); color: var(--party-purple-lt, #c4b5fd); }
+
+/* Trivia Death: who picked what, then the answer, then the money. */
+.trivia-stake { margin: 0.2rem 0 0.4rem; color: var(--party-yellow); font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.2rem, 2.8vh, 1.7rem); text-shadow: var(--party-glow-yellow); }
+.trivia-choice-reveal { justify-content: flex-start; }
+.trivia-choice-reveal .trivia-choice-text { flex: 1; min-width: 0; }
+.trivia-choice-faces { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.2rem; max-width: 45%; }
+.trivia-money-row, .trivia-floor-row { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 0.5rem; margin-top: clamp(0.5rem, 1.6vh, 1rem); min-height: 2.4rem; }
+.trivia-money-none { color: var(--party-text-muted); font-weight: 900; font-size: 1.3rem; }
+.trivia-floor-label { color: var(--party-red); font-weight: 900; font-size: clamp(1.1rem, 2.4vh, 1.4rem); }
+.trivia-floor-chip { background: rgba(239,68,68,0.2); border: 2px solid var(--party-red); border-radius: 99px; padding: 0.25rem 0.9rem; font-weight: 900; font-family: var(--party-font-display); font-size: 1.15rem; }
+.host-kf-avatar.kf-dies { animation: revealSlam 360ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
+.kf-survive-badge.kf-pending { color: var(--party-text-muted); border: 2px dashed var(--party-border); background: rgba(255,255,255,0.04); }
+@media (prefers-reduced-motion: reduce) {
+  .status-avatar-tick, .wl-double, .host-kf-avatar.kf-dies, .wl-mark.reveal-land { animation: none; }
+  .faker-suspect { transition: none; }
+}

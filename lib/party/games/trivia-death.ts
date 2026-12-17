@@ -3,6 +3,7 @@ import { waitingFor } from '../presence';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
 import { getRandomTriviaQuestions, TriviaQuestion } from '../prompts';
+import { killingFloorReveal, revealSeconds, triviaReveal } from '../reveal-timelines';
 
 const TOTAL_ROUNDS = 7;
 const QUESTION_TIME = 15;
@@ -35,8 +36,11 @@ export const ESCAPE_WIN_BONUS = 1000;
 const START_CASH = 500;
 /** Long enough to read an explanation on the TV. */
 const EXPLAINED_RESULTS_TIME = 15;
-const RESULTS_TIME = 6;
-const KILLING_FLOOR_RESULTS_TIME = 7;
+
+/** What a right answer is worth: $500 on the first question, $100 more on each one after. */
+export const QUESTION_STAKE_BASE = 500;
+export const QUESTION_STAKE_STEP = 100;
+export const questionStake = (round: number) => QUESTION_STAKE_BASE + QUESTION_STAKE_STEP * Math.max(0, round - 1);
 
 /** A host's study questions are patient scenarios, so they get the time the host picked. */
 const questionTime = (state: GameState) => state.settings?.study?.seconds ?? QUESTION_TIME;
@@ -433,6 +437,7 @@ async function startTriviaRound(state: GameState) {
     question: q.question,
     choices: q.choices,
     category: q.category,
+    stake: questionStake(state.gameData.round),
     playerStatuses: state.gameData.playerStatuses,
     playerMoney: state.gameData.money,
     ghostStreaks: state.gameData.ghostStreaks,
@@ -461,6 +466,7 @@ async function startTriviaRound(state: GameState) {
       round: state.gameData.round,
       totalRounds: state.gameData.totalRounds,
       money: state.gameData.money[pid],
+      stake: questionStake(state.gameData.round),
       timerStart: now,
       timerDuration: questionTime(state),
       flavor: status === 'ghost'
@@ -475,7 +481,10 @@ function revealTriviaAnswers(state: GameState) {
   state.phase = 'QUESTION_RESULTS';
   const q = state.gameData.questions[state.gameData.round - 1] as TriviaQuestion;
   const correctIdx = q.answer;
-  const resultsTime = q.explanation ? EXPLAINED_RESULTS_TIME : RESULTS_TIME;
+  const stake = questionStake(state.gameData.round);
+  // The TV lands who picked what, then the answer, then the money (lib/party/reveal-timelines.ts).
+  const reveal = triviaReveal(q.choices.length);
+  const resultsTime = revealSeconds(reveal.timeline, q.explanation ? EXPLAINED_RESULTS_TIME : 0);
 
   const roundRecord = { round: state.gameData.round, killingFloor: false };
 
@@ -497,7 +506,7 @@ function revealTriviaAnswers(state: GameState) {
 
     if (status === 'alive') {
       if (correct) {
-        state.gameData.money[pid] += 500;
+        state.gameData.money[pid] += stake;
       } else {
         state.gameData.killingFloorPlayers.push(pid);
         roundRecord.killingFloor = true;
@@ -528,6 +537,8 @@ function revealTriviaAnswers(state: GameState) {
     question: q.question,
     choices: q.choices,
     correctAnswer: correctIdx,
+    stake,
+    revealMs: reveal.timeline[reveal.beats.correct],
     playerAnswers: state.gameData.currentAnswers,
     killingFloorPlayers: state.gameData.killingFloorPlayers,
     playerStatuses: state.gameData.playerStatuses,
@@ -560,7 +571,7 @@ function revealTriviaAnswers(state: GameState) {
       // Each phone sends this to its own account, which saves it only if the question is theirs.
       ...(q.studyId ? { study: { questionId: q.studyId, round: state.gameData.round, answer: Number.isInteger(answered) && q.choiceMap?.[answered] !== undefined ? [q.choiceMap[answered]] : [] } } : {}),
       message: correct
-        ? (status === 'ghost' ? `👻 Streak: ${state.gameData.ghostStreaks[pid]}/3 to resurrect` : '✅ Correct! +$500')
+        ? (status === 'ghost' ? `👻 Streak: ${state.gameData.ghostStreaks[pid]}/3 to resurrect` : `✅ Correct! +$${stake}`)
         : (state.gameData.killingFloorPlayers.includes(pid) ? '💀 To the Killing Floor!' : '❌ Wrong'),
     };
   }
@@ -786,6 +797,9 @@ function resolveKillingFloor(state: GameState) {
   }
 
   state.phase = 'KILLING_FLOOR_RESULTS';
+  // The TV shows the survivors, then each death with its own beat (lib/party/reveal-timelines.ts).
+  const reveal = killingFloorReveal(survived.length, dead.length);
+  const resultsTime = revealSeconds(reveal.timeline);
   state.hostData = {
     phase: 'KILLING_FLOOR_RESULTS',
     miniGame,
@@ -800,9 +814,10 @@ function resolveKillingFloor(state: GameState) {
     playerStatuses: state.gameData.playerStatuses,
     playerMoney: state.gameData.money,
     flavor: dead.length > 0 ? randomFlavor('DEATH') : randomFlavor('SURVIVE'),
+    revealMs: reveal.timeline[reveal.timeline.length - 1],
     timerStart: now,
-    timerDuration: KILLING_FLOOR_RESULTS_TIME,
-    autoAdvanceAt: now + KILLING_FLOOR_RESULTS_TIME * 1000,
+    timerDuration: resultsTime,
+    autoAdvanceAt: now + resultsTime * 1000,
     autoAdvanceAction: 'NEXT_TRIVIA_ROUND',
   };
 

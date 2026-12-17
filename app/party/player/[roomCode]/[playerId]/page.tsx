@@ -293,6 +293,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
             meId={me.id}
             secondsLeft={secondsLeft}
             sendAction={sendAction}
+            waitingOn={state.waitingOn}
           />
         )}
 
@@ -308,6 +309,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
             isVip={isVip}
             sendAction={sendAction}
             sendHostAction={sendHostAction}
+            waitingOn={state.waitingOn}
           />
         )}
 
@@ -321,7 +323,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {state.gameType === 'bracket-battles' && <BracketBattlesPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
 
         {/* ===== READY SET BET ===== */}
-        {state.gameType === 'ready-set-bet' && <ReadySetBetPhone pd={pd} hd={hd} sendAction={sendAction} />}
+        {state.gameType === 'ready-set-bet' && <ReadySetBetPhone pd={pd} hd={hd} sendAction={sendAction} players={state.players} meId={me.id} />}
 
         {/* ===== SPYFALL ===== */}
         {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}

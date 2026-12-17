@@ -2,15 +2,23 @@ import { GameState } from '../types';
 import { isPresent, waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
+import { revealSeconds, wavelengthReveal } from '../reveal-timelines';
 
 const CLUE_TIME = 45;
 const DIAL_TIME = 35;
-const RESULTS_TIME = 10;
 const VOID_TIME = 6;
 /** Everyone is the Psychic once (or `settings.rounds` times), up to this many rounds. */
 export const MAX_ROUNDS = 12;
 /** The Psychic scores this share of their guessers' average. */
 export const PSYCHIC_SHARE = 0.6;
+/** The last round is worth this many times the points (guessers and the Psychic). */
+export const LAST_ROUND_MULTIPLIER = 2;
+/** How close a dial has to be (either side of the target) for each prize. */
+export const ZONES = [
+  { within: 4, points: 800, label: '🎯 BULLSEYE!' },
+  { within: 10, points: 550, label: '🔥 Close!' },
+  { within: 18, points: 300, label: '👍 Warm' },
+] as const;
 export const CLUE_NUMBER_ERROR = 'No numbers or % in your clue. Describe it in words!';
 
 /** Clues can't give the target away as a number. */
@@ -140,6 +148,10 @@ function nextPsychic(state: GameState): string {
   return fallback;
 }
 
+/** Points are doubled on the last round of a game of two or more. */
+export const roundMultiplier = (round: number, totalRounds: number) => (totalRounds > 1 && round >= totalRounds ? LAST_ROUND_MULTIPLIER : 1);
+const multiplierOf = (state: GameState) => roundMultiplier(state.gameData.round, state.gameData.totalRounds);
+
 const spectrumOf = (state: GameState) => state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
 
 function startWavelengthRound(state: GameState) {
@@ -160,6 +172,7 @@ function startWavelengthRound(state: GameState) {
     psychicId,
     psychicName: state.players[psychicId]?.name,
     spectrum,
+    multiplier: multiplierOf(state),
     timerStart: Date.now(),
     timerDuration: CLUE_TIME,
     autoAdvanceAt: Date.now() + CLUE_TIME * 1000,
@@ -176,6 +189,7 @@ function startWavelengthRound(state: GameState) {
       psychicName: state.players[psychicId]?.name,
       spectrum,
       target: isPsychic ? target : null,
+      multiplier: multiplierOf(state),
     };
   }
 }
@@ -192,6 +206,7 @@ function startDialingPhase(state: GameState) {
     psychicName: state.players[psychicId]?.name,
     spectrum,
     clue,
+    multiplier: multiplierOf(state),
     timerStart: Date.now(),
     timerDuration: DIAL_TIME,
     autoAdvanceAt: Date.now() + DIAL_TIME * 1000,
@@ -209,6 +224,7 @@ function startDialingPhase(state: GameState) {
       target: isPsychic ? target : null,
       lockedDial: null,
       submitted: false,
+      multiplier: multiplierOf(state),
     };
   }
 }
@@ -250,24 +266,16 @@ function resolveWavelengthRound(state: GameState) {
   const spectrum = spectrumOf(state);
 
   const results: Record<string, { value: number; diff: number; points: number; label: string }> = {};
+  const multiplier = multiplierOf(state);
 
   for (const pid of state.playerOrder) {
     if (pid === psychicId || dials[pid] === undefined) continue;
     const value = dials[pid];
     const diff = Math.abs(value - target);
-    let points = 0;
-    let label = 'Miss';
-    if (diff <= 4) {
-      points = 800;
-      label = '🎯 BULLSEYE!';
-      bumpStat(state, 'correct', pid);
-    } else if (diff <= 10) {
-      points = 550;
-      label = '🔥 Close!';
-    } else if (diff <= 18) {
-      points = 300;
-      label = '👍 Warm';
-    }
+    const zone = ZONES.find((z) => diff <= z.within);
+    const points = zone ? zone.points * multiplier : 0;
+    const label = zone ? zone.label : 'Miss';
+    if (zone === ZONES[0]) bumpStat(state, 'correct', pid);
     if (state.players[pid]) state.players[pid].score += points;
     results[pid] = { value, diff, points, label };
   }
@@ -279,6 +287,9 @@ function resolveWavelengthRound(state: GameState) {
   const psychicBonus = Math.round((average * PSYCHIC_SHARE) / 10) * 10;
   if (state.players[psychicId]) state.players[psychicId].score += psychicBonus;
 
+  // The TV lands every guess, then the target, then the points (lib/party/reveal-timelines.ts).
+  const reveal = wavelengthReveal(scored.length);
+  const resultsTime = revealSeconds(reveal.timeline);
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
@@ -289,9 +300,12 @@ function resolveWavelengthRound(state: GameState) {
     clue,
     target,
     results,
+    multiplier,
+    zones: ZONES.map((z) => ({ within: z.within, points: z.points * multiplier })),
+    revealMs: reveal.timeline[reveal.beats.points],
     timerStart: Date.now(),
-    timerDuration: RESULTS_TIME,
-    autoAdvanceAt: Date.now() + RESULTS_TIME * 1000,
+    timerDuration: resultsTime,
+    autoAdvanceAt: Date.now() + resultsTime * 1000,
     autoAdvanceAction: 'NEXT_WAVELENGTH_ROUND',
   };
 
@@ -306,11 +320,12 @@ function resolveWavelengthRound(state: GameState) {
       spectrum,
       myResult: r || null,
       psychicBonus: isPsychic ? psychicBonus : undefined,
-      message: isPsychic
+      multiplier,
+      message: (isPsychic
         ? `Target was ${target}% — you earned +${psychicBonus} pts from your team!`
         : r
         ? `${r.label} (You guessed ${r.value}%, target was ${target}%) +${r.points} pts`
-        : `Target was ${target}%!`,
+        : `Target was ${target}%!`) + (multiplier > 1 && (isPsychic || r) ? ' (double points!)' : ''),
     };
   }
 }

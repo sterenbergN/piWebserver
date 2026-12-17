@@ -1,7 +1,12 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { VoterFaces } from '@/components/party/HostShow';
+import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
+import { Reveal, useHoldScores, useRevealStep } from '@/components/party/show/reveal';
+import { useBeatSfx } from '@/components/party/show/useBeatSfx';
+import { fakerReveal } from '@/lib/party/reveal-timelines';
 
 // The Faker's screens: on the TV the task's category, the synced 3-2-1, the freeze, the
 // discussion (with the task revealed), the vote and the reveal; on the phone the secret
@@ -82,6 +87,88 @@ function TaskList({ tasks, size = 1 }: { tasks?: { category: string; emoji: stri
   );
 }
 
+/** A voter's face, landing on the card they voted for at its own beat. */
+function Face({ p, step, at }: { p: any; step: number; at: number }) {
+  return (
+    <Reveal step={step} at={at} effect="land" inline className="mind-face" style={{ borderColor: p?.avatarColor }}>
+      <span title={p?.name}>{p?.avatar || p?.name?.charAt(0) || '?'}</span>
+    </Reveal>
+  );
+}
+
+/**
+ * The results, in beats (lib/party/reveal-timelines.ts): the suspects' cards, each vote landing
+ * on its card, a beat, "The Faker was…", the name, caught or escaped, then the points. The score
+ * strip waits for the points so it can't give the Faker away.
+ */
+function FakerReveal({ state, hd }: { state: any; hd: any }) {
+  const voters: Record<string, string[]> = hd.voters || {};
+  const order: string[] = state.playerOrder || [];
+  // Fewest votes first, so the cards don't point at the Faker by position.
+  const suspects = Object.keys(voters).filter((id) => voters[id].length > 0)
+    .sort((a, b) => voters[a].length - voters[b].length || order.indexOf(a) - order.indexOf(b));
+  const faces: { target: string; voter: string }[] = suspects.flatMap((target) => voters[target].map((voter) => ({ target, voter })));
+  const { timeline, beats } = fakerReveal(faces.length);
+  const key = `faker-results-${hd.round}`;
+  const step = useRevealStep(key, timeline);
+  useHoldScores(key, timeline[beats.points]);
+  useBeatSfx(key, step, {
+    ...Object.fromEntries(beats.faces.map((b) => [b, 'pop' as const])),
+    [beats.fakerWas]: 'drumroll',
+    [beats.name]: 'slam',
+    [beats.verdict]: hd.fakerCaught ? 'cheer' : 'boo',
+    [beats.points]: 'ding',
+  });
+  const faker = state.players[hd.fakerId];
+  const named = step >= beats.name;
+  const detectives: string[] = voters[hd.fakerId] || [];
+  let faceIndex = 0;
+
+  return (
+    <div className="faker-reveal phase-enter">
+      <div className="faker-reveal-title">🗳️ The votes are in…</div>
+      {suspects.length > 0 ? (
+        <div className="faker-suspects">
+          {suspects.map((target) => {
+            const p = state.players[target];
+            const isFaker = named && target === hd.fakerId;
+            return (
+              <div key={target} className={`faker-suspect${isFaker ? ' is-faker' : named ? ' cleared' : ''}`}>
+                <div className="faker-suspect-avatar" style={{ borderColor: p?.avatarColor }}>{p?.avatar || p?.name?.charAt(0)}</div>
+                <div className="faker-suspect-name">{p?.name}</div>
+                <div className="faker-suspect-faces">
+                  {voters[target].map((voter) => <Face key={voter} p={state.players[voter]} step={step} at={beats.faces[faceIndex++]} />)}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="faker-reveal-none">Nobody voted!</div>
+      )}
+      <div className="faker-reveal-answer">
+        <Reveal step={step} at={beats.fakerWas} effect="fade" className="faker-reveal-label">The Faker was…</Reveal>
+        <Reveal step={step} at={beats.name} effect="slam" className="faker-reveal-name">
+          {faker?.avatar} {faker?.name}
+        </Reveal>
+      </div>
+      <Reveal step={step} at={beats.verdict} effect="slam" className={`faker-reveal-verdict ${hd.fakerCaught ? 'caught' : 'escaped'}`}>
+        {hd.fakerCaught ? '🎯 Caught!' : '👻 Got away!'}
+        <span className="faker-reveal-count">
+          {hd.votesOnFaker} of {hd.eligibleCount} detectives{hd.fakerCaught ? '' : ' (not a majority)'}
+        </span>
+      </Reveal>
+      <Reveal step={step} at={beats.points} effect="pop" className="faker-reveal-points">
+        {hd.fakerPoints > 0 && <span className="mind-points">{faker?.avatar} +{hd.fakerPoints.toLocaleString()}</span>}
+        {detectives.map((id) => (
+          <span key={id} className="mind-points">{state.players[id]?.avatar} +{(hd.detectivePoints ?? 1000).toLocaleString()}</span>
+        ))}
+        {hd.isGameOver && <span className="faker-reveal-next">Final results next…</span>}
+      </Reveal>
+    </div>
+  );
+}
+
 export function FakerHost({ state, pct }: { state: any; pct: number }) {
   const hd = state.hostData || {};
   const now = useServerTick(state.phase === 'ACTION', state.updatedAt);
@@ -141,17 +228,7 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
           <div className="host-faker-heading">Time to Vote!</div>
           <p className="host-faker-sub">Who is The Faker? Vote on your phones.</p>
           <div className="host-timer-bar-wrap" style={{ maxWidth: '400px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
-          <div className="host-player-status-grid" style={{ margin: '1rem 0' }}>
-            {seated.map((p: any) => {
-              const done = state.done?.[p.id];
-              return (
-                <div key={p.id} className="host-player-status">
-                  <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                  <span>{p.name}</span>
-                </div>
-              );
-            })}
-          </div>
+          <PlayerStatusGrid players={seated} done={state.done} style={{ margin: '1rem 0' }} />
           <TaskList tasks={hd.tasksSoFar} size={0.9} />
         </div>
       )}
@@ -162,38 +239,7 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
           <TaskList tasks={hd.tasks} />
         </div>
       )}
-      {state.phase === 'RESULTS' && !hd.voided && (
-        <div className="host-faker-results phase-enter center-stack" style={{ width: '100%', maxWidth: 1000 }}>
-          <div className={`host-faker-result-heading ${hd.fakerCaught ? 'caught' : 'escaped'}`}>
-            {hd.fakerCaught ? '🎯 Faker Caught!' : '👻 Faker Escaped!'}
-          </div>
-          <div style={{ fontSize: '1.4rem', marginBottom: '1rem', fontWeight: 800 }}>
-            {hd.votesOnFaker} of {hd.eligibleCount} detectives voted for the Faker{hd.fakerCaught ? '.' : ' — not a majority.'}
-          </div>
-          <div className="host-faker-revealed" style={{ width: '100%', maxWidth: '700px' }}>
-            <div>
-              <div className="host-faker-revealed-label">The Faker was</div>
-              <div className="host-faker-revealed-name">{state.players[hd.fakerId]?.avatar} {state.players[hd.fakerId]?.name}</div>
-              {hd.fakerPoints > 0 && <div style={{ fontWeight: 800, color: 'var(--party-yellow)' }}>+{hd.fakerPoints.toLocaleString()} pts</div>}
-            </div>
-          </div>
-          {hd.voters && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center', margin: '1rem 0' }}>
-              {Object.entries(hd.voters as Record<string, string[]>).filter(([, ids]) => ids.length > 0).map(([target, ids]) => (
-                <div key={target} className="party-card" style={{ padding: '0.6rem 1rem', minWidth: 150, maxWidth: 'none', width: 'auto', textAlign: 'center', border: target === hd.fakerId ? '2px solid var(--party-green)' : undefined }}>
-                  <div style={{ fontSize: '1.6rem' }}>{state.players[target]?.avatar}</div>
-                  <div style={{ fontWeight: 900 }}>{state.players[target]?.name}</div>
-                  <VoterFaces ids={ids} players={state.players} />
-                </div>
-              ))}
-            </div>
-          )}
-          {/* The tasks were each shown during the talk; the phones keep the list. Here it pushed the votes off a 1080 TV. */}
-          {hd.isGameOver && (
-            <div style={{ marginTop: '1.25rem', fontSize: '1.6rem', color: 'var(--party-yellow)', fontWeight: 900 }}>Final results next…</div>
-          )}
-        </div>
-      )}
+      {state.phase === 'RESULTS' && !hd.voided && <FakerReveal state={state} hd={hd} />}
       {state.phase === 'FINAL_RESULTS' && hd.roundHistory?.length > 0 && (
         <div className="center-stack" style={{ width: '100%', maxWidth: 900, marginBottom: '1.25rem' }}>
           <div className="host-faker-task-reveal-label" style={{ marginBottom: '0.5rem' }}>The rounds</div>
@@ -328,10 +374,14 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div className="player-vote-prompt text-red text-center mb-4 font-bold">Who is The Faker?</div>
           {hasVoted ? (
-            <div className="player-waiting">
-              <div className="player-waiting-title">Vote locked in ✓</div>
-              {pd.votedFor && <div className="player-waiting-sub">You picked {state.players[pd.votedFor]?.name}</div>}
-            </div>
+            <PhoneWaiting
+              title="Vote locked in ✓"
+              detail={pd.votedFor ? <>You accused {state.players[pd.votedFor]?.avatar} {state.players[pd.votedFor]?.name}</> : undefined}
+              waitingOn={state.waitingOn}
+              players={state.players}
+              meId={me.id}
+              tip={pd.role === 'FAKER' ? 'Keep a straight face. A majority is needed to catch you.' : 'It takes more than half the detectives to catch the Faker.'}
+            />
           ) : (
             <div className="player-faker-vote-grid">
               {(pd.activePlayers || []).filter((pid: string) => pid !== me.id).map((pid: string) => (
@@ -344,16 +394,17 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
         </div>
       )}
       {state.phase === 'RESULTS' && (
+        <PhoneRevealGate revealKey={`faker-${hd.round}`} revealMs={hd.revealMs} tip="The votes are landing one by one. Who did the room pick?">
         <div className="player-result-screen" style={{ gap: '0.85rem' }}>
-          <div style={{ fontSize: '2.5rem' }}>{hd.voided ? '🏃' : hd.fakerCaught ? '🎯' : '👻'}</div>
-          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.5rem', color: hd.voided ? 'var(--party-yellow)' : hd.fakerCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
-            {hd.voided ? 'The Faker Fled!' : hd.fakerCaught ? 'Faker Caught!' : 'Faker Escaped!'}
-          </div>
           {pd?.message && (
-            <div className="party-card" style={{ width: '100%', padding: '0.9rem 1rem', textAlign: 'center', fontWeight: 900, fontSize: '1.15rem', border: `2px solid ${pd.points > 0 ? 'var(--party-green)' : 'var(--party-border)'}` }}>
+            <div className="party-card mind-my-outcome" style={{ border: `2px solid ${pd.points > 0 ? 'var(--party-green)' : 'var(--party-border)'}` }}>
+              <div style={{ fontSize: '2.2rem' }}>{hd.voided ? '🏃' : pd.points > 0 ? '🎉' : pd.wasFaker ? '🚔' : '🤷'}</div>
               {pd.message}
             </div>
           )}
+          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.3rem', color: hd.voided ? 'var(--party-yellow)' : hd.fakerCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
+            {hd.voided ? '🏃 The Faker Fled!' : hd.fakerCaught ? '🎯 Faker Caught!' : '👻 Faker Escaped!'}
+          </div>
           {!hd.voided && typeof hd.votesOnFaker === 'number' && (
             <div style={{ fontWeight: 800, color: 'var(--party-text-muted)' }}>{hd.votesOnFaker} of {hd.eligibleCount} detectives voted for the Faker</div>
           )}
@@ -372,6 +423,7 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
             </div>
           )}
         </div>
+        </PhoneRevealGate>
       )}
     </>
   );

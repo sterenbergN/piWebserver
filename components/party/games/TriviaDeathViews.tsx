@@ -1,6 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
+import { Reveal, useHoldScores, useRevealStep, useScoresHeld } from '@/components/party/show/reveal';
+import { useBeatSfx } from '@/components/party/show/useBeatSfx';
+import { killingFloorReveal, triviaReveal } from '@/lib/party/reveal-timelines';
 
 // Trivia Death's screens (Murder Hotel): on the TV the status strip, questions,
 // the Killing Floor and the Final Escape; on the phone the answers and the
@@ -77,6 +83,186 @@ function EscapeTrack({ state, h }: { state: any; h: any }) {
   );
 }
 
+/**
+ * `value` as it stood before a reveal's points beat: while a reveal holds the scores
+ * (useHoldScores), the strip keeps the last value it showed. Catching up waits a moment, so a
+ * reveal that starts in the same update gets to put its hold on first.
+ */
+function useHeldValue<T>(value: T, key: string): T {
+  const held = useScoresHeld();
+  const [shown, setShown] = useState({ key, value });
+  useEffect(() => {
+    if (held || shown.key === key) return;
+    const t = setTimeout(() => setShown({ key, value }), 60);
+    return () => clearTimeout(t);
+    // The key stands for the value.
+  }, [held, key, shown.key]);
+  return shown.key === key ? value : shown.value;
+}
+
+/** The side strip: everyone's status and cash, held still until a reveal says who died or earned what. */
+function StatusStrip({ state, h }: { state: any; h: any }) {
+  const live = { statuses: h.playerStatuses || {}, money: h.playerMoney || {}, streaks: h.ghostStreaks || {} };
+  const shown = useHeldValue(live, JSON.stringify(live));
+  return (
+    <div className="host-player-status-strip">
+      {state.playerOrder?.filter((pid: string) => !state.players?.[pid]?.left).map((pid: string) => {
+        const status = shown.statuses[pid];
+        const money = shown.money[pid] ?? 0;
+        const streak = shown.streaks[pid] ?? 0;
+        const p = state.players[pid];
+        return (
+          <div key={pid} className={`host-status-pill ${status}`}>
+            <div className={`host-status-dot ${status}`}>{status === 'ghost' ? '👻' : status === 'escaped' ? '🚪' : p?.avatar || p?.name.charAt(0)}</div>
+            <span style={{ color: status === 'ghost' ? 'var(--party-purple-lt)' : status === 'escaped' ? 'var(--party-cyan)' : 'var(--party-text)' }}>{p?.name}</span>
+            {status === 'ghost' && streak > 0 && <span style={{ fontSize: '0.7rem', color: 'var(--party-purple-lt)' }}>{streak}/3</span>}
+            <span className="host-status-money">${money}</span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+/** A face on the choice it picked. */
+function PickFace({ p }: { p: any }) {
+  return <span className="mind-face small" title={p?.name} style={{ borderColor: p?.avatarColor }}>{p?.avatar || p?.name?.charAt(0) || '?'}</span>;
+}
+
+/**
+ * A question's results, in beats (lib/party/reveal-timelines.ts): who picked what lands choice
+ * by choice, the right answer lights up, the money, then who's off to the Killing Floor. The
+ * cash strip and score strip wait for the money.
+ */
+function QuestionReveal({ state, h, shown, bar }: { state: any; h: any; shown: number | null; bar: number }) {
+  const choices: string[] = h.choices || [];
+  const { timeline, beats } = triviaReveal(choices.length);
+  const key = `trivia-q-${h.round}`;
+  const step = useRevealStep(key, timeline);
+  useHoldScores(key, timeline[beats.money]);
+  const answers: Record<string, number> = h.playerAnswers || {};
+  const order: string[] = (state.playerOrder || []).filter((pid: string) => !state.players?.[pid]?.left);
+  const pickers = (idx: number) => order.filter((pid) => answers[pid] === idx);
+  useBeatSfx(key, step, {
+    ...Object.fromEntries(beats.picks.map((b, i) => [b, pickers(i).length ? 'pop' as const : undefined])),
+    [beats.correct]: 'ding',
+    [beats.money]: pickers(h.correctAnswer).length ? 'cheer' : undefined,
+    [beats.floor]: h.killingFloorPlayers?.length ? 'buzzer' : undefined,
+  });
+  const lit = step >= beats.correct;
+  const earners = pickers(h.correctAnswer).filter((pid) => h.playerStatuses?.[pid] !== 'escaped');
+  const floor: string[] = h.killingFloorPlayers || [];
+
+  return (
+    <div className="host-trivia-question phase-enter center-stack" style={{ maxWidth: '900px', width: '100%' }}>
+      <div className="host-trivia-category-badge">☠️ Round {h.round} of {h.totalRounds}{h.stake ? ` · 💰 $${h.stake} question` : ''}</div>
+      <div className="host-trivia-qtext" style={{ fontSize: h.question?.length > 140 ? 'clamp(1rem, 2.2vh, 1.35rem)' : 'clamp(1.3rem, 3.4vh, 2.2rem)', marginBottom: '1rem', opacity: 0.85 }}>{h.question}</div>
+      <div className="host-trivia-choices" style={{ maxWidth: '900px', width: '100%' }}>
+        {choices.map((c: string, idx: number) => (
+          <div key={idx} className={`host-trivia-choice trivia-choice-reveal ${lit ? (idx === h.correctAnswer ? 'correct' : 'incorrect') : ''}`}>
+            <div className="host-trivia-choice-letter">{LETTERS[idx]}</div>
+            <span className="trivia-choice-text">{c}</span>
+            <Reveal step={step} at={beats.picks[idx]} effect="land" inline className="trivia-choice-faces">
+              {pickers(idx).map((pid) => <PickFace key={pid} p={state.players[pid]} />)}
+            </Reveal>
+          </div>
+        ))}
+      </div>
+      {h.explanation && (
+        <Reveal step={step} at={beats.correct} effect="fade" style={{ marginTop: '0.8rem', padding: '0.6rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.06)', fontSize: 'clamp(1rem, 2.2vh, 1.3rem)', lineHeight: 1.4, textAlign: 'left' }}>{h.explanation}</Reveal>
+      )}
+      <Reveal step={step} at={beats.money} effect="pop" className="trivia-money-row">
+        {earners.length > 0
+          ? earners.map((pid) => (
+            <span key={pid} className="mind-points">
+              {state.players[pid]?.avatar} {h.playerStatuses?.[pid] === 'ghost' ? `👻 ${h.ghostStreaks?.[pid] ?? 0}/3` : `+$${h.stake ?? 500}`}
+            </span>
+          ))
+          : <span className="trivia-money-none">Nobody got it! 💸</span>}
+      </Reveal>
+      {floor.length > 0 && (
+        <Reveal step={step} at={beats.floor} effect="slam" className="trivia-floor-row">
+          <span className="trivia-floor-label">💀 To the Killing Floor:</span>
+          {floor.map((pid) => <span key={pid} className="trivia-floor-chip">{state.players[pid]?.avatar} {state.players[pid]?.name}</span>)}
+        </Reveal>
+      )}
+      {shown !== null && step >= beats.floor && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', maxWidth: '300px', margin: '1rem auto 0' }}>
+          <div className="host-timer-bar-wrap" style={{ flex: 1, height: '6px', margin: 0 }}><div className="host-timer-bar" style={{ width: `${bar}%`, background: 'var(--party-purple-lt)' }} /></div>
+          <div style={{ fontSize: '1.2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(shown)}</div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * The Killing Floor's results, in beats: the answer, the survivors, then each death landing on
+ * its own beat. The strips wait until the last death.
+ */
+function KillingFloorReveal({ state, h }: { state: any; h: any }) {
+  const survived: string[] = h.survived || [];
+  const dead: string[] = h.dead || [];
+  const { timeline, beats } = killingFloorReveal(survived.length, dead.length);
+  const key = `trivia-kf-${h.round ?? ''}-${(h.killingFloorPlayers || []).join(',')}`;
+  const step = useRevealStep(key, timeline);
+  useHoldScores(key, timeline[beats.verdict]);
+  useBeatSfx(key, step, {
+    ...Object.fromEntries(beats.saved.map((b) => [b, 'ding' as const])),
+    ...Object.fromEntries(beats.dead.map((b) => [b, 'slam' as const])),
+    [beats.verdict]: dead.length ? 'boo' : 'cheer',
+  });
+  const beatOf = (pid: string) => {
+    const s = survived.indexOf(pid);
+    return s >= 0 ? beats.saved[s] : beats.dead[dead.indexOf(pid)];
+  };
+  const done = step >= beats.verdict;
+
+  return (
+    <div className="host-killing-floor phase-enter center-stack">
+      <div style={{ fontSize: 'clamp(2rem,4vw,3.5rem)', fontFamily: 'var(--party-font-display)', fontWeight: 900, marginBottom: '0.5rem' }}>
+        {!done ? `☠️ ${h.miniGameName || 'The Killing Floor'}: who lives?` : dead.length > 0 ? '💀 The Killing Floor Claims More Souls' : '😤 Everyone Survived... This Time.'}
+      </div>
+      <Reveal step={step} at={beats.verdict} effect="fade" style={{ fontStyle: 'italic', color: 'var(--party-text-muted)', marginBottom: '1.25rem', fontSize: '1.1rem' }}>&#34;{h.flavor}&#34;</Reveal>
+      {h.miniGame === 'math' && <div className="host-kf-math" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', textShadow: 'none', marginBottom: '1.5rem', fontSize: '2.5rem' }}>Answer: {h.answer}</div>}
+      {h.miniGame === 'password' && <div className="host-kf-math" style={{ borderColor: 'var(--party-red)', color: 'var(--party-red)', marginBottom: '1.5rem', fontSize: '2.5rem' }}>☠️ Death Door: {h.answer}</div>}
+      {h.miniGame === 'scramble' && <div className="host-kf-math" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', textShadow: 'none', marginBottom: '1.5rem' }}>The Word: {h.answer}</div>}
+      {h.miniGame === 'hotpotato' && h.answer && <div style={{ marginBottom: '1.5rem', fontSize: '1.5rem', fontWeight: 900 }}>🎃 {nameOf(state, h.answer)} was holding the coffin!</div>}
+      {h.miniGame === 'memory' && h.answer?.grid && (
+        <div className="host-kf-memory-grid" style={{ gridTemplateColumns: 'repeat(3, 80px)', marginBottom: '1.5rem' }}>
+          {h.answer.grid.map((sym: string, i: number) => (
+            <div key={i} className={`host-kf-memory-tile ${i === h.answer.targetIndex ? 'matched' : ''}`} style={i === h.answer.targetIndex ? { borderColor: 'var(--party-green)', background: 'rgba(34,197,94,0.2)' } : { opacity: 0.5 }}>{sym}</div>
+          ))}
+        </div>
+      )}
+      {h.miniGame === 'auction' && h.solo && <div style={{ marginBottom: '1rem', fontSize: '1.4rem', fontWeight: 900, color: 'var(--party-yellow)' }}>The killer’s price was ${h.reserve ?? 0}</div>}
+      <div className="host-kf-players">
+        {[...survived, ...dead].map((pid: string) => {
+          const isDead = dead.includes(pid);
+          const landed = step >= beatOf(pid);
+          const p = state.players[pid];
+          const detail = h.miniGame === 'auction' ? `bid $${h.answer?.[pid] ?? 0}`
+            : h.miniGame === 'reaction' ? (h.answer?.[pid] === 'early' ? 'too early!' : h.answer?.[pid] === null || h.answer?.[pid] === undefined ? 'no tap' : `${h.answer[pid]} ms`)
+            : h.miniGame === 'password' && h.doors?.[pid] ? `door ${h.doors[pid]}` : null;
+          const tone = !landed ? 'var(--party-text-muted)' : isDead ? 'var(--party-red)' : 'var(--party-green)';
+          return (
+            <div key={pid} className="host-kf-player">
+              <div className={`host-kf-avatar${landed && isDead ? ' kf-dies' : ''}`} style={{ borderColor: landed ? tone : p?.avatarColor, color: tone }}>
+                {landed && isDead ? '👻' : p?.avatar || p?.name.charAt(0)}
+              </div>
+              <div style={{ color: tone, fontWeight: 900 }}>{p?.name}</div>
+              {detail && <div style={{ fontSize: '1rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>{detail}</div>}
+              {landed
+                ? <div className={`kf-survive-badge ${isDead ? 'slain reveal-slam' : 'survived reveal-pop'}`}>{isDead ? 'SLAIN' : 'SURVIVED'}</div>
+                : <div className="kf-survive-badge kf-pending">…</div>}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secondsLeft: number | null; pct: number }) {
   const h = state.hostData || {};
   const { shown, bar } = capTimer(secondsLeft, pct, h.timerDuration);
@@ -84,27 +270,10 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
   const now = useNow(chainsaw);
   const clock = state.paused?.at ?? now;
   const revealed = chainsaw && clock > 0 && clock >= (h.revealAt ?? Infinity);
-  const present = (pid: string) => !state.players?.[pid]?.left;
 
   return (
     <>
-      {state.phase !== 'LOBBY' && h.playerStatuses && (
-        <div className="host-player-status-strip">
-          {state.playerOrder?.filter(present).map((pid: string) => {
-            const status = h.playerStatuses[pid];
-            const money = h.playerMoney?.[pid] ?? 0;
-            const streak = h.ghostStreaks?.[pid] ?? 0;
-            return (
-              <div key={pid} className={`host-status-pill ${status}`}>
-                <div className={`host-status-dot ${status}`}>{status === 'ghost' ? '👻' : status === 'escaped' ? '🚪' : state.players[pid]?.name.charAt(0)}</div>
-                <span style={{ color: status === 'ghost' ? 'var(--party-purple-lt)' : status === 'escaped' ? 'var(--party-cyan)' : 'var(--party-text)' }}>{state.players[pid]?.name}</span>
-                {status === 'ghost' && streak > 0 && <span style={{ fontSize: '0.7rem', color: 'var(--party-purple-lt)' }}>{streak}/3</span>}
-                <span className="host-status-money">${money}</span>
-              </div>
-            );
-          })}
-        </div>
-      )}
+      {state.phase !== 'LOBBY' && h.playerStatuses && <StatusStrip state={state} h={h} />}
 
       {state.phase === 'QUESTION' && (
         <div className="host-trivia-question phase-enter center-stack" style={{ maxWidth: '820px' }}>
@@ -116,6 +285,7 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
             })}
           </div>
           <div className="host-trivia-category-badge">☠️ Round {h.round} of {h.totalRounds}</div>
+          {h.stake && <div className="trivia-stake">💰 ${h.stake} question{h.round > 1 ? ' · worth more every round' : ''}</div>}
           {h.category && <div className="host-trivia-category">{h.category}</div>}
           <div className="host-trivia-qtext" style={h.question?.length > 140 ? { fontSize: 'clamp(1.1rem, 2.6vh, 1.6rem)', lineHeight: 1.35 } : undefined}>{h.question}</div>
           <div className="host-trivia-choices" style={{ maxWidth: '800px', width: '100%', marginBottom: '1.5rem' }}>
@@ -134,54 +304,15 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
               <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace', color: bar < 30 ? 'var(--party-red)' : 'var(--party-yellow)' }}>{Math.ceil(shown)}</div>
             </div>
           )}
-          <div className="host-player-status-grid">
-            {Object.entries(h.playerStatuses || {}).filter(([pid]) => present(pid)).map(([pid, status]: [string, any]) => {
-              const done = Boolean(state.done?.[pid]);
-              return (
-                <div key={pid} className="host-player-status" style={{ opacity: status === 'ghost' ? 0.55 : 1 }}>
-                  <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`} style={{ borderColor: status === 'ghost' ? 'var(--party-purple-lt)' : undefined }}>
-                    {done ? '✓' : status === 'ghost' ? '👻' : state.players[pid]?.name.charAt(0)}
-                  </div>
-                  <span>{state.players[pid]?.name}</span>
-                </div>
-              );
-            })}
-          </div>
+          <PlayerStatusGrid
+            players={(state.playerOrder || []).filter((pid: string) => h.playerStatuses?.[pid] && h.playerStatuses[pid] !== 'escaped' && !state.players?.[pid]?.left).map((pid: string) => state.players[pid])}
+            done={state.done}
+            ghosts={Object.keys(h.playerStatuses || {}).filter((pid) => h.playerStatuses[pid] === 'ghost')}
+          />
           {h.flavor && <div style={{ marginTop: '1.5rem', fontStyle: 'italic', color: 'var(--party-text-muted)', fontSize: '0.95rem' }}>&#34;{h.flavor}&#34;</div>}
         </div>
       )}
-      {state.phase === 'QUESTION_RESULTS' && (
-        <div className="host-trivia-question phase-enter center-stack" style={{ maxWidth: '820px' }}>
-          <div className="host-trivia-qtext" style={{ fontSize: h.question?.length > 140 ? 'clamp(1rem, 2.2vh, 1.35rem)' : 'clamp(1.5rem,3vw,2.5rem)', marginBottom: '1.5rem', opacity: 0.85 }}>{h.question}</div>
-          <div className="host-trivia-choices" style={{ maxWidth: '800px', width: '100%' }}>
-            {h.choices?.map((c: string, idx: number) => (
-              <div key={idx} className={`host-trivia-choice ${idx === h.correctAnswer ? 'correct' : 'incorrect'}`}>
-                <div className="host-trivia-choice-letter">{LETTERS[idx]}</div>
-                {c}
-              </div>
-            ))}
-          </div>
-          {h.explanation && (
-            <div style={{ marginTop: '1rem', padding: '0.75rem 1rem', borderRadius: '14px', background: 'rgba(255,255,255,0.06)', fontSize: 'clamp(1rem, 2.2vh, 1.3rem)', lineHeight: 1.4, textAlign: 'left' }}>{h.explanation}</div>
-          )}
-          {h.killingFloorPlayers?.length > 0 && (
-            <div style={{ marginTop: '1.5rem', display: 'flex', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-              <div style={{ color: 'var(--party-red)', fontWeight: 900, fontSize: '1.1rem', width: '100%', textAlign: 'center' }}>💀 Heading to the Killing Floor:</div>
-              {h.killingFloorPlayers.map((pid: string) => (
-                <div key={pid} style={{ background: 'rgba(239,68,68,0.2)', border: '2px solid var(--party-red)', borderRadius: '99px', padding: '0.3rem 1rem', fontWeight: 900, fontFamily: 'var(--party-font-display)' }}>
-                  {state.players[pid]?.name}
-                </div>
-              ))}
-            </div>
-          )}
-          {shown !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', maxWidth: '300px', margin: '1.5rem auto 0' }}>
-              <div className="host-timer-bar-wrap" style={{ flex: 1, height: '6px', margin: 0 }}><div className="host-timer-bar" style={{ width: `${bar}%`, background: 'var(--party-purple-lt)' }} /></div>
-              <div style={{ fontSize: '1.2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(shown)}</div>
-            </div>
-          )}
-        </div>
-      )}
+      {state.phase === 'QUESTION_RESULTS' && <QuestionReveal state={state} h={h} shown={shown} bar={bar} />}
       {state.phase === 'KILLING_FLOOR' && (
         <div className="host-killing-floor phase-enter center-stack">
           <div className="host-kf-title">THE KILLING FLOOR</div>
@@ -236,50 +367,7 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
           <div style={{ fontStyle: 'italic', color: 'var(--party-text-muted)', marginTop: '1rem', fontSize: '0.9rem' }}>&#34;{h.flavor}&#34;</div>
         </div>
       )}
-      {state.phase === 'KILLING_FLOOR_RESULTS' && (
-        <div className="host-killing-floor phase-enter center-stack">
-          <div style={{ fontSize: 'clamp(2rem,4vw,3.5rem)', fontFamily: 'var(--party-font-display)', fontWeight: 900, marginBottom: '0.5rem' }}>
-            {h.dead?.length > 0 ? '💀 The Killing Floor Claims More Souls' : '😤 Everyone Survived... This Time.'}
-          </div>
-          <div style={{ fontStyle: 'italic', color: 'var(--party-text-muted)', marginBottom: '2rem' }}>&#34;{h.flavor}&#34;</div>
-          {h.miniGame === 'math' && <div className="host-kf-math" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', textShadow: 'none', marginBottom: '1.5rem', fontSize: '2.5rem' }}>Answer: {h.answer}</div>}
-          {h.miniGame === 'password' && <div className="host-kf-math" style={{ borderColor: 'var(--party-red)', color: 'var(--party-red)', marginBottom: '1.5rem', fontSize: '2.5rem' }}>☠️ Death Door: {h.answer}</div>}
-          {h.miniGame === 'scramble' && <div className="host-kf-math" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', textShadow: 'none', marginBottom: '1.5rem' }}>The Word: {h.answer}</div>}
-          {h.miniGame === 'hotpotato' && h.answer && <div style={{ marginBottom: '1.5rem', fontSize: '1.5rem', fontWeight: 900 }}>🎃 {nameOf(state, h.answer)} was holding the coffin!</div>}
-          {h.miniGame === 'memory' && h.answer?.grid && (
-            <div className="host-kf-memory-grid" style={{ gridTemplateColumns: 'repeat(3, 80px)', marginBottom: '1.5rem' }}>
-              {h.answer.grid.map((sym: string, i: number) => (
-                <div key={i} className={`host-kf-memory-tile ${i === h.answer.targetIndex ? 'matched' : ''}`} style={i === h.answer.targetIndex ? { borderColor: 'var(--party-green)', background: 'rgba(34,197,94,0.2)' } : { opacity: 0.5 }}>{sym}</div>
-              ))}
-            </div>
-          )}
-          {h.miniGame === 'auction' && h.solo && <div style={{ marginBottom: '1rem', fontSize: '1.4rem', fontWeight: 900, color: 'var(--party-yellow)' }}>The killer’s price was ${h.reserve ?? 0}</div>}
-          <div className="host-kf-players">
-            {h.killingFloorPlayers?.map((pid: string) => {
-              const isDead = h.dead?.includes(pid);
-              const detail = h.miniGame === 'auction' ? `bid $${h.answer?.[pid] ?? 0}`
-                : h.miniGame === 'reaction' ? (h.answer?.[pid] === 'early' ? 'too early!' : h.answer?.[pid] === null || h.answer?.[pid] === undefined ? 'no tap' : `${h.answer[pid]} ms`)
-                : h.miniGame === 'password' && h.doors?.[pid] ? `door ${h.doors[pid]}` : null;
-              return (
-                <div key={pid} className="host-kf-player">
-                  <div className="host-kf-avatar" style={{ borderColor: isDead ? 'var(--party-red)' : 'var(--party-green)', color: isDead ? 'var(--party-red)' : 'var(--party-green)' }}>
-                    {isDead ? '👻' : '✓'}
-                  </div>
-                  <div style={{ color: isDead ? 'var(--party-red)' : 'var(--party-green)', fontWeight: 900 }}>{state.players[pid]?.name}</div>
-                  {detail && <div style={{ fontSize: '0.9rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>{detail}</div>}
-                  <div className={`kf-survive-badge ${isDead ? 'slain' : 'survived'}`}>{isDead ? 'SLAIN' : 'SURVIVED'}</div>
-                </div>
-              );
-            })}
-          </div>
-          {shown !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', maxWidth: '300px', margin: '1.5rem auto 0' }}>
-              <div className="host-timer-bar-wrap" style={{ flex: 1, height: '6px', margin: 0 }}><div className="host-timer-bar" style={{ width: `${bar}%`, background: 'var(--party-red)' }} /></div>
-              <div style={{ fontSize: '1.2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(shown)}</div>
-            </div>
-          )}
-        </div>
-      )}
+      {state.phase === 'KILLING_FLOOR_RESULTS' && <KillingFloorReveal state={state} h={h} />}
       {(state.phase === 'FINAL_ESCAPE' || state.phase === 'ESCAPE_RESULTS') && (
         <div className="host-trivia-question phase-enter center-stack" style={{ maxWidth: '900px', width: '100%' }}>
           <div className="host-murder-title" style={{ fontSize: 'clamp(2rem,4.5vw,3.5rem)', marginBottom: '0.25rem' }}>
@@ -308,14 +396,7 @@ export function TriviaDeathHost({ state, secondsLeft, pct }: { state: any; secon
           )}
           <EscapeTrack state={state} h={h} />
           {state.phase === 'FINAL_ESCAPE' && (
-            <div className="host-player-status-grid" style={{ marginTop: '1rem' }}>
-              {(h.escapeRacers || []).map((pid: string) => (
-                <div key={pid} className="host-player-status">
-                  <div className={`host-player-status-dot ${state.done?.[pid] ? 'done' : 'waiting'}`}>{state.done?.[pid] ? '✓' : state.players[pid]?.name.charAt(0)}</div>
-                  <span>{state.players[pid]?.name}</span>
-                </div>
-              ))}
-            </div>
+            <PlayerStatusGrid players={(h.escapeRacers || []).map((pid: string) => state.players[pid]).filter(Boolean)} done={state.done} style={{ marginTop: '1rem' }} />
           )}
         </div>
       )}
@@ -328,6 +409,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
   const [kfAnswer, setKfAnswer] = useState('');
   const [inputValue, setInputValue] = useState('');
   const [tappedEarly, setTappedEarly] = useState(false);
+  const [myPick, setMyPick] = useState<number | null>(null);
 
   // A new screen starts fresh.
   useEffect(() => {
@@ -335,6 +417,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
     setKfAnswer('');
     setInputValue('');
     setTappedEarly(false);
+    setMyPick(null);
   }, [
     state?.phase,
     state?.data?.phase,
@@ -373,7 +456,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
             </div>
           )}
           {pd.status === 'alive' && pd.phase === 'QUESTION' && (
-            <div style={{ textAlign: 'center', marginBottom: '0.75rem', color: 'var(--party-green)', fontWeight: 900, fontSize: '0.9rem' }}>Alive • ${pd.money ?? 0}</div>
+            <div style={{ textAlign: 'center', marginBottom: '0.75rem', color: 'var(--party-green)', fontWeight: 900, fontSize: '0.9rem' }}>Alive • ${pd.money ?? 0}{pd.stake ? ` · this one’s worth $${pd.stake}` : ''}</div>
           )}
           {pd.phase === 'FINAL_ESCAPE' && (
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.35rem', marginBottom: '0.75rem' }} aria-label={`${pd.escapeProgress} of ${pd.escapeStepsNeeded} steps`}>
@@ -394,15 +477,22 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
           )}
 
           {voted ? (
-            <div className="player-waiting"><div className="player-waiting-title">Answered!</div><div className="player-waiting-sub">Waiting for other players…</div></div>
+            <PhoneWaiting
+              title="Answer locked ✓"
+              detail={myPick !== null && pd.choices?.[myPick] !== undefined ? <>{LETTERS[myPick]}. {pd.choices[myPick]}{inputValue === 'true' ? ' · double down!' : ''}</> : undefined}
+              waitingOn={state.waitingOn}
+              players={state.players}
+              meId={myId}
+              tip={pd.phase === 'FINAL_ESCAPE' ? 'Right answers move you a step closer to the door.' : pd.status === 'ghost' ? 'Three right in a row brings you back to life.' : 'Wrong answers go to the Killing Floor…'}
+            />
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
               {pd.choices?.map((c: string, idx: number) => (
-                <button key={idx} className="player-trivia-choice" onClick={() => submitOnce({
+                <button key={idx} className="player-trivia-choice" onClick={() => { setMyPick(idx); submitOnce({
                   type: pd.phase === 'FINAL_ESCAPE' ? 'SUBMIT_ESCAPE_ANSWER' : 'SUBMIT_TRIVIA_ANSWER',
                   answer: idx,
                   doubleDown: inputValue === 'true',
-                })}>
+                }); }}>
                   <div className="host-trivia-choice-letter">{LETTERS[idx]}</div> {c}
                 </button>
               ))}
@@ -412,9 +502,10 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
         </div>
       )}
       {pd?.phase === 'QUESTION_RESULTS' && (
+        <PhoneRevealGate revealKey={`trivia-q-${hd.round}`} revealMs={hd.revealMs} tip="Watch who picked what…">
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          <div style={{ textAlign: 'center', fontSize: '1.35rem', fontWeight: 900, color: pd.correct ? 'var(--party-green)' : 'var(--party-red)' }}>
-            {pd.correct ? '✅ Correct!' : pd.going_to_killing_floor ? '💀 WRONG! To the Killing Floor!' : '❌ Wrong!'}
+          <div className="party-card mind-my-outcome" style={{ fontSize: '1.35rem', color: pd.correct ? 'var(--party-green)' : 'var(--party-red)', border: `2px solid ${pd.correct ? 'var(--party-green)' : 'var(--party-red)'}` }}>
+            {pd.message || (pd.correct ? '✅ Correct!' : pd.going_to_killing_floor ? '💀 WRONG! To the Killing Floor!' : '❌ Wrong!')}
           </div>
           {hd.question && <div className="player-prompt-text" style={{ textAlign: 'center', fontSize: '1rem' }}>{hd.question}</div>}
           {hd.choices && (
@@ -443,6 +534,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
             </div>
           )}
         </div>
+        </PhoneRevealGate>
       )}
       {pd?.phase === 'KILLING_FLOOR' && (
         <div inert={paused} className={paused ? 'party-locked' : undefined} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
@@ -479,7 +571,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
                     <div style={{ width: '100%' }}>
                       <div style={{ textAlign: 'center', marginBottom: '1.5rem', color: 'var(--party-text-muted)', fontStyle: 'italic' }}>One door hides the killer. Don’t pick one and the killer picks for you.</div>
                       {voted ? (
-                        <div className="player-waiting"><div className="player-waiting-title">Door chosen…</div></div>
+                        <PhoneWaiting title="Door chosen 🚪" waitingOn={state.waitingOn} tip="One door hides the killer. Fingers crossed." />
                       ) : (
                         <div style={{ display: 'flex', gap: '0.75rem', justifyContent: 'center', flexWrap: 'wrap' }}>
                           {[1, 2, 3, 4, 5].map((n) => (
@@ -521,10 +613,12 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
                           {sawGreen ? '⚡ TAP!' : '✋ WAIT…'}
                         </button>
                       ) : (
-                        <div className="player-waiting">
-                          <div className="player-waiting-title" style={{ color: tappedEarly ? 'var(--party-red)' : undefined }}>{tappedEarly ? 'Too early!' : 'Tapped!'}</div>
-                          <div className="player-waiting-sub">{tappedEarly ? 'The chainsaw was still waiting…' : 'Waiting for the others…'}</div>
-                        </div>
+                        <PhoneWaiting
+                          title={tappedEarly ? 'Too early! 😬' : 'Tapped ✓'}
+                          detail={tappedEarly ? 'The chainsaw was still waiting…' : undefined}
+                          waitingOn={state.waitingOn}
+                          tip={pd.solo ? 'Within a second of the green and you live.' : 'Too early or slowest dies.'}
+                        />
                       )}
                       {!voted && <div style={{ marginTop: '0.75rem', color: 'var(--party-text-muted)', fontSize: '0.9rem' }}>{pd.solo ? 'Tap within a second of the green.' : 'Tap on green. Too early or slowest dies.'}</div>}
                     </div>
@@ -542,7 +636,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
                               </button>
                             ))}
                           </div>
-                          {voted && <div className="player-waiting-sub" style={{ marginTop: '1rem' }}>Locked in…</div>}
+                          {voted && <PhoneWaiting title="Locked in ✓" waitingOn={state.waitingOn} tip="The spirits will tell…" />}
                         </>
                       ) : (
                         <>
@@ -564,7 +658,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
                       </div>
                       <div style={{ textAlign: 'center', marginBottom: '1rem', fontWeight: 900 }}>Your cash: ${pd.maxBid}</div>
                       {voted ? (
-                        <div className="player-waiting"><div className="player-waiting-title">Bid placed</div></div>
+                        <PhoneWaiting title="Bid placed 💰" waitingOn={state.waitingOn} tip={pd.solo ? 'Beat the killer’s secret price to live.' : 'Lowest bid dies. Every bid is spent.'} />
                       ) : (
                         <>
                           <div className="player-numpad">
@@ -582,15 +676,19 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
               )}
             </>
           ) : (
-            <div className="player-waiting">
-              <div style={{ fontSize: '3rem' }}>💀</div>
-              <div className="player-waiting-title">You Are Safe!</div>
-              <div className="player-waiting-sub">{hd.miniGameName || 'The Killing Floor'}: {hd.killingFloorPlayers?.map((pid: string) => state.players[pid]?.name).join(', ')}</div>
-            </div>
+            <PhoneWaiting
+              title="You’re safe 😌"
+              detail={<>{hd.miniGameName || 'The Killing Floor'}: {hd.killingFloorPlayers?.map((pid: string) => state.players[pid]?.name).join(', ')}</>}
+              waitingOn={state.waitingOn}
+              players={state.players}
+              meId={myId}
+              tip="Enjoy the show. Next question could be yours."
+            />
           )}
         </div>
       )}
       {pd?.phase === 'KILLING_FLOOR_RESULTS' && (
+        <PhoneRevealGate revealKey={`trivia-kf-${hd.round ?? ''}-${(hd.killingFloorPlayers || []).join(',')}`} revealMs={hd.revealMs} tip="Who lives? Who dies?">
         <div className="player-waiting" style={{ gap: '0.75rem' }}>
           {pd.isOnFloor ? (
             <>
@@ -619,6 +717,7 @@ export function TriviaDeathPhone({ state, pd, hd, paused, sendAction }: { state:
             </div>
           )}
         </div>
+        </PhoneRevealGate>
       )}
       {pd?.phase === 'ESCAPE_RESULTS' && (
         <div className="player-waiting" style={{ gap: '0.75rem' }}>

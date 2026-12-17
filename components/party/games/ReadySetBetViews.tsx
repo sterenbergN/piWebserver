@@ -4,6 +4,8 @@
 // betting board, your bets and balance on the phone.
 // The game itself is lib/party/games/ready-set-bet.ts.
 
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+
 const HORSES = ['2/3', '4', '5', '6', '7', '8', '9', '10', '11/12'] as const;
 const BET_TYPES = ['win', 'place', 'show'] as const;
 const TYPE_LABEL = { win: 'WIN', place: 'PLACE', show: 'SHOW' } as const;
@@ -142,7 +144,11 @@ export function ReadySetBetHost({ state }: { state: any }) {
 
 // ── Phone ────────────────────────────────────────────────────────────────────
 
-export function ReadySetBetPhone({ pd, hd, sendAction }: { pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
+export function ReadySetBetPhone({ pd, hd, sendAction, players, meId }: {
+  pd: any; hd: any; sendAction: (action: any) => Promise<boolean>;
+  /** For the waiting screen's mini scoreboard (optional: the page may not pass them). */
+  players?: Record<string, any>; meId?: string;
+}) {
   if (pd?.phase === 'RACING') {
     const bets: Bet[] = pd.bets || [];
     const odds: Odds | undefined = hd.odds;
@@ -208,15 +214,21 @@ export function ReadySetBetPhone({ pd, hd, sendAction }: { pd: any; hd: any; sen
         )}
 
         {pd.bettingClosed ? (
-          <div className="player-waiting">
-            <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, color: 'var(--party-red)', fontSize: '1.4rem' }}>BETTING CLOSED</div>
-            <div style={{ marginTop: '0.35rem', color: 'var(--party-text-muted)' }}>Watch the horses sprint to the finish!</div>
-          </div>
+          <PhoneWaiting
+            title="🚫 Betting closed"
+            detail={bets.length ? `${bets.length} bet${bets.length === 1 ? '' : 's'} riding` : 'No bets this race'}
+            players={players}
+            meId={meId}
+            tip="Watch the horses sprint to the finish!"
+          />
         ) : full ? (
-          <div className="player-waiting">
-            <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '1.25rem' }}>All Tokens Placed!</div>
-            <div style={{ color: 'var(--party-text-muted)', marginTop: '0.35rem' }}>Cheer your horses home!</div>
-          </div>
+          <PhoneWaiting
+            title="All tokens placed ✓"
+            detail={`${bets.length} bet${bets.length === 1 ? '' : 's'} riding`}
+            players={players}
+            meId={meId}
+            tip="Cheer your horses home! Bets placed early pay the most."
+          />
         ) : (
           <div style={{ flex: 1, overflowY: 'auto', paddingBottom: '1rem' }}>
             <div className="player-bet-grid">
@@ -245,6 +257,9 @@ export function ReadySetBetPhone({ pd, hd, sendAction }: { pd: any; hd: any; sen
     const results: Bet[] = pd.betResults || [];
     return (
       <div className="player-waiting" style={{ gap: '0.75rem' }}>
+        <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '2.5rem', color: pd.net > 0 ? 'var(--party-green)' : pd.net < 0 ? 'var(--party-red)' : '#fff' }}>
+          {pd.net > 0 ? `+$${pd.net}` : pd.net < 0 ? `-$${Math.abs(pd.net)}` : 'EVEN'}
+        </div>
         {hd.finishers && (
           <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', justifyContent: 'center' }}>
             {hd.finishers.map((f: string, i: number) => (
@@ -254,9 +269,6 @@ export function ReadySetBetPhone({ pd, hd, sendAction }: { pd: any; hd: any; sen
             ))}
           </div>
         )}
-        <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '2.5rem', color: pd.net > 0 ? 'var(--party-green)' : pd.net < 0 ? 'var(--party-red)' : '#fff' }}>
-          {pd.net > 0 ? `+$${pd.net}` : pd.net < 0 ? `-$${Math.abs(pd.net)}` : 'EVEN'}
-        </div>
         <div className="rsb-your-bets" style={{ width: '100%' }}>
           <div className="rsb-your-bets-title">Your bets</div>
           <BetList bets={results} settled />
