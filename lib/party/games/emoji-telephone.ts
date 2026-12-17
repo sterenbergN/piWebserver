@@ -2,6 +2,7 @@ import { GameState } from '../types';
 import { waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
+import { emojiTimeline, revealSeconds } from './reveal-timing';
 
 // Emoji Telephone: everyone turns a secret phrase into emojis, then the clues go up on the TV one at
 // a time and everyone else races to decode each one. Close guesses score, and so does a clue that
@@ -9,7 +10,6 @@ import { drawGameContent } from '../prompts';
 
 const TRANSLATE_TIME = 60;
 const GUESS_TIME = 40;
-const REVEAL_TIME = 12;
 
 const MAX_CLUE_GRAPHEMES = 20;
 
@@ -295,16 +295,20 @@ function revealClue(state: GameState) {
 
   const number = state.gameData.at + 1;
   const total = state.gameData.order.length;
-  const reveal = { phrase: clue.phrase, emojis: clue.emojis, authorName: nameOf(state, clue.authorId), authorPoints, cracked, guesses };
+  const reveal = { phrase: clue.phrase, emojis: clue.emojis, authorId: clue.authorId, authorName: nameOf(state, clue.authorId), authorPoints, cracked, guesses };
+  // The TV shows the guesses worst to best, then the phrase, then the points (reveal-timing.ts).
+  const revealTimeline = emojiTimeline(guesses.length);
+  const seconds = revealSeconds(revealTimeline, 6);
   state.phase = 'REVEAL';
   state.hostData = {
     message: `Clue ${number} of ${total}`,
     round: number,
     totalRounds: total,
     reveal,
+    revealTimeline,
     timerStart: Date.now(),
-    timerDuration: REVEAL_TIME,
-    autoAdvanceAt: Date.now() + REVEAL_TIME * 1000,
+    timerDuration: seconds,
+    autoAdvanceAt: Date.now() + seconds * 1000,
     autoAdvanceAction: 'NEXT_CLUE',
   };
   for (const pid of state.playerOrder) {
@@ -315,6 +319,10 @@ function revealClue(state: GameState) {
       totalRounds: total,
       reveal,
       myPoints: pid === clue.authorId ? authorPoints : mine?.points ?? 0,
+      myGuess: mine?.guess ?? null,
+      myExact: Boolean(mine?.exact),
+      // Where your guess ranked, best first (1 = closest).
+      myRank: mine ? guesses.indexOf(mine) + 1 : null,
       isAuthor: pid === clue.authorId,
     };
   }

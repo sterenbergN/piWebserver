@@ -3,6 +3,7 @@ import { waitingFor } from '../presence';
 import { getRandomPrompts } from '../prompts';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
+import { championTimeline, headToHeadTimeline, revealSeconds } from './reveal-timing';
 
 // Bracket Battles: everyone answers a prompt (two players share each prompt), the answers go into a
 // knockout bracket sized to the room (2, 4, 8 or 16 slots; empty slots are byes, never bot answers),
@@ -76,6 +77,11 @@ export function roundLabel(size: number, matchId: number): string {
   if (matches === 2) return 'Semi-Finals';
   if (matches === 4) return 'Quarter-Finals';
   return 'Round of 16';
+}
+
+/** Whether a match is the bracket's final. */
+export function isFinalMatch(size: number, matchId: number): boolean {
+  return roundOf(size, matchId).matches === 1;
 }
 
 /** Points for winning a match: 1,250 in the final, 750 in a semi-final, 500 before that. */
@@ -397,9 +403,12 @@ function showMatch(state: GameState, match: BracketMatch) {
   const samePrompt = order[0].prompt === order[1].prompt ? order[0].prompt : null;
   const label = roundLabel(gd.bracketSize, match.id);
 
+  const isFinal = isFinalMatch(gd.bracketSize, match.id);
   state.hostData = {
     message: label,
     matchId: match.id,
+    isFinal,
+    points: matchPoints(gd.bracketSize, match.id),
     prompt: samePrompt,
     answers,
     bracketSize: gd.bracketSize,
@@ -420,7 +429,7 @@ function showMatch(state: GameState, match: BracketMatch) {
   for (const pid of state.playerOrder) {
     state.playerData[pid] = authors.includes(pid)
       ? { phase: 'WAITING', message: 'Your answer is on screen now! Let the crowd decide.', onScreen: true, ...ownAnswer(state, pid) }
-      : { phase: 'MATCHUP', matchId: match.id, roundLabel: label, prompt: samePrompt, answers, voted: null };
+      : { phase: 'MATCHUP', matchId: match.id, roundLabel: label, isFinal, prompt: samePrompt, answers, voted: null };
   }
 }
 
@@ -536,19 +545,24 @@ function finalizeMatchWinner(
   const winnerAuthor = authorOf(state, winner)!;
   const loserAuthor = authorOf(state, loser)!;
 
+  const earned = { [winnerAuthor]: points + winVotes * POINTS_PER_VOTE, [loserAuthor]: loseVotes * POINTS_PER_VOTE };
   if (state.players[winnerAuthor]) {
-    state.players[winnerAuthor].score += points + winVotes * POINTS_PER_VOTE;
+    state.players[winnerAuthor].score += earned[winnerAuthor];
     bumpStat(state, 'matchWins', winnerAuthor);
     bumpStat(state, 'votesReceived', winnerAuthor, winVotes);
   }
   if (state.players[loserAuthor]) {
-    state.players[loserAuthor].score += loseVotes * POINTS_PER_VOTE;
+    state.players[loserAuthor].score += earned[loserAuthor];
     bumpStat(state, 'votesReceived', loserAuthor, loseVotes);
   }
 
   const votes: Record<string, string> = gd.votes || {};
   // Both answers stay on screen in the order they were shown.
   const answers = gd.slots.map((key: string, i: number) => ({ slot: SLOTS[i], ...(key === winner.key ? winner : loser) }));
+  // The reveal: voters' faces → the bars → the authors → the points (see reveal-timing.ts).
+  const revealTimeline = headToHeadTimeline(Object.keys(votes).length);
+  const seconds = revealSeconds(revealTimeline);
+  const isFinal = isFinalMatch(gd.bracketSize, match.id);
   state.hostData = {
     message: 'Winner Advances!',
     roundLabel: roundLabel(gd.bracketSize, match.id),
@@ -560,6 +574,8 @@ function finalizeMatchWinner(
     winnerAuthor,
     loserAuthor,
     points,
+    earned,
+    isFinal,
     decidedBy,
     votes: { [winner.key]: winVotes, [loser.key]: loseVotes },
     voters: {
@@ -569,14 +585,26 @@ function finalizeMatchWinner(
     audienceTally: gd.audienceTally ?? null,
     bracketSize: gd.bracketSize,
     bracket: gd.bracket,
+    revealTimeline,
     timerStart: Date.now(),
-    timerDuration: 6,
-    autoAdvanceAt: Date.now() + 6_000,
+    timerDuration: seconds,
+    autoAdvanceAt: Date.now() + seconds * 1000,
     autoAdvanceAction: 'NEXT_MATCH',
   };
 
   for (const pid of state.playerOrder) {
-    state.playerData[pid] = { phase: 'MATCH_RESULT', winner, loser, winnerAuthor, loserAuthor };
+    const myRole = pid === winnerAuthor ? 'winner' : pid === loserAuthor ? 'loser' : votes[pid] ? 'voter' : null;
+    state.playerData[pid] = {
+      phase: 'MATCH_RESULT',
+      winner,
+      loser,
+      winnerAuthor,
+      loserAuthor,
+      isFinal,
+      myRole,
+      myPoints: earned[pid] ?? 0,
+      myPick: votes[pid] ? (votes[pid] === winner.key ? 'won' : 'lost') : null,
+    };
   }
 }
 
@@ -599,6 +627,9 @@ function startChampion(state: GameState) {
 
   state.phase = 'CHAMPION';
   state.audienceVote = null;
+  // Built up: a drumroll, the answer, its author, who called it, then the oracle points.
+  const revealTimeline = championTimeline(predictors.length);
+  const seconds = revealSeconds(revealTimeline, 9);
   state.hostData = {
     message: 'Tournament Champion!',
     champion,
@@ -607,9 +638,10 @@ function startChampion(state: GameState) {
     oraclePoints: ORACLE_POINTS,
     bracketSize: gd.bracketSize,
     bracket: gd.bracket,
+    revealTimeline,
     timerStart: Date.now(),
-    timerDuration: 8,
-    autoAdvanceAt: Date.now() + 8_000,
+    timerDuration: seconds,
+    autoAdvanceAt: Date.now() + seconds * 1000,
     autoAdvanceAction: 'FINISH_BRACKET',
   };
 

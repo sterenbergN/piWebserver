@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { Reveal } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
+import { PointsPop, StatusDots, Who, useResultReveal } from './comedyShow';
 
 // Emoji Telephone's screens: the clue and the reveal on the TV, and on the phone
 // the emoji picker, the guess box and the reveal.
@@ -37,75 +40,74 @@ function stripLetters(text: string) {
 }
 
 export function EmojiTelephoneHost({ state, secondsLeft, pct, seated }: { state: any; secondsLeft: number | null; pct: number; seated: any[] }) {
+  const hd = state.hostData || {};
+  if (!['TRANSLATE', 'GUESS', 'REVEAL'].includes(state.phase)) return null;
   return (
-    <>
-      {(state.phase === 'TRANSLATE' || state.phase === 'GUESS' || state.phase === 'REVEAL') && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '1000px', width: '100%' }}>
-          <div className="host-phase-title">
-            <EmojiText text={state.phase === 'TRANSLATE'
-              ? '🔗 Step 1: Turn Your Phrase Into Emojis!'
-              : `🕵️ Clue ${state.hostData.round || 1} of ${state.hostData.totalRounds}`} />
-          </div>
-          {state.phase !== 'REVEAL' && (state.hostData.subMessage || state.hostData.message) && (
-            <p className="host-prompting-sub">{state.hostData.subMessage || state.hostData.message}</p>
-          )}
-          {secondsLeft !== null && state.phase !== 'REVEAL' && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0.5rem auto 1rem' }}>
-              <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-green)' }} /></div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
-            </div>
-          )}
-          {state.phase === 'GUESS' && (
-            <div className="party-card" style={{ maxWidth: 'none', width: '100%', padding: '1.5rem', textAlign: 'center', marginBottom: '1rem' }}>
-              <div style={{ fontSize: '0.9rem', color: 'var(--party-cyan)', textTransform: 'uppercase', fontWeight: 800 }}>{state.hostData.authorName}’s clue</div>
-              <div style={{ fontSize: '4.5rem', lineHeight: 1.2, marginTop: '0.35rem', overflowWrap: 'anywhere' }}>{state.hostData.emojis}</div>
-            </div>
-          )}
-          {(state.phase === 'TRANSLATE' || state.phase === 'GUESS') && (
-            <div className="host-player-status-grid">
-              {seated.filter((p: any) => state.phase !== 'GUESS' || p.id !== state.hostData.authorId).map((p: any) => {
-                const done = state.done?.[p.id];
-                return (
-                  <div key={p.id} className="host-player-status">
-                    <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                    <span>{p.name}</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-          {state.phase === 'REVEAL' && state.hostData.reveal && (() => {
-            const r = state.hostData.reveal;
-            return (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '1rem', width: '100%', marginTop: '0.5rem', alignItems: 'start' }}>
-                <div className="party-card" style={{ maxWidth: 'none', padding: '1.25rem', textAlign: 'center', border: '3px solid var(--party-yellow)' }}>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--party-cyan)', textTransform: 'uppercase', fontWeight: 800 }}>{r.authorName}’s clue</div>
-                  <div style={{ fontSize: '3rem', lineHeight: 1.2, margin: '0.35rem 0', overflowWrap: 'anywhere' }}>{r.emojis}</div>
-                  <div style={{ fontSize: '0.85rem', color: 'var(--party-yellow)', textTransform: 'uppercase', fontWeight: 800 }}>The phrase was</div>
-                  <div style={{ fontSize: '1.8rem', fontWeight: 900, marginTop: '0.25rem', overflowWrap: 'anywhere' }}>“{r.phrase}”</div>
-                  <div style={{ marginTop: '0.6rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>
-                    {r.cracked ? `${r.authorName} +${r.authorPoints}: ${r.cracked} cracked it` : `Nobody cracked ${r.authorName}’s clue`}
-                  </div>
-                </div>
-                <div className="party-card" style={{ maxWidth: 'none', padding: '1rem 1.25rem' }}>
-                  {r.guesses.length === 0 && <div style={{ color: 'var(--party-text-muted)', fontWeight: 800, textAlign: 'center' }}>No guesses</div>}
-                  {r.guesses.map((g: any) => (
-                    <div key={g.playerId} style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: '0.75rem', padding: '0.4rem 0', borderBottom: '1px solid var(--party-border)' }}>
-                      <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
-                        <strong>{g.name}</strong> <span style={{ color: 'var(--party-text-muted)' }}>“{g.guess}”</span>
-                      </span>
-                      <span style={{ fontWeight: 900, whiteSpace: 'nowrap', color: g.exact ? 'var(--party-green)' : g.points ? 'var(--party-yellow)' : 'var(--party-text-muted)' }}>
-                        {g.exact ? '🎯 ' : ''}+{g.points}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            );
-          })()}
+    <div className="center-stack phase-enter comedy-stack" style={{ maxWidth: '1200px', width: '100%' }}>
+      <div className={`host-phase-title${state.phase === 'REVEAL' ? ' comedy-title-sm' : ''}`}>
+        <EmojiText text={state.phase === 'TRANSLATE'
+          ? '🔗 Step 1: Turn Your Phrase Into Emojis!'
+          : `🕵️ Clue ${hd.round || 1} of ${hd.totalRounds}`} />
+      </div>
+      {state.phase !== 'REVEAL' && (hd.subMessage || hd.message) && (
+        <p className="host-prompting-sub comedy-sub-tight">{hd.subMessage || hd.message}</p>
+      )}
+      {secondsLeft !== null && state.phase !== 'REVEAL' && (
+        <div className="comedy-timer" style={{ maxWidth: 500 }}>
+          <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-green)' }} /></div>
+          <div className="comedy-timer-num">{Math.ceil(secondsLeft)}s</div>
         </div>
       )}
-    </>
+      {state.phase === 'GUESS' && (
+        <div className="party-card emoji-clue-card">
+          <div className="emoji-clue-by">{hd.authorName}’s clue</div>
+          <div className="emoji-clue-emojis">{hd.emojis}</div>
+        </div>
+      )}
+      {(state.phase === 'TRANSLATE' || state.phase === 'GUESS') && (
+        <StatusDots seated={seated} done={state.done} exclude={state.phase === 'GUESS' ? [hd.authorId] : undefined} />
+      )}
+      {state.phase === 'REVEAL' && hd.reveal && <EmojiReveal state={state} />}
+    </div>
+  );
+}
+
+/** The guesses land worst to best, then the phrase slams in, then the points pop. */
+function EmojiReveal({ state }: { state: any }) {
+  const hd = state.hostData;
+  const r = hd.reveal;
+  // The server sends them best first; the TV builds up from the worst.
+  const ordered: any[] = [...(r.guesses || [])].reverse();
+  const n = ordered.length;
+  const step = useResultReveal(`emoji-${hd.round}`, hd.revealTimeline, n + 1);
+  const best = r.guesses?.[0];
+  return (
+    <div className="emoji-reveal">
+      <div className="party-card emoji-clue-card reveal">
+        <div className="emoji-clue-by">{r.authorName}’s clue</div>
+        <div className="emoji-clue-emojis">{r.emojis}</div>
+        <div className="emoji-phrase-label">The phrase was</div>
+        <Reveal step={step} at={n} effect="slam" className="emoji-phrase">&ldquo;{r.phrase}&rdquo;</Reveal>
+        <Reveal step={step} at={n + 1} effect="pop" className="emoji-author-points">
+          {r.cracked ? <>{r.authorName} <span className="comedy-points">+{(r.authorPoints || 0).toLocaleString()}</span>: {r.cracked} cracked it</> : `Nobody cracked ${r.authorName}’s clue`}
+        </Reveal>
+      </div>
+      <div className="party-card emoji-guesses" data-count={n}>
+        {n === 0 && <div className="comedy-faces-empty" style={{ textAlign: 'center' }}>No guesses</div>}
+        {ordered.map((g, i) => (
+          <Reveal key={g.playerId} step={step} at={i} effect="land"
+            className={`emoji-guess${step >= n + 1 && best && g.playerId === best.playerId && g.points > 0 ? ' best' : ''}`}>
+            <span className="emoji-guess-text">
+              <Who id={g.playerId} players={state.players} /> <span className="emoji-guess-said">&ldquo;{g.guess}&rdquo;</span>
+            </span>
+            <span className="emoji-guess-points">
+              {g.exact && <Reveal step={step} at={n + 1} effect="pop" inline>🎯 </Reveal>}
+              <PointsPop points={g.points} step={step} at={n + 1} />
+            </span>
+          </Reveal>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -134,22 +136,25 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
     setVoted(true);
     if (!(await sendAction(action))) setVoted(false);
   };
+  const waitProps = { waitingOn: state.waitingOn, players: state.players, meId: state.me?.id as string | undefined };
 
   return (
     <>
-      {pd?.phase === 'TRANSLATE' && !pd.watching && (
+      {pd?.phase === 'TRANSLATE' && !pd.watching && (pd.submitted || voted) && (
+        <PhoneWaiting
+          {...waitProps}
+          title="Emojis sent ✓"
+          detail={<><div className="comedy-wait-prompt">“{pd.prompt}”</div><div className="emoji-wait-emojis">{typeof pd.submitted === 'string' ? pd.submitted : inputValue}</div></>}
+          tip="You score 250 for everyone who gets at least half of your phrase."
+        />
+      )}
+      {pd?.phase === 'TRANSLATE' && !pd.watching && !(pd.submitted || voted) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', flex: 1 }}>
           <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
             🔗 Turn this phrase into emojis only
           </div>
           <div className="player-prompt-box">&ldquo;{pd.prompt}&rdquo;</div>
-          {pd.submitted || voted ? (
-            <div className="player-waiting">
-              <div style={{ fontSize: '2.5rem' }}>{pd.submitted || inputValue}</div>
-              <div className="player-waiting-title">Emojis Sent!</div>
-              <div className="player-waiting-sub">Everyone else will try to decode it.</div>
-            </div>
-          ) : (
+          {(
             <>
               <div style={{ background: 'rgba(255,255,255,0.05)', border: '2px solid var(--party-border)', borderRadius: '14px', padding: '0.75rem', minHeight: '3.2rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
                 <input
@@ -217,15 +222,9 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
             {pd.emojis}
           </div>
           {pd.isAuthor ? (
-            <div className="player-waiting">
-              <div className="player-waiting-title">Everyone’s decoding your clue</div>
-              <div className="player-waiting-sub">You score for each person who gets at least half of it.</div>
-            </div>
+            <PhoneWaiting {...waitProps} title="They’re decoding yours 🤫" tip="You score 250 for everyone who gets at least half of it. No hints!" />
           ) : pd.submitted || voted ? (
-            <div className="player-waiting">
-              <div className="player-waiting-title">Guess in!</div>
-              <div className="player-waiting-sub">&ldquo;{pd.submitted || inputValue}&rdquo;</div>
-            </div>
+            <PhoneWaiting {...waitProps} title="Guess in ✓" detail={`“${typeof pd.submitted === 'string' ? pd.submitted : inputValue}”`} tip="Guesses are revealed worst to best, then the phrase." />
           ) : (
             <form
               style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
@@ -257,6 +256,14 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
         const r = pd.reveal || hd.reveal;
         return (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
+            <div className={`comedy-own${pd.myPoints ? ' good' : ''}`} role="status">
+              {pd.isAuthor
+                ? (pd.myPoints ? `${r.cracked} cracked your clue! +${pd.myPoints.toLocaleString()}` : 'Nobody cracked your clue')
+                : pd.myGuess
+                ? (pd.myExact ? `🎯 Spot on! +${(pd.myPoints || 0).toLocaleString()}` : `Your guess scored +${(pd.myPoints || 0).toLocaleString()}`)
+                : 'No guess from you this time'}
+              {!pd.isAuthor && pd.myRank && r.guesses.length > 1 && <span className="comedy-own-sub">{pd.myRank === 1 ? 'Closest guess!' : `#${pd.myRank} of ${r.guesses.length} guesses`}</span>}
+            </div>
             <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
               🔗 Clue {pd.round} of {pd.totalRounds}
             </div>
@@ -264,9 +271,6 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
               <div style={{ fontSize: '2.2rem', overflowWrap: 'anywhere' }}>{r.emojis}</div>
               <div style={{ fontSize: '0.75rem', color: 'var(--party-text-muted)', fontWeight: 800, textTransform: 'uppercase', marginTop: '0.35rem' }}>{r.authorName}’s phrase was</div>
               <div style={{ fontSize: '1.2rem', fontWeight: 900, marginTop: '0.2rem' }}>&ldquo;{r.phrase}&rdquo;</div>
-            </div>
-            <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.3rem', color: pd.myPoints ? 'var(--party-green)' : 'var(--party-text-muted)' }}>
-              {pd.isAuthor ? (pd.myPoints ? `+${pd.myPoints}: ${r.cracked} cracked your clue` : 'Nobody cracked your clue') : `+${pd.myPoints || 0}`}
             </div>
             {r.guesses.map((g: any) => (
               <div key={g.playerId} className="party-card" style={{ padding: '0.6rem 0.85rem', display: 'flex', justifyContent: 'space-between', gap: '0.5rem', alignItems: 'baseline' }}>
