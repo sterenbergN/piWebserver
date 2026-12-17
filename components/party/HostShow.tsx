@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { useScoresHeld } from './show/reveal';
+import { killingFloorReveal, wavelengthReveal } from '@/lib/party/reveal-timelines';
 import { useWakeLock } from '@/components/useWakeLock';
 import { line, loadPrefs, partyAudio, type Mood, type SoundPrefs } from './audio';
 import { TEAMS } from '@/lib/party/clue-words';
@@ -65,7 +66,19 @@ function moodFor(state: HostState): Mood | null {
 
 const names = (state: HostState, ids: string[]) => ids.map((id) => state.players[id]?.name).filter(Boolean).join(' and ');
 
-type Cue = { say?: string; card?: { title: string; subtitle?: string }; sfx?: Parameters<typeof partyAudio.sfx>[0] };
+type Sfx = Parameters<typeof partyAudio.sfx>[0];
+/**
+ * `later`: lines for a staged reveal's beats, `at` ms after the screen appears. A result spoken
+ * as the screen appears would give the reveal away, so results screens open with a teaser and
+ * name the outcome on its beat. Dropped if the screen changes first.
+ */
+type Cue = { say?: string; card?: { title: string; subtitle?: string }; sfx?: Sfx; later?: { at: number; say?: string; sfx?: Sfx }[] };
+
+/** The beat of a reveal timeline (hostData.revealTimeline), counted from the end when negative. */
+const beatAt = (timeline: unknown, i: number): number => {
+  const t = Array.isArray(timeline) ? (timeline as number[]) : [];
+  return t[i < 0 ? t.length + i : i] ?? 0;
+};
 
 /** What the narrator says and which title card (if any) to show on entering a phase. Exported for tests. */
 export function onPhase(state: HostState, prevPhase: string): Cue {
@@ -117,6 +130,12 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       };
     }
     case 'quip-clash:PROMPTING':
+      if (h.finalRound && !intro) {
+        return { card: { title: 'Final Round!', subtitle: 'One prompt for everyone' }, sfx: 'slam', say: 'It’s the Final Round! One prompt, everyone answers. Every vote is worth triple!' };
+      }
+      if ((h.multiplier ?? 1) > 1 && !intro) {
+        return { card: { title: `Round ${h.round || ''}`, subtitle: 'Double points!' }, sfx: 'whoosh', say: `Round ${h.round || ''}. Every vote is now worth double!` };
+      }
       return { card: intro || { title: 'Next Round!', subtitle: 'New prompts on your phones' }, sfx: 'whoosh',
         say: line(['Check your phones and write something funny. The dumber, the better.', 'Prompts are out! You have one minute to be hilarious.', 'Write your answers. Remember: your mother might be watching.']) };
     case 'quip-clash:VOTING': {
@@ -125,13 +144,31 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       return { sfx: 'slam', say: a && b ? `${h.prompt || ''}. ${a}… or… ${b}?` : `${h.prompt || ''}` };
     }
     case 'quip-clash:ROUND_RESULTS': {
-      if (h.quipLash) return { sfx: 'cheer', say: line(['Quiplash! {name} took every single vote!', 'Total domination by {name}!'], { name: state.players[h.quipLash]?.name || '' }) };
+      // The reveal (QuipClashViews) lands faces, bars, then the authors: the winner is named with them.
+      const tl = h.revealTimeline;
+      const forfeit = Array.isArray(tl) && tl.length === 3;
+      const authorAt = beatAt(tl, forfeit ? 1 : 2);
+      if (h.quipLash) {
+        return { sfx: 'whoosh', say: 'And the votes are in…', later: [{ at: beatAt(tl, -1), sfx: 'cheer', say: line(['Clean sweep! {name} took every single vote!', 'Total domination by {name}!'], { name: state.players[h.quipLash]?.name || '' }) }] };
+      }
       const tally: Record<string, number> = h.tally || {};
       const ids = Object.keys(tally);
       const best = Math.max(0, ...ids.map((id) => tally[id]));
       const winners = ids.filter((id) => tally[id] === best);
-      if (best === 0) return { sfx: 'boo', say: line(['Nobody voted. Brutal.', 'Silence. The crowd has spoken, by not speaking.']) };
-      return { sfx: 'ding', say: winners.length > 1 ? 'It’s a tie!' : line(['{name} wins that one!', 'The crowd goes for {name}!', 'Point to {name}!'], { name: names(state, winners) }) };
+      if (best === 0) return { sfx: 'whoosh', later: [{ at: beatAt(tl, 1), sfx: 'boo', say: line(['Nobody voted. Brutal.', 'Silence. The crowd has spoken, by not speaking.']) }] };
+      return {
+        sfx: 'whoosh', say: line(['And the votes are in…', 'Let’s see how you voted…']),
+        later: [{ at: authorAt, sfx: 'ding', say: winners.length > 1 ? 'It’s a tie!' : line(['{name} wins that one!', 'The crowd goes for {name}!', 'Point to {name}!'], { name: names(state, winners) }) }],
+      };
+    }
+    case 'quip-clash:FINAL_VOTING':
+      return { sfx: 'slam', say: `${h.prompt ? `${h.prompt}. ` : ''}You have three votes each. Spread them around, or go all in. Just not on your own!` };
+    case 'quip-clash:FINAL_ROUND_RESULTS': {
+      const winners: string[] = Array.isArray(h.winners) ? h.winners : [];
+      return {
+        sfx: 'drumroll', say: 'Let’s see how the votes fell, from the bottom up…',
+        later: winners.length ? [{ at: beatAt(h.revealTimeline, -1), sfx: 'fanfare', say: `${names(state, winners)} ${winners.length > 1 ? 'win' : 'wins'} the Final Round!` }] : [],
+      };
     }
     case 'the-faker:TASK_DELIVERY':
       // The next task of the same round: same Faker, so no round card.
@@ -148,18 +185,29 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'the-faker:RESULTS': {
       if (h.voided) return { sfx: 'boo', say: 'The Faker fled the scene! No points this round.' };
       const faker = state.players[h.fakerId]?.name || 'someone';
-      return h.fakerCaught
-        ? { sfx: 'cheer', say: line(['Busted! {name} was the faker!', 'Caught red-handed! It was {name}!'], { name: faker }) }
-        : { sfx: 'boo', say: line(['The faker got away! It was {name} all along.', '{name} fooled you all.'], { name: faker }) };
+      // FakerViews plays the cheer or boo on its verdict beat (hostData.revealMs); the name waits for it.
+      return {
+        say: line(['The votes are in… Let’s see who you suspected.', 'Fingers have been pointed. Let’s see.']),
+        later: [{ at: Number(h.revealMs) || 0, say: h.fakerCaught
+          ? line(['Busted! {name} was the faker!', 'Caught red-handed! It was {name}!'], { name: faker })
+          : line(['The faker got away! It was {name} all along.', '{name} fooled you all.'], { name: faker }) }],
+      };
     }
     case 'trivia-death:QUESTION':
-      return { card: intro, sfx: starting ? 'whoosh' : 'tick', say: h.question || '' };
+      return { card: intro, sfx: starting ? 'whoosh' : 'tick', say: `${h.stake ? `For ${Number(h.stake).toLocaleString()} dollars: ` : ''}${h.question || ''}` };
     case 'trivia-death:QUESTION_RESULTS':
       return { sfx: 'ding' };
     case 'trivia-death:KILLING_FLOOR':
       return { card: { title: 'The Killing Floor', subtitle: h.miniGameName }, sfx: 'buzzer', say: line(['Welcome… to the Killing Floor.', 'Uh oh. Someone’s going to the Killing Floor.']) };
-    case 'trivia-death:KILLING_FLOOR_RESULTS':
-      return { sfx: (h.dead || []).length ? 'boo' : 'cheer', say: (h.dead || []).length ? `Rest in peace, ${names(state, h.dead)}.` : 'Everybody survived. Boring!' };
+    case 'trivia-death:KILLING_FLOOR_RESULTS': {
+      // TriviaDeathViews lands the survivors, then each death, with their own sounds; the verdict waits.
+      const dead: string[] = h.dead || [];
+      const { timeline, beats } = killingFloorReveal((h.survived || []).length, dead.length);
+      return {
+        say: line(['Who lives… and who dies?', 'The results are in. Brace yourselves.']),
+        later: [{ at: timeline[beats.verdict], say: dead.length ? `Rest in peace, ${names(state, dead)}.` : 'Everybody survived. Boring!' }],
+      };
+    }
     case 'trivia-death:FINAL_ESCAPE':
       // Each escape question is a new key; only the first gets the title card, or it hides 2.6 s of every question.
       if (prevPhase === 'ESCAPE_RESULTS') return { sfx: 'tick', say: h.question || '' };
@@ -175,16 +223,25 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       return { card: { title: 'The Bracket', subtitle: 'Pick your champion' }, sfx: 'slam', say: 'The bracket is set! Predict the champion on your phones.' };
     case 'bracket-battles:MATCHUP': {
       const [a, b] = h.answers || [];
-      return { sfx: 'slam', say: a && b ? `${h.prompt || ''}. ${a.answer}… versus… ${b.answer}!` : '' };
+      const versus = a && b ? `${a.answer}… versus… ${b.answer}!` : '';
+      if (h.isFinal) return { card: { title: 'The Final', subtitle: 'Winner takes the crown' }, sfx: 'fanfare', say: `This is the final! ${h.prompt ? `${h.prompt}. ` : ''}${versus}` };
+      return { sfx: 'slam', say: a && b ? `${h.prompt || ''}. ${versus}` : '' };
     }
     case 'bracket-battles:TIEBREAKER':
       return { sfx: 'buzzer', say: 'It’s a tie! Mash those buttons!' };
     case 'bracket-battles:CHAMPION': {
+      // The view drums, then slams the answer (beat 1), then its author (beat 2).
       const author = state.players[h.championAuthor]?.name;
-      return { card: { title: 'Champion!', subtitle: h.champion?.answer }, sfx: 'fanfare', say: h.champion?.answer ? `Your champion: ${h.champion.answer}${author ? `, by ${author}` : ''}!` : 'We have a champion!' };
+      return {
+        sfx: 'drumroll', say: 'And your champion is…',
+        later: [{ at: beatAt(h.revealTimeline, 1), sfx: 'fanfare', say: h.champion?.answer ? `${h.champion.answer}${author ? `, by ${author}` : ''}!` : 'We have a champion!' }],
+      };
     }
     case 'bracket-battles:MATCH_RESULT':
-      return { sfx: 'ding', say: h.winner ? `${h.winner.answer} advances!` : '' };
+      return {
+        sfx: 'whoosh',
+        later: h.winner ? [{ at: beatAt(h.revealTimeline, 2), sfx: 'ding', say: h.isFinal ? `${h.winner.answer} wins the final!` : `${h.winner.answer} goes through!` }] : [],
+      };
     case 'ready-set-bet:RACING':
       return { card: intro || { title: h.message || 'Next Race' }, sfx: 'whoosh', say: line(['And they’re off!', 'Place your bets! And they’re off!']) };
     case 'ready-set-bet:RACE_RESULTS':
@@ -210,17 +267,28 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       return { card: intro || { title: `Question ${h.round || ''}` }, sfx: 'whoosh', say: h.prompt || 'Think like the herd!' };
     case 'herd-mentality:HERD_CHECK':
       return { sfx: 'ding', say: line(['Herd check! Did anyone mean the same thing?', 'Any answers that should count together? Merge them now.']) };
-    case 'herd-mentality:ROUND_RESULTS':
-      if (h.newPinkCowId) return { sfx: 'boo', say: `Moo! ${state.players[h.newPinkCowId]?.name || 'Someone'} got the Pink Cow!` };
-      if (h.splitHerd) return { sfx: 'boo', say: 'Split herd! A tie at the top means nobody scores.' };
-      return { sfx: 'ding', say: 'Let’s see the herd!' };
+    case 'herd-mentality:ROUND_RESULTS': {
+      // HerdMentalityViews plays the beat sounds; the Pink Cow and split-herd banners land last (revealMs).
+      const end = Number(h.revealMs) || 0;
+      const later = h.newPinkCowId
+        ? [{ at: end, say: `Moo! ${state.players[h.newPinkCowId]?.name || 'Someone'} got the Pink Cow!` }]
+        : h.splitHerd ? [{ at: end, say: 'Split herd! A tie at the top means nobody scores.' }] : [];
+      return { say: 'Let’s see the herd!', later };
+    }
     case 'wavelength:CLUE_GIVING':
+      if ((h.multiplier ?? 1) > 1) return { card: { title: 'Last round!', subtitle: 'Double points!' }, sfx: 'slam', say: `Last round! Double points! ${h.psychicName || 'The Psychic'} is thinking of a clue.` };
       return { card: intro || { title: `Round ${h.round || ''}` }, sfx: 'whoosh', say: `${h.psychicName || 'The Psychic'} is thinking of a clue.` };
     case 'wavelength:DIALING':
       return { sfx: 'slam', say: `The clue is: ${h.clue || ''}. Turn your dials!` };
-    case 'wavelength:ROUND_RESULTS':
-      return { sfx: 'ding', say: `Target was ${h.target} percent!` };
+    case 'wavelength:ROUND_RESULTS': {
+      // WavelengthViews lands the dials, then sweeps in the target: the number waits for the sweep.
+      const { timeline, beats } = wavelengthReveal(Object.keys(h.results || {}).length);
+      return { say: 'Let’s see your dials…', later: [{ at: timeline[beats.wedge], say: `The target was ${h.target} percent!` }] };
+    }
     case 'bluff-clash:BLUFFING':
+      if (h.finalFib && !intro) {
+        return { card: { title: 'The Final Fib!', subtitle: `Every point ×${h.multiplier || 2}` }, sfx: 'slam', say: `The Final Fib! Every point counts ${h.multiplier === 3 ? 'triple' : 'double'}. Write your best lie!` };
+      }
       return { card: intro || { title: `Fact ${h.round || ''}` }, sfx: 'whoosh', say: 'Write a convincing lie on your phone!' };
     case 'bluff-clash:VOTING': {
       const choices: string[] = (h.choices || []).map((c: { text?: string }) => c?.text).filter(Boolean);
@@ -229,13 +297,15 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       return { sfx: 'slam', say: `${h.prompt ? `${h.prompt}. ` : ''}Is it… ${list} Find the truth!` };
     }
     case 'bluff-clash:ROUND_RESULTS':
-      return { sfx: 'ding', say: `The real truth was: ${h.truth || ''}!` };
+      // The lies are unmasked one by one; "THE TRUTH" lands three beats from the end.
+      return { sfx: 'whoosh', say: line(['Let’s see who fell for what…', 'Time to unmask the liars.']), later: [{ at: beatAt(h.revealTimeline, -3), sfx: 'ding', say: `The real truth was: ${h.truth || ''}!` }] };
     case 'emoji-telephone:TRANSLATE':
       return { card: intro, sfx: 'whoosh', say: 'Translate your secret prompt into emojis only!' };
     case 'emoji-telephone:GUESS':
       return { sfx: 'slam', say: h.authorName ? `Clue ${h.round || ''} is from ${h.authorName}. Everyone else, what is it?` : 'Decode the emojis!' };
     case 'emoji-telephone:REVEAL':
-      return { sfx: 'ding', say: h.reveal ? `It was… ${h.reveal.phrase}!` : '' };
+      // Guesses land worst to best, then the phrase (second-to-last beat).
+      return { sfx: 'whoosh', say: 'Let’s see your guesses, worst first…', later: h.reveal ? [{ at: beatAt(h.revealTimeline, -2), sfx: 'ding', say: `It was… ${h.reveal.phrase}!` }] : [] };
     case 'clue-crew:TEAMS':
       return { card: intro, sfx: 'whoosh', say: 'Two crews, one board. Check your phone to see your team, and who’s giving the clues.' };
     case 'clue-crew:CLUE': {
@@ -362,6 +432,7 @@ export function useShowDirector(state: HostState | null, secondsLeft: number | n
   const [card, setCard] = useState<{ title: string; subtitle?: string; key: number } | null>(null);
   const prevPhase = useRef<string | null>(null);
   const prevHostKey = useRef('');
+  const laterTimers = useRef<ReturnType<typeof setTimeout>[]>([]);
   const knownPlayers = useRef<Set<string> | null>(null);
   const lastTick = useRef<number | null>(null);
 
@@ -431,7 +502,14 @@ export function useShowDirector(state: HostState | null, secondsLeft: number | n
     }
     if (cue.sfx) partyAudio.sfx(cue.sfx);
     if (cue.say) setTimeout(() => partyAudio.say(cue.say!), cue.card ? 600 : 250);
+    // A new screen drops the last one's pending beat lines.
+    laterTimers.current.forEach(clearTimeout);
+    laterTimers.current = (cue.later || []).map((l) => setTimeout(() => {
+      if (l.sfx) partyAudio.sfx(l.sfx);
+      if (l.say) partyAudio.say(l.say);
+    }, Math.max(0, l.at)));
   }, [state]);
+  useEffect(() => () => laterTimers.current.forEach(clearTimeout), []);
 
   // Countdown ticks for the last five seconds, and a buzzer at zero.
   useEffect(() => {
@@ -566,13 +644,22 @@ export function ReactionLayer({ reactions, players }: { reactions?: Reaction[]; 
 }
 
 /** Bottom strip of everyone's score; changes pop a "+N". */
+/** How long the strip waits before taking new scores: long enough for a reveal to hold it. */
+export const SCORE_CATCH_UP_MS = 80;
+
 export function ScoreTicker({ players, order }: { players: Record<string, Player>; order: string[] }) {
   // While a reveal is landing the strip keeps its old numbers, so it can't spoil the result.
   const held = useScoresHeld();
   const liveKey = order.map((id) => `${id}:${players[id]?.score ?? 0}`).join(',');
   const [shown, setShown] = useState(() => ({ key: liveKey, scores: Object.fromEntries(order.map((id) => [id, players[id]?.score ?? 0])) as Record<string, number> }));
-  // Catch up whenever nothing holds it (React allows this guarded update during render).
-  if (!held && shown.key !== liveKey) setShown({ key: liveKey, scores: Object.fromEntries(order.map((id) => [id, players[id]?.score ?? 0])) });
+  // Catch up a moment after new scores arrive, never during render: the results screen that
+  // arrives with them sets its hold in an effect, after this strip has rendered (it renders
+  // first), so an immediate catch-up showed the new totals before the reveal began.
+  useEffect(() => {
+    if (held || shown.key === liveKey) return;
+    const t = setTimeout(() => setShown({ key: liveKey, scores: Object.fromEntries(order.map((id) => [id, players[id]?.score ?? 0])) }), SCORE_CATCH_UP_MS);
+    return () => clearTimeout(t);
+  }, [held, liveKey, shown.key]);
   const scoreOf = (id: string) => shown.scores[id] ?? players[id]?.score ?? 0;
   const shownKey = shown.key;
 
