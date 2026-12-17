@@ -465,14 +465,14 @@ test('Bluff Clash: blocks real truth, scores bluffs and truth votes', async () =
   const truthChoice = choices.find((c) => c.isTruth)!;
   const p1Bluff = choices.find((c) => c.authorIds.includes(id1))!;
 
-  // p1 votes for truth (+750), p2 & p3 fall for p1's bluff (+400 each to p1)
+  // p1 votes for truth (no bonus: they hit it while writing), p2 & p3 fall for p1's bluff (+400 each to p1)
   await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_VOTE', choiceId: truthChoice.id });
   await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_VOTE', choiceId: p1Bluff.id });
   await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_VOTE', choiceId: p1Bluff.id });
 
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'ROUND_RESULTS');
-  assert.equal(state.players[id1].score, 1550);
+  assert.equal(state.players[id1].score, 800);
 });
 
 // Emoji Telephone used to give each clue a single guesser and end on a vote: too short, and most

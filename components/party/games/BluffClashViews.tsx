@@ -2,7 +2,6 @@
 
 import { useEffect, useState } from 'react';
 import { VoterFaces } from '@/components/party/HostShow';
-import { safetyQuip } from '@/components/party/PhoneExtras';
 import { EmojiText } from './shared';
 
 // Bluff Clash's screens: the fact, the choices and the reveal on the TV, and on
@@ -158,9 +157,12 @@ export function BluffClashPhone({ state, pd, hd, sendAction }: { state: any; pd:
               <button type="submit" disabled={!inputValue.trim()} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
                 Submit Lie 🤥
               </button>
-              <button type="button" className="party-safety-btn" onClick={() => setInputValue(safetyQuip())}>
-                🛟 Safety bluff
-              </button>
+              {/* A house lie written for this very fact, sent by the server (a generic joke is no use here). */}
+              {pd.safetyBluff && (
+                <button type="button" className="party-safety-btn" onClick={() => setInputValue(pd.safetyBluff)}>
+                  🛟 Safety bluff
+                </button>
+              )}
             </form>
           )}
         </div>
@@ -171,7 +173,8 @@ export function BluffClashPhone({ state, pd, hd, sendAction }: { state: any; pd:
             🔍 Find the REAL Truth!
           </div>
           <div className="player-prompt-box" style={{ fontSize: '1rem' }}>{pd.prompt}</div>
-          {voted ? (
+          {/* The server remembers the vote, so a refreshed phone still shows it as cast. */}
+          {voted || pd.voted ? (
             <div className="player-waiting"><div className="player-waiting-title">Choice Locked In!</div></div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
@@ -210,7 +213,7 @@ export function BluffClashPhone({ state, pd, hd, sendAction }: { state: any; pd:
                 <span style={{ fontWeight: 900, fontSize: '1.1rem', minWidth: 0, overflowWrap: 'anywhere' }}>"{r.text}"</span>
                 <span style={{ fontWeight: 900, fontSize: '0.85rem', marginLeft: 'auto', color: r.isTruth ? 'var(--party-green)' : 'var(--party-yellow)' }}>
                   {r.isTruth
-                    ? '✅ THE TRUTH (+750)'
+                    ? '✅ THE TRUTH'
                     : r.authorIds.length
                     ? `🤥 ${r.authorIds.map((id: string) => state.players[id]?.name || '?').join(' & ')}'s Lie`
                     : '🏠 House Lie'}

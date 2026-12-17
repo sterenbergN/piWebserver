@@ -201,7 +201,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '🤥',
     tagline: 'Write fake answers to bizarre real facts',
     players: '3–16 Players',
-    rounds: '4 Rounds',
+    rounds: '1–5 Rounds (4 by default)',
     goal: 'Fool your friends with believable lies while spotting the real truth.',
     steps: [
       'Read a weird-but-true fact with a blank (e.g. "Ancient Romans used ___ as mouthwash").',
@@ -211,6 +211,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     scoring: [
       '+750 pts for voting for the real truth',
       '+400 pts for EVERY player who falls for your lie',
+      'A lie too close to the truth is sent back, and costs you the truth bonus that round',
     ],
     tip: 'Match the style of the fact (short, lowercase, matter-of-fact) to fool more players.',
   },
