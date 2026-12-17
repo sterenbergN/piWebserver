@@ -21,7 +21,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '⚡',
     tagline: 'Head-to-head comedy prompts',
     players: '3–8 Players',
-    rounds: '1–3 Rounds',
+    rounds: '1–5 Rounds (3 by default)',
     goal: 'Write funnier answers than your rival to win the room’s votes.',
     steps: [
       'Type short, funny answers to 2 prompts on your phone.',
@@ -30,10 +30,11 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     ],
     scoring: [
       '+500 pts for every vote your answer wins',
-      '+1,000 pts QuipLash bonus for a clean sweep of 3+ votes',
+      'QuipLash! +250 pts per vote when every voter picks your answer',
+      '+500 pts win by forfeit when your rival doesn’t answer',
       '+250 pts Audience Favorite bonus',
     ],
-    tip: 'Stuck? Tap "🎲 Safety Quip" to auto-fill a joke before time runs out.',
+    tip: 'Stuck? Tap "🛟 Safety quip" to fill in a joke before time runs out.',
   },
   'the-faker': {
     id: 'the-faker',
@@ -85,14 +86,14 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     rounds: 'Knockout Bracket',
     goal: 'Submit a crowd-pleasing answer and survive every tournament round.',
     steps: [
-      'Submit an answer to the tournament prompt on your phone.',
-      'Before the bracket starts, predict which entry will win it all.',
+      'Answer your prompt on your phone: one other player has the same one.',
+      'Before the bracket starts, predict which answer will win it all.',
       'Vote in each head-to-head matchup until one Champion remains!',
     ],
     scoring: [
-      '+500 / +750 / +1,250 pts for winning Quarter / Semi / Final matches',
-      '+100 pts per vote your answer receives',
-      '+750 pts Oracle bonus if your pre-show prediction wins',
+      '+500 pts for winning an early-round match, +750 for a semi-final, +1,250 for the final',
+      '+100 pts per vote your answer gets (the audience’s pick counts as one vote)',
+      '+750 pts Oracle bonus if the answer you predicted becomes Champion',
     ],
     tip: 'Callback jokes to people in the room almost always make the Finals!',
   },
@@ -205,7 +206,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '🤥',
     tagline: 'Write fake answers to bizarre real facts',
     players: '3–16 Players',
-    rounds: '4 Rounds',
+    rounds: '1–5 Rounds (4 by default)',
     goal: 'Fool your friends with believable lies while spotting the real truth.',
     steps: [
       'Read a weird-but-true fact with a blank (e.g. "Ancient Romans used ___ as mouthwash").',
@@ -215,6 +216,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     scoring: [
       '+750 pts for voting for the real truth',
       '+400 pts for EVERY player who falls for your lie',
+      'A lie too close to the truth is sent back, and costs you the truth bonus that round',
     ],
     tip: 'Match the style of the fact (short, lowercase, matter-of-fact) to fool more players.',
   },

@@ -71,12 +71,22 @@ export function QuipClashHost({ state, secondsLeft, pct, seated }: { state: any;
               <div style={{ fontSize: '1.2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}</div>
             </div>
           )}
+          {state.hostData.forfeit && (
+            <p className="host-prompting-sub" style={{ marginBottom: '1rem', color: 'var(--party-yellow)', fontWeight: 800 }}>
+              🏳️ {state.players[state.hostData.forfeit]?.name} wins by forfeit: no answer from the other side!
+            </p>
+          )}
           <div className="host-result-cards">
             {Object.keys(state.hostData.tally).map((pid) => (
-              <div key={pid} className={`host-result-card ${state.hostData.quipLash === pid ? 'winner' : ''}`}>
+              <div key={pid} className={`host-result-card ${state.hostData.quipLash === pid || state.hostData.forfeit === pid ? 'winner' : ''}`}>
                 <div className="host-result-card-by">{state.players[pid]?.name}</div>
-                <div className="host-result-answer">{state.hostData.answers?.[pid]}</div>
-                <div className="host-result-votes"><div className="host-result-votes-num">{state.hostData.tally[pid]}</div></div>
+                <div className="host-result-answer" style={state.hostData.answers?.[pid] ? undefined : { opacity: 0.5, fontStyle: 'italic' }}>
+                  {state.hostData.answers?.[pid] || 'No answer'}
+                </div>
+                {!state.hostData.forfeit && (
+                  <div className="host-result-votes"><div className="host-result-votes-num">{state.hostData.tally[pid]}</div></div>
+                )}
+                {state.hostData.quipLash === pid && <div style={{ fontWeight: 900, color: 'var(--party-yellow)', marginTop: '0.35rem' }}>⚡ QUIPLASH!</div>}
                 <VoterFaces ids={state.hostData.voters?.[pid]} players={state.players} />
                 {state.hostData.audienceTally && (
                   <div style={{ fontSize: '0.85rem', color: 'var(--party-cyan)', fontWeight: 800, marginTop: '0.5rem' }}>
@@ -144,10 +154,11 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
       {pd?.phase === 'VOTING' && (
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div className="player-vote-prompt-text mb-4 text-center">"{pd.prompt}"</div>
-          {voted ? <div className="player-waiting"><div className="player-waiting-title">Voted!</div></div> : (
+          {/* The server remembers the vote, so a refreshed phone still shows it as cast. */}
+          {voted || pd.voted ? <div className="player-waiting"><div className="player-waiting-title">Voted!</div></div> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
               {pd.answers?.map((a: any) => (
-                <button key={a.id} className="player-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_VOTE', votedForId: a.id })}>{a.answer}</button>
+                <button key={a.slot} className="player-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_VOTE', slot: a.slot })}>{a.answer}</button>
               ))}
             </div>
           )}
@@ -178,8 +189,13 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
       {state.phase === 'ROUND_RESULTS' && hd?.tally && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
           <div className="player-prompt-box" style={{ marginBottom: '0.25rem' }}>"{hd.prompt}"</div>
+          {hd.forfeit && (
+            <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)' }}>
+              🏳️ {state.players[hd.forfeit]?.name} wins by forfeit
+            </div>
+          )}
           {Object.keys(hd.tally).map((pid) => {
-            const isWinner = hd.quipLash === pid;
+            const isWinner = hd.quipLash === pid || hd.forfeit === pid;
             return (
               <div
                 key={pid}
@@ -195,10 +211,10 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
                     {state.players[pid]?.avatar} {state.players[pid]?.name}
                   </span>
                   <span style={{ fontWeight: 900, fontSize: '1.1rem', color: 'var(--party-yellow)' }}>
-                    {hd.tally[pid]} vote{hd.tally[pid] === 1 ? '' : 's'} {isWinner ? '⚡ QUIP LASH!' : ''}
+                    {hd.forfeit ? (hd.forfeit === pid ? 'Forfeit win' : '') : `${hd.tally[pid]} vote${hd.tally[pid] === 1 ? '' : 's'}`} {hd.quipLash === pid ? '⚡ QUIPLASH!' : ''}
                   </span>
                 </div>
-                <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>"{hd.answers?.[pid]}"</div>
+                <div style={{ fontSize: '1.15rem', fontWeight: 800 }}>{hd.answers?.[pid] ? `"${hd.answers[pid]}"` : <em style={{ opacity: 0.6 }}>No answer</em>}</div>
               </div>
             );
           })}
