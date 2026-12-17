@@ -2,11 +2,16 @@
 
 import { lowerKey } from '@/lib/keys';
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { DRIFT_TIER_COLORS, DRIFT_TIER_LABELS, ITEM_META, KartItemType, LAUNCH_FLOOD_SEC, LAUNCH_WARN_SEC, MAX_COINS, RANK_COLORS, ROULETTE_EMOJIS, formatRaceTime, ordinal } from '@/lib/party/kart-shared';
+import { DRIFT_TIER_COLORS, DRIFT_TIER_LABELS, ITEM_META, MAX_COINS, RANK_COLORS, formatRaceTime, ordinal, speedClassLabel } from '@/lib/party/kart-shared';
 import { REACTIONS } from '@/lib/party/avatars';
 import type { KartTelemetrySnapshot } from '@/lib/party/kart-physics';
 import type { TrackId } from '@/lib/party/kart-tracks';
+import { openKartStream } from '@/lib/party/kart-wire';
 import TrackMinimap from '@/components/party/kart/TrackMinimap';
+import { EMPTY_HUD, createSnapFeed, createStyleWriter, pickPhoneCue, quantizeSteer, steerVisuals, type PhoneCue, type PhoneCueSound } from '@/components/party/kart/PhoneHud';
+import { LiveMinimap, RouletteEmoji, SpeedMeter, usePhoneHud } from '@/components/party/kart/PhoneLive';
+import PhoneGarage from '@/components/party/kart/PhoneGarage';
+import { useWakeLock } from '@/components/useWakeLock';
 
 interface Props {
   state: any;
@@ -104,14 +109,8 @@ export default function KartClashPhoneController({
   const [tiltLive, setTiltLive] = useState(false);
   const [noSensor, setNoSensor] = useState(false);
   const [sensitivity, setSensitivity] = useState(1);
-  const [preferTouch, setPreferTouch] = useState<boolean>(() => {
-    if (typeof window === 'undefined' || !controlStorageKey) return false;
-    try {
-      return window.sessionStorage.getItem(controlStorageKey) === 'touch';
-    } catch {
-      return false;
-    }
-  });
+  // Loaded from sessionStorage in the effect below, never in the first render (hydration)
+  const [preferTouch, setPreferTouch] = useState(false);
   const setControlMode = useCallback((touch: boolean) => {
     setPreferTouch(touch);
     if (typeof window === 'undefined' || !controlStorageKey) return;
@@ -135,17 +134,18 @@ export default function KartClashPhoneController({
   const [isIosSafari, setIsIosSafari] = useState(false);
   const [screenShortSide, setScreenShortSide] = useState(0);
   const [barsHintDismissed, setBarsHintDismissed] = useState(false);
-  const [flash, setFlash] = useState<{ key: number; color: string } | null>(null);
+  const [flash, setFlash] = useState<{ key: number; color: string; strong: boolean } | null>(null);
   const [physicallySideways, setPhysicallySideways] = useState<0 | 1 | -1>(0);
   const [forceSideways, setForceSideways] = useState(false);
   const [isDrifting, setIsDrifting] = useState(false);
   const [isBraking, setIsBraking] = useState(false);
-  const [rouletteIdx, setRouletteIdx] = useState(0);
   const [viewport, setViewport] = useState<{ top: number; left: number; w: number; h: number }>({ top: 0, left: 0, w: 800, h: 450 });
   const [selectedRacerId, setSelectedRacerId] = useState<string | null>(null);
 
-  // Live 10Hz snapshot from /api/party/stream/kart
-  const [snapshot, setSnapshot] = useState<KartTelemetrySnapshot | null>(null);
+  // The live race (~10 Hz). Frames go into a feed, not React state: the screen re-renders only
+  // when something it shows changes (usePhoneHud), and the minimap and speedometer redraw alone.
+  const [feed] = useState(createSnapFeed);
+  const hud = usePhoneHud(feed, meId);
 
   // High-frequency steering stays in refs so the sensor doesn't re-render the whole screen
   const steerRef = useRef(0);
@@ -174,6 +174,10 @@ export default function KartClashPhoneController({
   const padRef = useRef<HTMLDivElement | null>(null);
   const audioRef = useRef<AudioContext | null>(null);
   const lastEventIdRef = useRef(0);
+  const prevIncomingRef = useRef(false);
+  const flashSeqRef = useRef(0);
+  const padRectRef = useRef<DOMRect | null>(null);
+  const onSnapRef = useRef<(snap: KartTelemetrySnapshot) => void>(() => {});
 
   const tryLockLandscape = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -216,10 +220,10 @@ export default function KartClashPhoneController({
       }
     };
     updateSize();
-    window.addEventListener('resize', updateSize);
-    window.addEventListener('orientationchange', updateSize);
-    window.visualViewport?.addEventListener('resize', updateSize);
-    window.visualViewport?.addEventListener('scroll', updateSize);
+    window.addEventListener('resize', updateSize, { passive: true });
+    window.addEventListener('orientationchange', updateSize, { passive: true });
+    window.visualViewport?.addEventListener('resize', updateSize, { passive: true });
+    window.visualViewport?.addEventListener('scroll', updateSize, { passive: true });
     return () => {
       window.removeEventListener('resize', updateSize);
       window.removeEventListener('orientationchange', updateSize);
@@ -229,6 +233,8 @@ export default function KartClashPhoneController({
   }, []);
 
   const inRace = phase === 'RACING' && Boolean(pd?.isRacing);
+  // Nobody touches the screen while steering by tilt, so keep it from dimming mid-race
+  useWakeLock(inRace);
 
   // Stop the page scrolling or pinch-zooming under your thumbs while racing
   useEffect(() => {
@@ -358,9 +364,10 @@ export default function KartClashPhoneController({
     padSteerRef.current = null;
     setIsDrifting(false);
     setIsBraking(false);
-    setSnapshot(null);
+    feed.push(null);
     lastEventIdRef.current = 0;
-  }, [raceId]);
+    prevIncomingRef.current = false;
+  }, [raceId, feed]);
 
   const enableGyro = useCallback(async () => {
     tryLockLandscape();
@@ -450,36 +457,32 @@ export default function KartClashPhoneController({
     };
   }, [gyroStatus]);
 
-  // Move the on-screen wheel on the animation frame, not on every sensor event
+  // Move the on-screen wheel on the animation frame, not on every sensor event. Transforms and
+  // opacity only (no layout reads, no `left`/`width`), and nothing is written while the wheel is still.
   useEffect(() => {
     if (phase !== 'RACING' && phase !== 'TRACK_VOTE' && phase !== 'HEAT_SETUP') return;
     let id = 0;
+    let lastSteer = NaN;
+    let v = steerVisuals(0);
+    const out = createStyleWriter();
     const tick = () => {
       id = requestAnimationFrame(tick);
-      const steer = padSteerRef.current ?? (keySteerRef.current !== 0 ? keySteerRef.current : tiltSteerRef.current);
-      if (cockpitGaugeRef.current) cockpitGaugeRef.current.style.left = `calc(${50 + steer * 46}% - 9px)`;
-      if (steerBarRef.current) steerBarRef.current.style.left = `calc(${50 + steer * 46}% - 12px)`;
-      if (steerFillRef.current) {
-        const absPct = Math.min(46, Math.abs(steer) * 46);
-        steerFillRef.current.style.left = steer >= 0 ? '50%' : `${50 - absPct}%`;
-        steerFillRef.current.style.width = `${absPct}%`;
-        steerFillRef.current.style.opacity = Math.abs(steer) > 0.03 ? '1' : '0';
+      const steer = quantizeSteer(padSteerRef.current ?? (keySteerRef.current !== 0 ? keySteerRef.current : tiltSteerRef.current));
+      if (steer !== lastSteer) {
+        lastSteer = steer;
+        v = steerVisuals(steer);
       }
-      if (steerLeftArrowRef.current) {
-        const leftAmt = Math.max(0, -steer);
-        steerLeftArrowRef.current.style.opacity = String(0.35 + leftAmt * 0.65);
-        steerLeftArrowRef.current.style.color = leftAmt > 0.15 ? '#38bdf8' : 'rgba(255,255,255,0.65)';
-        steerLeftArrowRef.current.style.textShadow = leftAmt > 0.15 ? `0 0 ${Math.round(leftAmt * 14)}px #38bdf8` : 'none';
-        steerLeftArrowRef.current.style.transform = `scale(${1 + leftAmt * 0.2})`;
+      out.set('cockpit', cockpitGaugeRef.current, 'transform', v.knob46);
+      out.set('bar', steerBarRef.current, 'transform', v.knob46);
+      out.set('fill', steerFillRef.current, 'transform', v.fill);
+      out.set('fill', steerFillRef.current, 'opacity', v.fillOpacity);
+      for (const [slot, el, a] of [['left', steerLeftArrowRef.current, v.left], ['right', steerRightArrowRef.current, v.right]] as const) {
+        out.set(slot, el, 'opacity', a.opacity);
+        out.set(slot, el, 'color', a.color);
+        out.set(slot, el, 'text-shadow', a.textShadow);
+        out.set(slot, el, 'transform', a.transform);
       }
-      if (steerRightArrowRef.current) {
-        const rightAmt = Math.max(0, steer);
-        steerRightArrowRef.current.style.opacity = String(0.35 + rightAmt * 0.65);
-        steerRightArrowRef.current.style.color = rightAmt > 0.15 ? '#38bdf8' : 'rgba(255,255,255,0.65)';
-        steerRightArrowRef.current.style.textShadow = rightAmt > 0.15 ? `0 0 ${Math.round(rightAmt * 14)}px #38bdf8` : 'none';
-        steerRightArrowRef.current.style.transform = `scale(${1 + rightAmt * 0.2})`;
-      }
-      if (gaugeRef.current) gaugeRef.current.style.left = `calc(${50 + steer * 44}% - 11px)`;
+      out.set('gauge', gaugeRef.current, 'transform', v.knob44);
     };
     id = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(id);
@@ -511,23 +514,6 @@ export default function KartClashPhoneController({
     neutralRef.current = -neutralRef.current;
     buzz(20);
   }, []);
-
-  // 10Hz telemetry during the race
-  useEffect(() => {
-    if (phase !== 'RACING') return;
-    const es = new EventSource(`/api/party/stream/kart?roomCode=${encodeURIComponent(roomCode)}&role=player`);
-    es.onmessage = (evt) => {
-      try {
-        const snap: KartTelemetrySnapshot = JSON.parse(evt.data);
-        if (!raceId || snap.raceId === raceId) setSnapshot(snap);
-      } catch {
-        // Skip a malformed tick
-      }
-    };
-    return () => es.close();
-  }, [phase, roomCode, raceId]);
-
-  const myKart = snapshot?.karts?.find((k) => k.id === meId) || null;
 
   const getAudio = useCallback(() => {
     if (!audioRef.current) {
@@ -568,48 +554,79 @@ export default function KartClashPhoneController({
     buzz(30);
   }, [getAudio, flushInput, tryLockLandscape]);
 
-  // Your kart talks back through your hands
-  useEffect(() => {
-    if (!snapshot || !myKart) return;
-    for (const e of snapshot.events || []) {
-      if (e.id <= lastEventIdRef.current) continue;
-      lastEventIdRef.current = e.id;
-      if (e.kartId && e.kartId !== myKart.id) continue;
-      const flashColor = e.type === 'hit' ? '#ef4444' : e.type === 'box' && e.value ? '#facc15' : e.type === 'miniturbo' || e.type === 'boost' || e.type === 'pad' || e.type === 'rocket' || e.type === 'slipstream' ? '#22d3ee' : null;
-      if (flashColor) setFlash({ key: e.id, color: flashColor });
-      switch (e.type) {
-        case 'hit': buzz([90, 40, 110]); break;
-        case 'wall': if (e.kartId) buzz(35); break;
-        case 'bump': buzz(25); break;
-        case 'box': if (e.value) buzz(20); break;
-        case 'hop': buzz(12); break;
-        case 'coin': buzz(10); break;
-        case 'drift_tier': buzz(e.value === 3 ? [25, 20, 45] : e.value === 2 ? 28 : 18); break;
-        case 'slipstream': buzz(35); break;
-        case 'miniturbo': buzz(e.value === 3 ? [40, 30, 80] : 45); break;
-        case 'boost':
-        case 'pad':
-        case 'rocket': buzz(45); break;
-        case 'land': buzz(30); break;
-        case 'trick': buzz([20, 20, 20]); break;
-        case 'final_lap': buzz([40, 40, 40]); break;
-        case 'finish': buzz([80, 50, 80, 50, 160]); break;
-        default: break;
-      }
+  /** Short sounds for phones that can't vibrate (iPhones). Silent until a tap has unlocked audio. */
+  const playCueSound = useCallback((sound: PhoneCueSound) => {
+    const ctx = getAudio();
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    const tone = (type: OscillatorType, from: number, to: number, start: number, dur: number, gain: number) => {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(from, t + start);
+      if (to !== from) osc.frequency.exponentialRampToValueAtTime(to, t + start + dur);
+      g.gain.setValueAtTime(0.0001, t + start);
+      g.gain.exponentialRampToValueAtTime(gain, t + start + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + start + dur);
+      osc.connect(g);
+      g.connect(ctx.destination);
+      osc.start(t + start);
+      osc.stop(t + start + dur + 0.02);
+    };
+    if (sound === 'hit') {
+      // A dull crunch
+      tone('square', 240, 60, 0, 0.22, 0.16);
+      tone('sawtooth', 120, 40, 0, 0.26, 0.1);
+    } else if (sound === 'warning') {
+      // Two quick beeps
+      tone('triangle', 880, 880, 0, 0.09, 0.09);
+      tone('triangle', 880, 880, 0.14, 0.09, 0.09);
+    } else {
+      tone('sine', 1400, 1400, 0, 0.035, 0.015);
     }
-  }, [snapshot, myKart]);
+  }, [getAudio]);
 
-  const incoming = Boolean(myKart?.hasIncomingShell);
-  useEffect(() => {
-    if (incoming) buzz([120, 60, 120, 60, 200]);
-  }, [incoming]);
+  const playCue = useCallback((cue: PhoneCue | null) => {
+    if (!cue) return;
+    if (cue.vibrate) buzz(cue.vibrate);
+    if (cue.sound) playCueSound(cue.sound);
+    if (cue.flash) {
+      flashSeqRef.current += 1;
+      setFlash({ key: flashSeqRef.current, color: cue.flash, strong: cue.strongFlash });
+    }
+  }, [playCueSound]);
 
-  const roulette = Boolean(myKart?.itemRoulette);
+  // Each frame: your kart talks back through your hands (straight from the stream, not from a
+  // render), then the frame goes to the feed for the screen.
   useEffect(() => {
-    if (!roulette) return;
-    const id = setInterval(() => setRouletteIdx((prev) => (prev + 1) % ROULETTE_EMOJIS.length), 80);
-    return () => clearInterval(id);
-  }, [roulette]);
+    onSnapRef.current = (snap) => {
+      const mine = meId ? snap.karts.find((k) => k.id === meId) : undefined;
+      if (mine) {
+        const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
+        for (const e of snap.events || []) {
+          if (e.id <= lastEventIdRef.current) continue;
+          lastEventIdRef.current = e.id;
+          if (e.kartId && e.kartId !== mine.id) continue;
+          playCue(pickPhoneCue(e.type, e.value, canVibrate, Boolean(e.kartId)));
+        }
+        const incomingNow = Boolean(mine.hasIncomingShell) && !mine.finished;
+        if (incomingNow && !prevIncomingRef.current) playCue(pickPhoneCue('incoming', undefined, canVibrate));
+        prevIncomingRef.current = incomingNow;
+      }
+      feed.push(snap);
+    };
+  });
+
+  // The race stream (~10 Hz). A phone gets its own kart in full and only where everyone else is.
+  useEffect(() => {
+    if (phase !== 'RACING' || !roomCode) return;
+    return openKartStream(
+      { roomCode, role: 'player', playerId: meId || undefined, raceId: raceId || undefined },
+      (snap) => onSnapRef.current(snap),
+    );
+  }, [phase, roomCode, raceId, meId]);
+
+  const h = hud || EMPTY_HUD;
 
   const pressDrift = useCallback(() => {
     if (driftRef.current) return;
@@ -675,8 +692,10 @@ export default function KartClashPhoneController({
   }, [inRace, pressDrift, releaseDrift, pressBrake, releaseBrake, pressItem, triggerHonk]);
 
   // Touch steering pad: drag from wherever your thumb lands, full lock is a short slide
-  const padUpdate = useCallback((clientX: number, clientY: number) => {
-    const box = padRef.current?.getBoundingClientRect();
+  // The pad is measured once per touch (on press), not on every finger move
+  const padUpdate = useCallback((clientX: number, clientY: number, measure = false) => {
+    if (measure || !padRectRef.current) padRectRef.current = padRef.current?.getBoundingClientRect() || null;
+    const box = padRectRef.current;
     if (!box) return;
     const horizontalScreen = !rotateCockpit;
     const span = horizontalScreen ? box.width : box.height;
@@ -1005,9 +1024,14 @@ export default function KartClashPhoneController({
     const votedTrackId: string | null = pd?.votedTrackId || null;
     const predictedWinnerId: string | null = pd?.predictedWinnerId || null;
     const activeRacers: any[] = pd?.activeRacers || [];
+    const myCustom = state?.kartConfig?.myCustomization || {};
+    const garageStyle: string | undefined = pd?.kartStyle || myCustom.kartStyle;
+    const garageSpark: string | undefined = pd?.sparksColor || myCustom.sparksColor || state?.me?.avatarColor;
 
     return (
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', width: '100%' }}>
+      // Touch end, not touch start: iOS only unlocks audio on a completed tap. Unlocking it here
+      // means a hit can make a sound from the very start of the race.
+      <div onTouchEndCapture={() => getAudio()} style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem', width: '100%' }}>
         {/* Header */}
         <div
           style={{
@@ -1089,18 +1113,19 @@ export default function KartClashPhoneController({
                     background: 'rgba(255,255,255,0.35)',
                   }}
                 />
-                <div
-                  ref={gaugeRef}
-                  style={{
-                    position: 'absolute',
-                    top: '1px',
-                    bottom: '1px',
-                    width: '22px',
-                    borderRadius: '999px',
-                    background: '#38bdf8',
-                    left: 'calc(50% - 11px)',
-                  }}
-                />
+                <div ref={gaugeRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', willChange: 'transform' }}>
+                  <div
+                    style={{
+                      position: 'absolute',
+                      top: '1px',
+                      bottom: '1px',
+                      width: '22px',
+                      borderRadius: '999px',
+                      background: '#38bdf8',
+                      left: 'calc(50% - 11px)',
+                    }}
+                  />
+                </div>
               </div>
               <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>
                 {tiltLive ? 'Tilt like a steering wheel: the marker should follow.' : 'No tilt yet? You can also drag a touch pad in the race.'}
@@ -1210,6 +1235,12 @@ export default function KartClashPhoneController({
           </div>
         )}
 
+        <PhoneGarage
+          kartStyle={garageStyle}
+          sparksColor={garageSpark}
+          onChange={(kartStyle, sparksColor) => sendAction({ type: 'SET_KART_CUSTOMIZATION', kartStyle, sparksColor })}
+        />
+
         {canVip && (
           <button
             type="button"
@@ -1245,10 +1276,10 @@ export default function KartClashPhoneController({
     if (!isRacing) {
       const predictedWinnerId: string | null = pd?.predictedWinnerId || null;
       const chaosVote: string | null = pd?.chaosVote || null;
-      const chaosTriggered = Boolean(snapshot?.chaosFired);
-      const predictionLocked = (snapshot?.raceTimeMs || 0) > 30_000;
+      const chaosTriggered = h.chaosFired;
+      const predictionLocked = h.predictionLocked;
       const activeRacers: any[] = pd?.activeRacers || [];
-      const sortedKarts = [...(snapshot?.karts || [])].sort((a, b) => a.rank - b.rank);
+      const sortedKarts = h.standings;
 
       return (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', width: '100%' }}>
@@ -1373,9 +1404,9 @@ export default function KartClashPhoneController({
             </div>
           </div>
 
-          {snapshot?.trackId && (
+          {h.trackId && (
             <div style={{ background: 'rgba(15,23,42,0.85)', border: '1px solid rgba(255,255,255,0.1)', borderRadius: '14px', padding: '0.5rem', display: 'flex', justifyContent: 'center' }}>
-              <TrackMinimap trackId={snapshot.trackId} karts={snapshot.karts} hazards={snapshot.hazards} size={230} />
+              <LiveMinimap feed={feed} size={230} />
             </div>
           )}
 
@@ -1412,7 +1443,7 @@ export default function KartClashPhoneController({
                     {ordinal(k.rank)} • {k.avatar} {k.name}
                   </span>
                   <span style={{ fontSize: '0.74rem', color: '#94a3b8', fontWeight: 700 }}>
-                    {k.finished ? '🏁 FINISHED' : `Lap ${k.lap}/${snapshot?.totalLaps || 3}`}
+                    {k.finished ? '🏁 FINISHED' : `Lap ${k.lap}/${h.totalLaps}`}
                   </span>
                 </div>
               ))}
@@ -1491,9 +1522,9 @@ export default function KartClashPhoneController({
             Hold it like a steering wheel to drive your kart.
           </p>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', background: 'rgba(255,255,255,0.06)', borderRadius: '12px', padding: '0.5rem 1rem', fontSize: '0.9rem', color: '#cbd5e1', marginBottom: '1.4rem' }}>
-            <span>{myKart?.avatar || state?.me?.avatar || '🏎️'}</span>
-            <span style={{ fontWeight: 800, color: myKart?.color || '#38bdf8' }}>{myKart?.name || state?.me?.name || 'Racer'}</span>
-            <span>· {pd?.trackName || 'Circuit'}</span>
+            <span>{h.avatar || state?.me?.avatar || '🏎️'}</span>
+            <span style={{ fontWeight: 800, color: h.color || '#38bdf8' }}>{h.name || state?.me?.name || 'Racer'}</span>
+            <span>· {pd?.trackName || 'Circuit'}{h.speedClass ? ` · ${speedClassLabel(h.speedClass)}` : ''}</span>
           </div>
           <button
             type="button"
@@ -1511,30 +1542,27 @@ export default function KartClashPhoneController({
 
     const cockpitW = rotateCockpit ? viewport.h : viewport.w;
     const cockpitH = rotateCockpit ? viewport.w : viewport.h;
-    const countdownMs = snapshot?.countdownMs || 0;
-    const waiting = Boolean(snapshot?.waitingForOrientation);
-    const isCountdown = !waiting && countdownMs > 0;
-    const countdownSec = isCountdown ? Math.min(3, Math.ceil(countdownMs / 1000)) : 0;
-    const rank = myKart?.rank || 1;
-    const rankDelta = myKart?.rankDelta || 0;
-    const lap = myKart?.lap || 1;
-    const totalLaps = snapshot?.totalLaps || 3;
-    const coins = myKart?.coins || 0;
-    const speedKmh = Math.max(0, Math.round(Math.abs(myKart?.speed || 0) * 2.2));
-    const heldItem: KartItemType | null = myKart?.heldItem || null;
-    const tier = myKart?.driftLevel || 0;
-    const driftCharge = myKart?.driftCharge || 0;
+    const waiting = h.waiting;
+    const countdownSec = h.countdownSec;
+    const isCountdown = countdownSec > 0;
+    const rank = h.rank;
+    const rankDelta = h.rankDir;
+    const lap = h.lap;
+    const totalLaps = h.totalLaps;
+    const coins = h.coins;
+    const heldItem = h.heldItem;
+    const roulette = h.roulette;
+    const incoming = h.incoming;
+    const tier = h.tier;
+    const driftCharge = h.driftCharge;
     const tierColor = DRIFT_TIER_COLORS[tier];
-    const launchRev = myKart?.launchRev || 0;
-    const launchOverheat = launchRev > LAUNCH_WARN_SEC;
-    const launchSweet = launchRev > 0.05 && !launchOverheat;
-    const launchPct = Math.min(100, Math.round((launchRev / LAUNCH_FLOOD_SEC) * 100));
-    const isSpunOut = (myKart?.spinOutTimer || 0) > 0;
-    const isStar = (myKart?.starTimer || 0) > 0;
-    const isBoost = (myKart?.boostTimer || 0) > 0;
-    const inAir = (myKart?.airT || 0) > 0;
-    const showTrickPrompt = inAir && !myKart?.trick;
-    const finished = Boolean(myKart?.finished);
+    const launchOverheat = h.launchOverheat;
+    const launchSweet = h.launchSweet;
+    const launchPct = h.launchPct;
+    const isSpunOut = h.spunOut;
+    const isStar = h.star;
+    const showTrickPrompt = h.showTrick;
+    const finished = h.finished;
     const rankColor = RANK_COLORS[Math.min(RANK_COLORS.length - 1, rank - 1)];
     const useTilt = tiltLive && !preferTouch;
     const showTiltPrompt = needsTiltTap && !preferTouch;
@@ -1568,14 +1596,14 @@ export default function KartClashPhoneController({
         }}
       >
         <span style={{ fontSize: heldItem || roulette ? 'clamp(2.4rem, 19vmin, 4rem)' : 'clamp(1.6rem, 11vmin, 2.4rem)', lineHeight: 1, opacity: heldItem || roulette ? 1 : 0.45 }}>
-          {roulette ? ROULETTE_EMOJIS[rouletteIdx] : heldItem ? ITEM_META[heldItem].emoji : '🎁'}
+          {roulette ? <RouletteEmoji /> : heldItem ? ITEM_META[heldItem].emoji : '🎁'}
         </span>
         <span style={{ fontWeight: 900, fontSize: 'clamp(0.74rem, 4vmin, 1rem)', textAlign: 'center', lineHeight: 1.05 }}>
           {roulette ? 'Tap to stop!' : heldItem ? ITEM_META[heldItem].name : 'No item'}
         </span>
         {!compact && (
           <span style={{ fontSize: 'clamp(0.6rem, 3vmin, 0.74rem)', color: '#94a3b8', textAlign: 'center', lineHeight: 1.05 }}>
-            {heldItem ? ITEM_META[heldItem].hint : 'Hit a rainbow box'}
+            {heldItem ? ITEM_META[heldItem].hint : 'Drive through an item box'}
           </span>
         )}
       </HoldButton>
@@ -1685,7 +1713,7 @@ export default function KartClashPhoneController({
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '4px', width: '88%', flexShrink: 0 }}>
             {([1, 2, 3] as const).map((seg) => {
-              const segPct = tier >= seg ? 100 : tier === seg - 1 && myKart?.drifting ? driftCharge : 0;
+              const segPct = tier >= seg ? 100 : tier === seg - 1 && h.drifting ? driftCharge : 0;
               const segColor = DRIFT_TIER_COLORS[seg];
               return (
                 <div
@@ -1738,7 +1766,7 @@ export default function KartClashPhoneController({
           } catch {
             // Capture can fail if the pointer already lifted
           }
-          padUpdate(e.clientX, e.clientY);
+          padUpdate(e.clientX, e.clientY, true);
         }}
         onPointerMove={(e) => {
           if (padSteerRef.current !== null) padUpdate(e.clientX, e.clientY);
@@ -1837,11 +1865,13 @@ export default function KartClashPhoneController({
           ref={steerFillRef}
           style={{
             position: 'absolute',
-            top: '50%',
-            transform: 'translateY(-50%)',
+            top: 'calc(50% - 6px)',
             height: '12px',
             left: '50%',
-            width: '0%',
+            width: '46%',
+            transformOrigin: '0 50%',
+            transform: 'scaleX(0)',
+            willChange: 'transform',
             opacity: 0,
             borderRadius: '999px',
             background: 'linear-gradient(90deg, #0ea5e9, #38bdf8)',
@@ -1854,22 +1884,21 @@ export default function KartClashPhoneController({
           DRAG TO STEER
         </span>
         <span ref={steerRightArrowRef} style={{ position: 'relative', zIndex: 2, opacity: 0.35, pointerEvents: 'none' }}>▶</span>
-        <div
-          ref={steerBarRef}
-          style={{
-            position: 'absolute',
-            top: '14%',
-            bottom: '14%',
-            width: '24px',
-            borderRadius: '999px',
-            background: 'linear-gradient(180deg, #7dd3fc, #0284c7)',
-            border: '2px solid #ffffff',
-            boxShadow: '0 0 16px #38bdf8',
-            left: 'calc(50% - 12px)',
-            pointerEvents: 'none',
-            zIndex: 3,
-          }}
-        />
+        <div ref={steerBarRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', zIndex: 3, willChange: 'transform' }}>
+          <div
+            style={{
+              position: 'absolute',
+              top: '14%',
+              bottom: '14%',
+              width: '24px',
+              borderRadius: '999px',
+              background: 'linear-gradient(180deg, #7dd3fc, #0284c7)',
+              border: '2px solid #ffffff',
+              boxShadow: '0 0 16px #38bdf8',
+              left: 'calc(50% - 12px)',
+            }}
+          />
+        </div>
       </div>
     );
 
@@ -1924,18 +1953,7 @@ export default function KartClashPhoneController({
             </span>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', flexShrink: 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'center', gap: '3px', flex: 1 }}>
-              {Array.from({ length: 10 }).map((_, i) => {
-                const lit = i / 10 < speedKmh / 170;
-                const color = isBoost || isStar ? '#22d3ee' : i < 5 ? '#22c55e' : i < 8 ? '#facc15' : '#ef4444';
-                return <div key={i} style={{ flex: 1, maxWidth: '16px', height: 'clamp(4px, 2vmin, 8px)', borderRadius: '2px', background: lit ? color : 'rgba(255,255,255,0.12)' }} />;
-              })}
-            </div>
-            <span style={{ fontWeight: 900, fontSize: 'clamp(0.64rem, 3vmin, 0.8rem)', color: isBoost || isStar ? '#22d3ee' : '#e2e8f0', fontVariantNumeric: 'tabular-nums', flexShrink: 0 }}>
-              {speedKmh} km/h
-            </span>
-          </div>
+          <SpeedMeter feed={feed} meId={meId} />
 
           {safariBarsShowing && !barsHintDismissed && (
             <div style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: '0.3rem', background: 'rgba(56,189,248,0.95)', color: '#04121a', borderRadius: '10px', padding: '0.18rem 0.4rem', fontWeight: 900, fontSize: 'clamp(0.62rem, 3.2vmin, 0.78rem)', lineHeight: 1.1, pointerEvents: 'none' }}>
@@ -1969,15 +1987,17 @@ export default function KartClashPhoneController({
                 <span style={{ fontSize: 'clamp(0.85rem, 5vmin, 1.25rem)', lineHeight: 1.05 }}>Tap to turn on tilt steering</span>
                 <span style={{ fontSize: 'clamp(0.6rem, 3vmin, 0.74rem)', fontWeight: 700, opacity: 0.8 }}>Then choose Allow</span>
               </button>
-            ) : snapshot?.trackId ? (
-              <TrackMinimap trackId={snapshot.trackId} karts={snapshot.karts} hazards={snapshot.hazards} highlightId={meId} size={260} />
+            ) : h.trackId ? (
+              <LiveMinimap feed={feed} highlightId={meId} size={260} />
             ) : null}
           </div>
 
           {!showTiltPrompt && (
             <div style={{ flexShrink: 0, height: 'clamp(7px, 2.6vmin, 10px)', borderRadius: '999px', background: 'rgba(255,255,255,0.12)', position: 'relative' }}>
               <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '2px', background: 'rgba(255,255,255,0.35)' }} />
-              <div ref={cockpitGaugeRef} style={{ position: 'absolute', top: 0, bottom: 0, width: '18px', borderRadius: '999px', left: 'calc(50% - 9px)', background: tier > 0 ? tierColor : (myKart?.color || '#38bdf8') }} />
+              <div ref={cockpitGaugeRef} style={{ position: 'absolute', inset: 0, pointerEvents: 'none', willChange: 'transform' }}>
+                <div style={{ position: 'absolute', top: 0, bottom: 0, width: '18px', borderRadius: '999px', left: 'calc(50% - 9px)', background: tier > 0 ? tierColor : (h.color || '#38bdf8') }} />
+              </div>
             </div>
           )}
 
@@ -2030,7 +2050,13 @@ export default function KartClashPhoneController({
 
         {/* Overlays */}
         {flash && (
-          <div key={flash.key} className="kart-edge-flash" style={{ boxShadow: `inset 0 0 36px 12px ${flash.color}` }} />
+          <div
+            key={flash.key}
+            className="kart-edge-flash"
+            style={flash.strong
+              ? { boxShadow: `inset 0 0 80px 34px ${flash.color}`, background: 'rgba(239,68,68,0.38)', animationDuration: '650ms' }
+              : { boxShadow: `inset 0 0 36px 12px ${flash.color}` }}
+          />
         )}
         {waiting && (
           <div style={{ position: 'absolute', bottom: 'clamp(2rem, 13vmin, 3rem)', left: '50%', transform: 'translateX(-50%)', background: 'rgba(56,189,248,0.95)', color: '#04121a', borderRadius: '999px', padding: '0.2rem 1rem', fontWeight: 900, fontSize: '0.82rem', whiteSpace: 'nowrap', pointerEvents: 'none' }}>
@@ -2053,12 +2079,12 @@ export default function KartClashPhoneController({
         )}
         {incoming && !finished && (
           <div style={{ position: 'absolute', bottom: 'clamp(2rem, 13vmin, 3rem)', left: '50%', transform: 'translateX(-50%)', background: '#dc2626', border: '2px solid #fff', borderRadius: '999px', padding: '0.15rem 0.9rem', fontWeight: 900, fontSize: '0.8rem', whiteSpace: 'nowrap', pointerEvents: 'none', animation: 'kartPulse 320ms ease-in-out infinite alternate' }}>
-            ⚠️ SHELL INCOMING!
+            ⚠️ MISSILE INCOMING!
           </div>
         )}
-        {myKart?.statusText && !finished && !incoming && !isCountdown && (
-          <div key={myKart.statusText} style={{ position: 'absolute', bottom: 'clamp(2rem, 13vmin, 3rem)', left: '50%', transform: 'translateX(-50%)', background: 'rgba(6,8,18,0.85)', border: '1.5px solid rgba(255,255,255,0.3)', borderRadius: '999px', padding: '0.12rem 0.9rem', fontWeight: 900, fontSize: 'clamp(0.74rem, 4vmin, 0.95rem)', whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: '34%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-            {myKart.statusText}
+        {h.statusText && !finished && !incoming && !isCountdown && (
+          <div key={h.statusText} style={{ position: 'absolute', bottom: 'clamp(2rem, 13vmin, 3rem)', left: '50%', transform: 'translateX(-50%)', background: 'rgba(6,8,18,0.85)', border: '1.5px solid rgba(255,255,255,0.3)', borderRadius: '999px', padding: '0.12rem 0.9rem', fontWeight: 900, fontSize: 'clamp(0.74rem, 4vmin, 0.95rem)', whiteSpace: 'nowrap', pointerEvents: 'none', maxWidth: '34%', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            {h.statusText}
           </div>
         )}
         {isSpunOut && !finished && (
@@ -2066,9 +2092,9 @@ export default function KartClashPhoneController({
         )}
         {finished && (
           <div style={{ position: 'absolute', inset: 0, background: 'rgba(6,8,18,0.88)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.3rem', textAlign: 'center' }}>
-            <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: 'clamp(3rem, 28vmin, 6rem)', lineHeight: 1, color: rankColor }}>{ordinal(myKart?.finishRank || rank)}</div>
-            <div style={{ fontWeight: 900, fontSize: '1.2rem' }}>🏁 {formatRaceTime(myKart?.finishTimeMs)}</div>
-            {myKart?.bestLapTimeMs && <div style={{ color: '#94a3b8', fontWeight: 700 }}>Best lap {formatRaceTime(myKart.bestLapTimeMs)}</div>}
+            <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: 'clamp(3rem, 28vmin, 6rem)', lineHeight: 1, color: rankColor }}>{ordinal(h.finishRank || rank)}</div>
+            <div style={{ fontWeight: 900, fontSize: '1.2rem' }}>🏁 {formatRaceTime(h.finishTimeMs)}</div>
+            {h.bestLapTimeMs ? <div style={{ color: '#94a3b8', fontWeight: 700 }}>Best lap {formatRaceTime(h.bestLapTimeMs)}</div> : null}
             <div style={{ color: '#94a3b8', fontSize: '0.85rem', marginTop: '0.3rem' }}>Watch the others come home on the TV</div>
           </div>
         )}

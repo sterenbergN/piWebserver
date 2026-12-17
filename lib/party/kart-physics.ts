@@ -14,6 +14,7 @@ import {
   projectOntoTrack,
   sampleTrackAtProgress,
 } from './kart-tracks';
+import { KartTickFrame, ORIENTATION_TIMEOUT_MS, isOrientationReady } from './kart-wire';
 
 export type { KartBotLevel, KartItemType, KartItemsMode, KartSpeedClass, KartStyle } from './kart-shared';
 
@@ -39,6 +40,8 @@ export interface KartInputState {
   isReady?: boolean;
   seq?: number;
   updatedAt: number;
+  /** When the phone last sent anything at all (the grid only waits for phones that are there). */
+  receivedAt?: number;
 }
 
 export interface KartRacerInit {
@@ -149,6 +152,8 @@ export interface KartHazard {
   ttl: number;
   age: number;
   sampleIdx?: number;
+  /** Where a dropped (unmoving) hazard sits on the road, worked out once for the bots. */
+  proj?: { progress: number; lateralOffset: number };
 }
 
 export interface ActiveItemBox {
@@ -157,6 +162,8 @@ export interface ActiveItemBox {
   z: number;
   respawnTimer: number; // 0 = active & pickable
   isBonus?: boolean;
+  /** Where it sits on the road, worked out once (boxes never move) for the bots. */
+  proj?: { progress: number; lateralOffset: number };
 }
 
 export interface ActiveCoin {
@@ -206,6 +213,8 @@ export interface KartRaceSim {
   orientationWaitTimerMs: number;
   countdownMs: number; // >0 during 3-2-1 countdown
   finishCountdownMs: number | null; // starts once the first human finishes
+  /** Time added after the finish window for a human still driving home (see stepKartSimulation). */
+  finishGraceMs: number;
   celebrationMs: number | null; // short victory lap after every human is home
   completed: boolean;
   karts: Record<string, KartState>;
@@ -325,23 +334,61 @@ globalForKart.kartSims = activeSims;
 const BOT_POOL: { name: string; avatar: string; color: string; style: KartStyle }[] = [
   { name: 'Turbo Tina', avatar: '🦊', color: '#f97316', style: 'rocket' },
   { name: 'Mo Mentum', avatar: '🦖', color: '#22c55e', style: 'bruiser' },
-  { name: 'Peach Fuzz', avatar: '🍑', color: '#f472b6', style: 'classic' },
-  { name: 'Yolo Yoshi', avatar: '🐸', color: '#4ade80', style: 'cyber' },
-  { name: 'Nitro Toad', avatar: '🍄', color: '#ef4444', style: 'classic' },
-  { name: 'Big Bowser', avatar: '🐢', color: '#ca8a04', style: 'bruiser' },
-  { name: 'Zap Wario', avatar: '⚡', color: '#facc15', style: 'cyber' },
-  { name: 'Donkey Drift', avatar: '🦍', color: '#a855f7', style: 'rocket' },
+  { name: 'Sunny Sprocket', avatar: '🌻', color: '#f472b6', style: 'classic' },
+  { name: 'Hopper Jo', avatar: '🐸', color: '#4ade80', style: 'cyber' },
+  { name: 'Rusty Bolt', avatar: '🤖', color: '#ef4444', style: 'classic' },
+  { name: 'Tank Tortuga', avatar: '🐢', color: '#ca8a04', style: 'bruiser' },
+  { name: 'Zippy Zed', avatar: '⚡', color: '#facc15', style: 'cyber' },
+  { name: 'Bongo Boost', avatar: '🦍', color: '#a855f7', style: 'rocket' },
 ];
+
+export interface KartBotEntry {
+  id: string;
+  name: string;
+  avatar: string;
+  color: string;
+  style: KartStyle;
+}
+
+/** A bot's id comes from its name, so its points follow it from race to race. */
+export function botIdFor(name: string): string {
+  return `BOT_${name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')}`;
+}
+
+/**
+ * The bots for a whole Grand Prix or tournament, picked once: faces not already on the grid first,
+ * names nobody is using. Kept in gameData so every race fills from the same roster.
+ */
+export function pickBotRoster(humans: { name: string; avatar?: string }[]): KartBotEntry[] {
+  const usedNames = new Set(humans.map((h) => h.name.toLowerCase()));
+  const usedAvatars = new Set(humans.map((h) => h.avatar));
+  return BOT_POOL
+    .filter((b) => !usedNames.has(b.name.toLowerCase()))
+    .map((b) => ({ b, order: Math.random() + (usedAvatars.has(b.avatar) ? 1 : 0) }))
+    .sort((a, c) => a.order - c.order)
+    .map(({ b }) => ({ id: botIdFor(b.name), name: b.name, avatar: b.avatar, color: b.color, style: b.style }));
+}
 
 const TICK_HZ = 30;
 const TICK_DT = 1 / TICK_HZ;
 const TICK_MS = 1000 / TICK_HZ;
 const COUNTDOWN_MS = 3400;
 const MAX_RACE_DURATION_MS = 300_000;
-const POST_FIRST_FINISH_MS = 25_000;
+/** After the first human finishes, the rest get this long per lap of the race… */
+const FINISH_WINDOW_PER_LAP_MS = 10_000;
+const FINISH_WINDOW_MIN_MS = 20_000;
+/** …and a human still driving who is this close to the line gets up to FINISH_GRACE_MAX_MS more. */
+const FINISH_GRACE_LAPS = 0.5;
+const FINISH_GRACE_MAX_MS = 30_000;
 const CELEBRATION_MS = 4_500;
-const ORIENTATION_TIMEOUT_MS = 20_000;
 const STALE_INPUT_MS = 2_500;
+/** Autopilot only keeps a dropped-out racer's kart moving: no faster than this share of top speed. */
+export const AUTOPILOT_SPEED = 0.85;
+/** Humans further behind the leader than this (seconds at top speed) start getting a tow… */
+const CATCH_UP_FROM_SEC = 3;
+/** …reaching CATCH_UP_MAX extra top speed this many seconds behind. */
+const CATCH_UP_FULL_SEC = 8;
+const CATCH_UP_MAX = 0.1;
 const EVENT_KEEP_TICKS = 12; // long enough for a phone's 10Hz stream to see every event
 
 const TURN_RATE = 1.45; // radians per second at full lock
@@ -359,6 +406,12 @@ const DRIFT_BOOSTS = [0.9, 1.5, 2.2] as const;
 const HIT_IMMUNITY_S = 1.4;
 const SPIN_SPEED_FLOOR = 14;
 const BOT_CORNER_YAW = 1.55; // radians per second a bot is willing to corner at
+/** A bot this far ahead of the best human (in laps, ~a couple of kart lengths) starts easing off… */
+const BOT_EASE_FROM_LAPS = 0.015;
+/** …losing up to this share of its top speed by its level's lead cap… */
+const BOT_EASE_MAX = 0.12;
+/** …and past the cap it drops to this share until the human closes up. */
+const BOT_LEAD_CAP_SPEED = 0.8;
 const BOOSTED_AIR_SPEED = 1.15; // a boosted kart holds at least this share of its top speed in the air
 // Bots line up for a ramp when a take-off from the middle would land past this share of the
 // half-road, taking off at most this far toward the inside
@@ -409,11 +462,18 @@ function announce(sim: KartRaceSim, text: string, ms = 3000) {
   sim.announcementUntil = sim.elapsedMs + ms;
 }
 
-function rollWeightedItem(sim: KartRaceSim, rank: number, totalKarts: number): KartItemType {
+/** Seconds behind the leader at which item odds are fully the back-of-the-pack ones. */
+const ITEM_GAP_FULL_SEC = 6;
+
+/**
+ * Item odds go by how far behind the leader a racer is, not by place: 5th a second off the lead
+ * is in the fight, 2nd half a lap down needs help.
+ */
+export function rollWeightedItem(sim: KartRaceSim, rank: number, leaderGapSec: number): KartItemType {
   const mode = sim.itemsMode;
   const roll = (): KartItemType => {
     const r = Math.random();
-    const normPos = totalKarts > 1 ? (rank - 1) / (totalKarts - 1) : 0.5; // 0 = 1st place, 1 = last place
+    const normPos = rank === 1 ? 0 : clamp(leaderGapSec / ITEM_GAP_FULL_SEC, 0, 1); // 0 = leading, 1 = far behind
     if (mode === 'pure') return r < 0.3 ? 'golden_mushroom' : 'mushroom';
     if (mode === 'shells-only') {
       if (rank === 1) return r < 0.55 ? 'banana' : 'green_shell';
@@ -472,6 +532,7 @@ export function buildKartRacers(
   humanRacers: { id: string; name: string; avatar?: string; avatarColor: string; kartStyle?: KartStyle; sparksColor?: string }[],
   fillWithBots = false,
   targetGridSize = 8,
+  roster?: KartBotEntry[],
 ): KartRacerInit[] {
   const racers: KartRacerInit[] = humanRacers.map((p) => ({
     id: p.id,
@@ -485,24 +546,19 @@ export function buildKartRacers(
 
   if (fillWithBots) {
     const usedNames = new Set(racers.map((r) => r.name.toLowerCase()));
-    const usedAvatars = new Set(racers.map((r) => r.avatar));
-    // Prefer bots whose face isn't already on the grid, then shuffle so grids differ between races
-    const pool = [...BOT_POOL]
-      .map((b) => ({ b, order: Math.random() + (usedAvatars.has(b.avatar) ? 1 : 0) }))
-      .sort((a, c) => a.order - c.order)
-      .map(({ b }) => b);
-    let botIdx = 0;
-    while (racers.length < targetGridSize && botIdx < pool.length) {
-      const candidate = pool[botIdx++];
-      if (usedNames.has(candidate.name.toLowerCase())) continue;
+    const pool = roster && roster.length ? roster : pickBotRoster(humanRacers);
+    for (const bot of pool) {
+      if (racers.length >= targetGridSize) break;
+      // Someone may have taken a bot's name since the roster was picked
+      if (usedNames.has(bot.name.toLowerCase())) continue;
       racers.push({
-        id: `BOT_${botIdx}`,
-        name: candidate.name,
-        avatar: candidate.avatar,
-        color: candidate.color,
+        id: bot.id,
+        name: bot.name,
+        avatar: bot.avatar,
+        color: bot.color,
         isBot: true,
-        kartStyle: candidate.style,
-        sparksColor: candidate.color,
+        kartStyle: bot.style,
+        sparksColor: bot.color,
       });
     }
   }
@@ -618,7 +674,7 @@ export function createKartSimulation(opts: {
       itemHeldFor: 0,
       launchHoldTimer: 0,
       aiLane: lateral * 0.5,
-      aiSkill: 0.965 + Math.random() * 0.05,
+      aiSkill: 0.95 + Math.random() * 0.05,
       aiPhase: Math.random() * Math.PI * 2,
       aiUseItemDelay: 1.5,
       aiCurvAhead: 0,
@@ -660,6 +716,7 @@ export function createKartSimulation(opts: {
     orientationWaitTimerMs: 0,
     countdownMs: COUNTDOWN_MS,
     finishCountdownMs: null,
+    finishGraceMs: 0,
     celebrationMs: null,
     completed: false,
     karts,
@@ -708,7 +765,8 @@ export function startKartSimulationLoop(sim: KartRaceSim) {
     tickCount++;
     const channel = `kart-tick-${sim.roomCode}`;
     if (partyEmitter.listenerCount(channel) > 0) {
-      partyEmitter.emit(channel, JSON.stringify(getKartSnapshot(sim)), tickCount);
+      // Each connection takes the text it needs from the frame (built once per role, see kart-wire)
+      partyEmitter.emit(channel, new KartTickFrame(sim), tickCount);
     }
     if (sim.completed) {
       if (sim.timer) clearInterval(sim.timer);
@@ -791,6 +849,7 @@ export function updateKartInput(roomCode: string, playerId: string, raw: Partial
     isReady,
     seq: !stale && typeof raw.seq === 'number' ? raw.seq : prev.seq,
     updatedAt: stale ? prev.updatedAt : Date.now(),
+    receivedAt: Date.now(),
   };
   return true;
 }
@@ -915,7 +974,7 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
   switch (item) {
     case 'mushroom': {
       k.boostTimer = Math.max(k.boostTimer, 1.7);
-      setKartStatus(k, '🍄 TURBO BOOST!', sim.elapsedMs, 1500);
+      setKartStatus(k, '⛽ NITRO!', sim.elapsedMs, 1500);
       pushEvent(sim, 'boost', k);
       break;
     }
@@ -923,11 +982,12 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
       k.starTimer = Math.max(k.starTimer, 7.0);
       k.shrinkTimer = 0;
       k.spinOutTimer = 0;
-      setKartStatus(k, '⭐ SUPER STAR!', sim.elapsedMs, 2500);
+      setKartStatus(k, '🌈 RAINBOW RUSH!', sim.elapsedMs, 2500);
       pushEvent(sim, 'star', k);
       break;
     }
     case 'lightning': {
+      let zapped = 0;
       for (const other of Object.values(sim.karts)) {
         if (other.id === k.id || other.finished || other.starTimer > 0) continue;
         other.shrinkTimer = 5.0;
@@ -938,10 +998,12 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
         other.driftDir = 0;
         other.driftTime = 0;
         other.driftLevel = 0;
-        sim.stats.hits[k.id] = (sim.stats.hits[k.id] || 0) + 1;
+        zapped++;
         sim.stats.spunOut[other.id] = (sim.stats.spunOut[other.id] || 0) + 1;
         setKartStatus(other, '⚡ ZAPPED & SHRUNK!', sim.elapsedMs, 2500);
       }
+      // One bolt is one hit, however many it zaps
+      if (zapped > 0) sim.stats.hits[k.id] = (sim.stats.hits[k.id] || 0) + 1;
       announce(sim, `⚡ ${k.name} called down the lightning!`, 3000);
       setKartStatus(k, '⚡ LIGHTNING!', sim.elapsedMs, 2000);
       pushEvent(sim, 'lightning', k);
@@ -988,7 +1050,7 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
       const ranked = Object.values(sim.karts).sort((a, b) => a.rank - b.rank);
       const myIdx = ranked.findIndex((r) => r.id === k.id);
       const shellTarget = myIdx > 0 && !ranked[myIdx - 1].finished ? ranked[myIdx - 1] : null;
-      if (shellTarget) setKartStatus(shellTarget, '⚠️ RED SHELL!', sim.elapsedMs, 1600);
+      if (shellTarget) setKartStatus(shellTarget, '⚠️ DRONE LOCKED ON!', sim.elapsedMs, 1600);
       spawnHazard(sim, {
         kind: 'red_shell',
         ownerId: k.id,
@@ -1008,7 +1070,7 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
     }
     case 'spiny_shell': {
       const leader = blueShellTarget(Object.values(sim.karts), k.id);
-      if (leader) setKartStatus(leader, '🚨 BLUE SHELL INCOMING!', sim.elapsedMs, 3000);
+      if (leader) setKartStatus(leader, '🚨 COMET INCOMING!', sim.elapsedMs, 3000);
       spawnHazard(sim, {
         kind: 'spiny_shell',
         ownerId: k.id,
@@ -1022,14 +1084,14 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
         bouncesLeft: 0,
         ttl: 16,
       });
-      announce(sim, `🚨 ${k.name} launched a Blue Shell at ${leader?.name || 'the leader'}!`, 3200);
+      announce(sim, `🚨 ${k.name} launched a Comet Strike at ${leader?.name || 'the leader'}!`, 3200);
       pushEvent(sim, 'shell', k);
       break;
     }
     case 'golden_mushroom': {
       k.goldenShroomTimer = Math.max(k.goldenShroomTimer, 5.5);
       k.boostTimer = Math.max(k.boostTimer, 1.2);
-      setKartStatus(k, '✨ GOLDEN! KEEP TAPPING!', sim.elapsedMs, 1800);
+      setKartStatus(k, '💫 OVERDRIVE! KEEP TAPPING!', sim.elapsedMs, 1800);
       pushEvent(sim, 'boost', k);
       break;
     }
@@ -1058,13 +1120,13 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
           spinKart(sim, other, {
             duration: 1.0,
             speedMul: 0.4,
-            label: `📯 BLASTED BY ${k.name.toUpperCase()}!`,
+            label: `💥 BLASTED BY ${k.name.toUpperCase()}!`,
             attackerId: k.id,
             push: { x: (dx / (d || 1)) * 16, z: (dz / (d || 1)) * 16 },
           });
         }
       }
-      setKartStatus(k, '📯 SUPER HORN!', sim.elapsedMs, 1400);
+      setKartStatus(k, '📣 SHOCKWAVE!', sim.elapsedMs, 1400);
       pushEvent(sim, 'horn', k, { value: 1 });
       break;
     }
@@ -1179,7 +1241,28 @@ function botWantsItem(sim: KartRaceSim, k: KartState, curvAhead: number): boolea
  * AI driver: a pure-pursuit steering target on a lane that hugs the apex, dodges what's on the
  * road and picks up what's useful, fed through the same controls humans use.
  */
-function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputState {
+/** Where an unmoving thing (a box, a dropped banana) sits on the road, worked out once. */
+function fixedProjection(track: KartTrack, thing: { x: number; z: number; proj?: { progress: number; lateralOffset: number } }) {
+  if (!thing.proj) {
+    const p = projectOntoTrack(track, thing.x, thing.z);
+    thing.proj = { progress: p.progress, lateralOffset: p.lateralOffset };
+  }
+  return thing.proj;
+}
+
+/**
+ * The AI driver for a kart that isn't being steered by a phone right now. Exported so tests can
+ * drive a human kart as well as a bot would (an "equally skilled human").
+ */
+export function botDriverInput(sim: KartRaceSim, kartId: string, dt = TICK_DT): KartInputState {
+  return computeBotInput(sim, sim.karts[kartId], dt);
+}
+
+/**
+ * `autopilot` is a human whose phone dropped out: it only keeps the kart moving (no drifts, items,
+ * boxes or shortcuts; stepKart also caps its speed), so it never outdrives the real player.
+ */
+function computeBotInput(sim: KartRaceSim, k: KartState, dt: number, autopilot = false): KartInputState {
   const track = sim.track;
   const m = track.samples.length;
   const bounds = getTrackBoundsAt(track, k.progress);
@@ -1197,7 +1280,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   k.aiRampLineUp = false;
 
   let useItem = false;
-  if (!k.finished && k.heldItem && botWantsItem(sim, k, curvAhead)) {
+  if (!autopilot && !k.finished && k.heldItem && botWantsItem(sim, k, curvAhead)) {
     useItem = true;
     k.aiUseItemDelay = (0.8 + Math.random() * 1.4) * BOT_LEVELS[sim.botLevel].itemDelay;
   }
@@ -1251,11 +1334,13 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
     }
 
     // Grab a box if we have no item, or line up a boost pad
-    if (!k.heldItem && k.itemRouletteTimer <= 0) {
+    if (autopilot) {
+      // Just the racing line
+    } else if (!k.heldItem && k.itemRouletteTimer <= 0) {
       let best = 90;
       for (const b of sim.itemBoxes) {
         if (b.respawnTimer > 0) continue;
-        const def = projectOntoTrack(track, b.x, b.z, k.sampleIdx);
+        const def = fixedProjection(track, b);
         if (activeSplit && Math.sign(def.lateralOffset) !== splitSide) continue;
         const gap = forwardGap(track, k.progress, def.progress);
         if (gap > 4 && gap < best) {
@@ -1304,9 +1389,9 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
 
     // Some bots take a nearby hidden shortcut. Boost gates and hidden ramps pay for themselves;
     // an off-road cut only pays with a boost in hand.
-    const wantsShortcut =
+    const wantsShortcut = !autopilot && (
       (sim.botLevel === 'mean' && k.aiPhase < Math.PI) ||
-      (sim.botLevel === 'normal' && k.aiPhase < 1.25);
+      (sim.botLevel === 'normal' && k.aiPhase < 1.25));
     const hasBoost = k.boostTimer > 0 || k.heldItem === 'mushroom' || k.heldItem === 'golden_mushroom' || k.heldItem === 'star';
     // Line up along the road edge well ahead (a fast kart needs ~3s to cross over), then head
     // straight for the start of the path through the wall opening
@@ -1345,7 +1430,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
     // Steer around bananas, fake boxes and the kart directly ahead
     for (const h of sim.hazards) {
       if (h.kind !== 'banana' && h.kind !== 'fake_box') continue;
-      const p = projectOntoTrack(track, h.x, h.z, k.sampleIdx);
+      const p = fixedProjection(track, h);
       const gap = forwardGap(track, k.progress, p.progress);
       if (gap > 3 && gap < 48 && Math.abs(p.lateralOffset - laneTarget) < 8) {
         // Fake boxes fool bots some of the time, like everyone else
@@ -1382,7 +1467,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number): KartInputS
   const sharpCorner = Math.abs(curvAhead) > 0.0095;
   const cornerSteer = -Math.sign(curvAhead);
   // No drift while lined up for a ramp: leaving the ramp mid-drift cashes in a mini-turbo
-  const wantsDrift = !k.finished && k.speed > 34 && k.airTimer <= 0 && sharpCorner && !k.aiRampLineUp;
+  const wantsDrift = !autopilot && !k.finished && k.speed > 34 && k.airTimer <= 0 && sharpCorner && !k.aiRampLineUp;
   // Lined up for a ramp with speed to spare (a boost that just ran out): brake it off, easing
   // off alone is too slow to land on the road
   const style = KART_STYLES[k.kartStyle] || KART_STYLES.classic;
@@ -1406,7 +1491,7 @@ function awardDriftBoost(sim: KartRaceSim, k: KartState) {
   if (k.driftLevel === 0) return;
   k.boostTimer = Math.max(k.boostTimer, DRIFT_BOOSTS[k.driftLevel - 1]);
   sim.stats.drifts[k.id] = (sim.stats.drifts[k.id] || 0) + 1;
-  setKartStatus(k, k.driftLevel === 3 ? '💜 ULTRA MINI-TURBO!!' : k.driftLevel === 2 ? '🔥 SUPER MINI-TURBO!' : '💨 MINI-TURBO!', sim.elapsedMs, 1100);
+  setKartStatus(k, k.driftLevel === 3 ? '💜 NOVA BOOST!!' : k.driftLevel === 2 ? '🔥 FLARE BOOST!' : '💨 SPARK BOOST!', sim.elapsedMs, 1100);
   pushEvent(sim, 'miniturbo', k, { value: k.driftLevel });
 }
 
@@ -1415,6 +1500,21 @@ function clearDrift(k: KartState) {
   k.driftDir = 0;
   k.driftTime = 0;
   k.driftLevel = 0;
+}
+
+const ROCKET_BOOSTS = [0, 0.7, 1.2, 1.85] as const;
+const ROCKET_LABELS = ['', '💨 QUICK START', '🚀 ROCKET START!', '🚀 PERFECT START!!'] as const;
+
+/**
+ * How good a launch was from how long drift was held at the green light: 3 perfect (pressed as the
+ * "1" lit up, allowing for the phone's lag), 2 good, 1 a little early or late, 0 no press. Holding
+ * past LAUNCH_FLOOD_SEC floods the engine instead (handled by the caller).
+ */
+export function rocketStartTier(holdSec: number): 0 | 1 | 2 | 3 {
+  if (holdSec <= 0.05 || holdSec > LAUNCH_FLOOD_SEC) return 0;
+  if (holdSec >= 0.55 && holdSec <= 1.1) return 3;
+  if (holdSec >= 0.3 && holdSec <= 1.3) return 2;
+  return 1;
 }
 
 function stepCountdown(sim: KartRaceSim, dt: number, dtMs: number) {
@@ -1442,17 +1542,73 @@ function stepCountdown(sim: KartRaceSim, dt: number, dtMs: number) {
         k.spinOutTimer = 0.7;
         setKartStatus(k, '💥 ENGINE FLOODED!', sim.elapsedMs, 1500);
         pushEvent(sim, 'stall', k);
-      } else if (k.launchHoldTimer > 0.05) {
-        k.boostTimer = 1.6;
-        sim.stats.drifts[k.id] = (sim.stats.drifts[k.id] || 0) + 1;
-        setKartStatus(k, '🚀 ROCKET START!', sim.elapsedMs, 1600);
-        pushEvent(sim, 'rocket', k);
+      } else {
+        // Timing matters: pressing as the "1" lights up is the big one. Not a drift, so no drift stat.
+        const tier = rocketStartTier(k.launchHoldTimer);
+        if (tier > 0) {
+          k.boostTimer = ROCKET_BOOSTS[tier];
+          setKartStatus(k, ROCKET_LABELS[tier], sim.elapsedMs, 1600);
+          pushEvent(sim, 'rocket', k, { value: tier });
+        }
       }
     }
   }
 }
 
-function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: number, bestHumanProgress: number | null) {
+/** How long the others get to finish once the first human is home: longer races, longer window. */
+export function finishWindowMs(totalLaps: number): number {
+  return Math.max(FINISH_WINDOW_MIN_MS, totalLaps * FINISH_WINDOW_PER_LAP_MS);
+}
+
+/**
+ * When the finish window runs out: a human still driving (not on autopilot) who is nearly home
+ * gets to finish rather than being given a DNF, up to FINISH_GRACE_MAX_MS more.
+ */
+function humanStillComingHome(sim: KartRaceSim, karts: KartState[]): boolean {
+  if (sim.finishGraceMs >= FINISH_GRACE_MAX_MS) return false;
+  return karts.some((k) => !k.isBot && !k.finished && !k.autopilot && !sim.revokedPlayers?.has(k.id)
+    && sim.totalLaps - k.totalProgress <= FINISH_GRACE_LAPS);
+}
+
+/** A gap in laps as seconds at this class's top speed. */
+function lapsToSeconds(sim: KartRaceSim, laps: number): number {
+  return (laps * sim.track.totalLength) / SPEED_CLASSES[sim.speedClass].maxSpeed;
+}
+
+/** Extra top speed (0..CATCH_UP_MAX) for a human this many seconds behind the leader. */
+export function catchUpBoost(gapSec: number): number {
+  return clamp((gapSec - CATCH_UP_FROM_SEC) / (CATCH_UP_FULL_SEC - CATCH_UP_FROM_SEC), 0, 1) * CATCH_UP_MAX;
+}
+
+/**
+ * A bot's top speed against a classic kart's. Never above a human's on Normal; a bot ahead of the
+ * best human eases off from a few metres up, and one more than `leadCapSec` ahead lifts right off,
+ * so a human driving well can always catch it. A bot far behind chases a little harder.
+ */
+export function botSpeedFactor(sim: KartRaceSim, k: KartState, bestHumanProgress: number | null): number {
+  const level = BOT_LEVELS[sim.botLevel];
+  let f = Math.min(level.maxSkill, k.aiSkill * level.skill);
+  if (bestHumanProgress === null || k.finished) return f;
+  const gap = k.totalProgress - bestHumanProgress;
+  if (gap > BOT_EASE_FROM_LAPS) {
+    const aheadSec = lapsToSeconds(sim, gap);
+    if (aheadSec > level.leadCapSec) return f * BOT_LEAD_CAP_SPEED;
+    const startSec = lapsToSeconds(sim, BOT_EASE_FROM_LAPS);
+    f *= 1 - Math.min(1, (aheadSec - startSec) / Math.max(0.1, level.leadCapSec - startSec)) * BOT_EASE_MAX * level.ease;
+  } else if (gap < -0.1) {
+    f *= 1 + Math.min(0.1, (-gap - 0.1) * 0.5 * level.catchUp);
+  }
+  return f;
+}
+
+function stepKart(
+  sim: KartRaceSim,
+  k: KartState,
+  allKarts: KartState[],
+  dt: number,
+  bestHumanProgress: number | null,
+  leaderProgress: number,
+) {
   const track = sim.track;
   const m = track.samples.length;
   const cls = SPEED_CLASSES[sim.speedClass];
@@ -1476,6 +1632,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
     }
   }
   if (k.heldItem) k.itemHeldFor += dt;
+  const leaderGapSec = lapsToSeconds(sim, leaderProgress - k.totalProgress);
 
   // Decrement active timers
   if (k.hopTimer > 0) k.hopTimer = Math.max(0, k.hopTimer - dt);
@@ -1496,7 +1653,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
   const humanInput = sim.inputs[k.id];
   k.autopilot = !k.isBot && !k.finished && (!humanInput || Date.now() - humanInput.updatedAt > STALE_INPUT_MS);
   const inp: KartInputState = k.isBot || k.finished || k.autopilot
-    ? computeBotInput(sim, k, dt)
+    ? computeBotInput(sim, k, dt, k.autopilot)
     : humanInput;
   if (!k.isBot && !k.finished && !humanInput) sim.inputs[k.id] = inp;
 
@@ -1504,7 +1661,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
   if (inp.useItem && !k.finished && k.spinOutTimer <= 0) {
     if (k.goldenShroomTimer > 0) {
       k.boostTimer = Math.max(k.boostTimer, 1.1);
-      setKartStatus(k, '✨ GOLDEN BURST!', sim.elapsedMs, 700);
+      setKartStatus(k, '💫 OVERDRIVE BURST!', sim.elapsedMs, 700);
       pushEvent(sim, 'boost', k);
     } else if (k.itemRouletteTimer > 0 && k.pendingItem) {
       // A tap stops the roulette early
@@ -1580,7 +1737,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
       if (k.driftLevel > prevLevel) {
         pushEvent(sim, 'drift_tier', k, { value: k.driftLevel });
         if (!k.isBot) {
-          setKartStatus(k, k.driftLevel === 3 ? '💜 ULTRA CHARGED!' : k.driftLevel === 2 ? '🔥 SUPER READY!' : '💨 MINI READY!', sim.elapsedMs, 700);
+          setKartStatus(k, k.driftLevel === 3 ? '💜 NOVA CHARGED!' : k.driftLevel === 2 ? '🔥 FLARE READY!' : '💨 SPARK READY!', sim.elapsedMs, 700);
         }
       }
     }
@@ -1630,20 +1787,15 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
     // ── Speed
     let top = cls.maxSpeed * style.topSpeed;
     if (k.isBot) {
-      const level = BOT_LEVELS[sim.botLevel];
-      top *= k.aiSkill * level.skill;
-      if (bestHumanProgress !== null) {
-        // Keep the pack around the humans, a close race beats a fair one
-        const gap = k.totalProgress - bestHumanProgress;
-        if (gap > 0.08) top *= 1 - Math.min(0.2, (gap - 0.08) * 0.9 * level.ease);
-        else if (gap < -0.1) top *= 1 + Math.min(0.12, (-gap - 0.1) * 0.5 * level.catchUp);
-      }
-    } else {
-      const rankRatio = (k.rank - 1) / Math.max(1, allKarts.length - 1);
-      top *= 1 + rankRatio * 0.05;
+      top *= botSpeedFactor(sim, k, bestHumanProgress);
+    } else if (!k.autopilot) {
+      // A tow for whoever has fallen well behind the leader, by distance rather than place
+      top *= 1 + catchUpBoost(leaderGapSec);
     }
     if (k.finished) top = cls.maxSpeed * 0.7;
     else top *= 1 + (k.coins / MAX_COINS) * 0.08;
+    // Autopilot only keeps a dropped-out racer moving, it never races for them
+    if (k.autopilot && !k.finished) top = Math.min(top, cls.maxSpeed * style.topSpeed * AUTOPILOT_SPEED);
     if (k.slipstreamActive) top *= 1.05;
     if (k.drifting) top *= 0.985;
     if (k.shrinkTimer > 0) top *= 0.78;
@@ -1873,8 +2025,8 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
       pushEvent(sim, 'finish', k, { value: k.finishRank });
       const hasHumanRacers = allKarts.some((kart) => !kart.isBot);
       if (sim.finishCountdownMs === null && (!k.isBot || !hasHumanRacers)) {
-        sim.finishCountdownMs = POST_FIRST_FINISH_MS;
-        announce(sim, `🏁 ${k.name} takes the flag! ${Math.round(POST_FIRST_FINISH_MS / 1000)}s left!`, 4000);
+        sim.finishCountdownMs = finishWindowMs(sim.totalLaps);
+        announce(sim, `🏁 ${k.name} takes the flag! ${Math.round(sim.finishCountdownMs / 1000)}s left!`, 4000);
       }
     } else if (k.lap === sim.totalLaps) {
       setKartStatus(k, '🔔 FINAL LAP!', sim.elapsedMs, 2400);
@@ -1983,7 +2135,7 @@ function stepKart(sim: KartRaceSim, k: KartState, allKarts: KartState[], dt: num
       pushEvent(sim, 'box', k, { x: box.x, z: box.z, value: k.heldItem || k.itemRouletteTimer > 0 ? 0 : 1 });
       if (!k.heldItem && k.itemRouletteTimer <= 0 && !k.finished) {
         k.itemRouletteTimer = 1.1;
-        k.pendingItem = rollWeightedItem(sim, k.rank, allKarts.length);
+        k.pendingItem = rollWeightedItem(sim, k.rank, leaderGapSec);
       }
     }
   }
@@ -2027,9 +2179,9 @@ function stepCollisions(sim: KartRaceSim, allKarts: KartState[]) {
       }
 
       if (a.starTimer > 0 && b.starTimer <= 0) {
-        spinKart(sim, b, { duration: 1.0, speedMul: 0.35, label: `⭐ RUN OVER BY ${a.name.toUpperCase()}!`, attackerId: a.id });
+        spinKart(sim, b, { duration: 1.0, speedMul: 0.35, label: `🌈 RUN OVER BY ${a.name.toUpperCase()}!`, attackerId: a.id });
       } else if (b.starTimer > 0 && a.starTimer <= 0) {
-        spinKart(sim, a, { duration: 1.0, speedMul: 0.35, label: `⭐ RUN OVER BY ${b.name.toUpperCase()}!`, attackerId: b.id });
+        spinKart(sim, a, { duration: 1.0, speedMul: 0.35, label: `🌈 RUN OVER BY ${b.name.toUpperCase()}!`, attackerId: b.id });
       }
     }
   }
@@ -2130,10 +2282,10 @@ function stepHazards(sim: KartRaceSim, allKarts: KartState[], dt: number) {
       const label = h.kind === 'banana'
         ? '🍌 SLIPPED!'
         : h.kind === 'fake_box'
-        ? '📦 FAKE BOX!'
+        ? '🎁 DECOY BOX!'
         : isSpiny
-        ? '💥 BLUE SHELLED!'
-        : '💥 SHELLED!';
+        ? '☄️ COMET STRIKE!'
+        : '💥 DIRECT HIT!';
       const dx = hitKart.x - h.x;
       const dz = hitKart.z - h.z;
       const d = Math.hypot(dx, dz) || 1;
@@ -2206,9 +2358,9 @@ export function stepKartSimulation(sim: KartRaceSim, dt: number) {
 
   // Hold the grid until every racer has their phone sideways or has tapped ready
   if (sim.waitingForOrientation) {
-    const humanRacers = Object.values(sim.karts).filter((k) => !k.isBot);
-    const allReady = humanRacers.length === 0 || humanRacers.every((k) => Boolean(sim.inputs[k.id]?.isHorizontal || sim.inputs[k.id]?.isReady));
     sim.orientationWaitTimerMs += dtMs;
+    // Phones that dropped out, left or never connected don't hold the grid (isOrientationReady)
+    const allReady = sim.kartOrder.every((id) => isOrientationReady(sim, id));
     if (allReady || sim.orientationWaitTimerMs > ORIENTATION_TIMEOUT_MS) {
       sim.waitingForOrientation = false;
       sim.countdownMs = COUNTDOWN_MS;
@@ -2249,10 +2401,15 @@ export function stepKartSimulation(sim: KartRaceSim, dt: number) {
   }
 
   const allKarts = Object.values(sim.karts);
-  const humans = allKarts.filter((k) => !k.isBot);
-  const bestHumanProgress = humans.length ? Math.max(...humans.map((k) => k.totalProgress)) : null;
+  let bestHumanProgress: number | null = null;
+  let leaderProgress = -Infinity;
+  for (const k of allKarts) {
+    if (!k.isBot && (bestHumanProgress === null || k.totalProgress > bestHumanProgress)) bestHumanProgress = k.totalProgress;
+    if (!k.finished && k.totalProgress > leaderProgress) leaderProgress = k.totalProgress;
+  }
+  if (!Number.isFinite(leaderProgress)) leaderProgress = 0;
 
-  for (const k of allKarts) stepKart(sim, k, allKarts, dt, bestHumanProgress);
+  for (const k of allKarts) stepKart(sim, k, allKarts, dt, bestHumanProgress, leaderProgress);
 
   stepCollisions(sim, allKarts);
   stepHazards(sim, allKarts, dt);
@@ -2291,6 +2448,11 @@ export function stepKartSimulation(sim: KartRaceSim, dt: number) {
 
   if (sim.finishCountdownMs !== null) {
     sim.finishCountdownMs = Math.max(0, sim.finishCountdownMs - dtMs);
+    if (sim.finishCountdownMs <= 0 && sim.celebrationMs === null && humanStillComingHome(sim, allKarts)) {
+      sim.finishGraceMs += dtMs;
+      sim.finishCountdownMs = dtMs; // hold the flag a little longer
+      if (!sim.announcement) announce(sim, '🏁 Last racers coming home!', 2500);
+    }
   }
 
   // Everyone's home: a few seconds of victory lap before the results cut in
@@ -2324,7 +2486,7 @@ export function getKartSnapshot(sim: KartRaceSim): KartTelemetrySnapshot {
     name: k.name,
     avatar: k.avatar,
     color: k.color,
-    isHorizontal: Boolean(sim.inputs[k.id]?.isHorizontal || sim.inputs[k.id]?.isReady),
+    isHorizontal: isOrientationReady(sim, k.id),
   }));
 
   const incoming = new Set<string>();

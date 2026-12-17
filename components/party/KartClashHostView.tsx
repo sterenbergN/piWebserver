@@ -11,13 +11,15 @@ import {
   ROULETTE_EMOJIS,
   formatRaceTime,
   ordinal,
+  speedClassLabel,
 } from '@/lib/party/kart-shared';
+import { openKartStream } from '@/lib/party/kart-wire';
 import { KART_TRACKS, KartTrack, TRACK_LIST, TrackBiome, TrackId } from '@/lib/party/kart-tracks';
 import type { KartEvent, KartTelemetrySnapshot } from '@/lib/party/kart-physics';
 import type { KartHeat } from '@/lib/party/games/kart-clash';
 import { line, partyAudio, type SoundPrefs } from '@/components/party/audio';
 import { VoicePicker } from '@/components/party/HostShow';
-import { CameraMode, KartScene, computeSplitGrid } from '@/components/party/kart/kartScene';
+import { CameraMode, KartQualityMode, KartScene, computeSplitGrid } from '@/components/party/kart/kartScene';
 import { KartAudio } from '@/components/party/kart/kartAudio';
 import TrackMinimap from '@/components/party/kart/TrackMinimap';
 
@@ -52,6 +54,15 @@ const CAMERA_OPTIONS: { id: CameraMode; label: string }[] = [
   { id: 'helicopter', label: '🚁 Blimp' },
   { id: 'action', label: '⚡ Battle' },
 ];
+
+const QUALITY_KEY = 'kartQuality';
+const QUALITY_OPTIONS: { id: KartQualityMode; label: string }[] = [
+  { id: 'auto', label: '✨ Auto' },
+  { id: 'high', label: '💎 High' },
+  { id: 'low', label: '🔋 Low' },
+];
+/** The host controls hide themselves this long after the last touch once the race is running. */
+const DRAWER_AUTO_HIDE_MS = 6000;
 
 function ItemSlot({ kart }: { kart: SnapKart }) {
   const [spin, setSpin] = useState(0);
@@ -192,7 +203,7 @@ function DriverHud({ kart, totalLaps, racing, compact }: { kart: SnapKart; total
 
 function Standings({ karts, fastestLapId }: { karts: SnapKart[]; fastestLapId?: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.06rem' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.15vh' }}>
       {karts.map((k) => {
         const item = k.heldItem ? ITEM_META[k.heldItem] : null;
         return (
@@ -208,14 +219,14 @@ function Standings({ karts, fastestLapId }: { karts: SnapKart[]; fastestLapId?: 
             <span style={{ color: RANK_COLORS[Math.min(RANK_COLORS.length - 1, k.rank - 1)], fontWeight: 900, textAlign: 'center', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '1px' }}>
               {k.rank}
               {k.rankDelta !== 0 && (
-                <span style={{ fontSize: '0.62rem', color: k.rankDelta > 0 ? '#22c55e' : '#ef4444' }}>
+                <span style={{ fontSize: '0.7em', color: k.rankDelta > 0 ? '#22c55e' : '#ef4444' }}>
                   {k.rankDelta > 0 ? '▲' : '▼'}
                 </span>
               )}
             </span>
             <span style={{ textAlign: 'center' }}>{k.avatar}</span>
             <span className="kart-rank-name">{k.name}</span>
-            <span style={{ fontSize: '0.7rem', color: '#94a3b8', display: 'flex', gap: '0.22rem', alignItems: 'center' }}>
+            <span style={{ fontSize: '0.85em', color: '#94a3b8', display: 'flex', gap: '0.25em', alignItems: 'center' }}>
               {item && <span>{item.emoji}</span>}
               <span style={{ color: '#fde047', fontWeight: 800 }}>🪙{k.coins}</span>
               {fastestLapId === k.id && <span title="Fastest lap" style={{ color: '#d946ef' }}>⏱</span>}
@@ -261,6 +272,13 @@ function RaceView({
   const [feedItem, setFeedItem] = useState<{ id: number; text: string; color?: string } | null>(null);
   const [needsSoundTap, setNeedsSoundTap] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
+  // Open on the grid so the host can set up the camera; tucks away once the lights go green
+  const [drawerOpen, setDrawerOpen] = useState(true);
+  const drawerTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const racingRef = useRef(false);
+  const [quality, setQuality] = useState<KartQualityMode>('auto');
+  const qualityRef = useRef<KartQualityMode>('auto');
+  const [qualityInfo, setQualityInfo] = useState('');
   const snapRef = useRef<KartTelemetrySnapshot | null>(hd.initialSnapshot || null);
   const prefsRef = useRef(soundPrefs);
   const onEnableSoundRef = useRef(onEnableSound);
@@ -278,6 +296,54 @@ function RaceView({
   useEffect(() => {
     cameraRef.current = cameraMode;
   }, [cameraMode]);
+
+  const armDrawerHide = useCallback(() => {
+    if (drawerTimerRef.current) clearTimeout(drawerTimerRef.current);
+    drawerTimerRef.current = setTimeout(() => {
+      if (racingRef.current) setDrawerOpen(false);
+    }, DRAWER_AUTO_HIDE_MS);
+  }, []);
+  const openDrawer = useCallback(() => {
+    setDrawerOpen(true);
+    armDrawerHide();
+  }, [armDrawerHide]);
+  useEffect(() => () => {
+    if (drawerTimerRef.current) clearTimeout(drawerTimerRef.current);
+  }, []);
+
+  // The graphics setting is this TV's own (localStorage), loaded after the first render
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(QUALITY_KEY);
+      if (saved === 'auto' || saved === 'high' || saved === 'low') {
+        qualityRef.current = saved;
+        setQuality(saved);
+        sceneRef.current?.setQualityMode(saved);
+      }
+    } catch {
+      // Storage unavailable: Auto
+    }
+  }, []);
+  const chooseQuality = useCallback((mode: KartQualityMode) => {
+    qualityRef.current = mode;
+    setQuality(mode);
+    sceneRef.current?.setQualityMode(mode);
+    try {
+      localStorage.setItem(QUALITY_KEY, mode);
+    } catch {
+      // Storage unavailable: it just won't be remembered
+    }
+  }, []);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const show = () => {
+      const st = sceneRef.current?.getQualityStatus();
+      if (st) setQualityInfo(`${st.label} · ${Math.round(st.fps)} fps`);
+    };
+    show();
+    const id = setInterval(show, 1000);
+    return () => clearInterval(id);
+  }, [drawerOpen]);
 
   useEffect(() => {
     return partyAudio.onSpeaking((speaking) => {
@@ -390,6 +456,7 @@ function RaceView({
       return;
     }
     sceneRef.current = scene;
+    scene.setQualityMode(qualityRef.current);
     const audio = new KartAudio(track);
     audioRef.current = audio;
     audio.resume();
@@ -425,26 +492,17 @@ function RaceView({
   // 30Hz telemetry: straight to the scene and audio, throttled to React for the HUD
   useEffect(() => {
     if (!raceId) return;
-    const sse = new EventSource(`/api/party/stream/kart?roomCode=${encodeURIComponent(roomCode)}&role=host`);
     let lastHud = 0;
-    sse.onmessage = (ev) => {
-      if (!ev.data) return;
-      let data: KartTelemetrySnapshot;
-      try {
-        data = JSON.parse(ev.data);
-      } catch {
-        return;
-      }
-      if (data.raceId !== raceId) return; // a late tick from the previous race
+    return openKartStream({ roomCode, role: 'host', raceId }, (data) => {
       snapRef.current = data;
       sceneRef.current?.setSnapshot(data);
       audioRef.current?.update(data);
       if (data.announcement && data.announcement.startsWith('🚨') && data.announcement !== lastBlueShellAnnounceRef.current) {
         lastBlueShellAnnounceRef.current = data.announcement;
-        speakCommentary('Watch out! Blue shell incoming!');
+        speakCommentary('Watch out! A comet is coming for the leader!');
         pushFeed(data.announcement, '#38bdf8');
       } else if (!data.announcement) {
-        // Cleared, so the same launcher's next Blue Shell is called out again
+        // Cleared, so the same launcher's next comet is called out again
         lastBlueShellAnnounceRef.current = '';
       }
       const now = performance.now();
@@ -453,8 +511,7 @@ function RaceView({
         setSnap(data);
         setNeedsSoundTap(Boolean(audioRef.current) && !audioRef.current!.running);
       }
-    };
-    return () => sse.close();
+    });
   }, [raceId, roomCode, pushFeed, speakCommentary]);
 
   useEffect(() => {
@@ -475,6 +532,11 @@ function RaceView({
   const leaderLap = sorted[0]?.lap || 1;
   const spareTiles = cols * rows - views.length;
   const revvingHumans = humanKarts.filter((k) => k.launchRev > 0);
+  // Once the lights go green the controls tuck away (after a few seconds without a touch)
+  useEffect(() => {
+    racingRef.current = racing;
+    if (racing) armDrawerHide();
+  }, [racing, armDrawerHide]);
   const unlockAllAudio = () => {
     audioRef.current?.resume();
     partyAudio.unlock();
@@ -528,7 +590,7 @@ function RaceView({
               <div style={{ fontSize: '2.6rem', lineHeight: 1 }}>{track.emoji}</div>
               <div style={{ fontFamily: 'var(--party-font-display)', fontSize: 'clamp(1.6rem, 3.6vw, 2.8rem)', fontWeight: 900 }}>{track.name}</div>
               <div style={{ color: '#cbd5e1', fontSize: '0.95rem', margin: '0.15rem 0 0.7rem' }}>
-                {hd.heatName} · {snap.speedClass} · {totalLaps} laps
+                {hd.heatName} · {speedClassLabel(snap.speedClass)} · {totalLaps} laps
               </div>
               <div style={{ fontWeight: 900, fontSize: '1.15rem', color: 'var(--party-cyan)', marginBottom: '0.5rem' }}>📱 Turn your phone sideways to get ready!</div>
               <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap', justifyContent: 'center', marginBottom: '0.7rem' }}>
@@ -596,12 +658,12 @@ function RaceView({
         )}
       </div>
 
-      <aside className="kart-side">
+      <aside className="kart-side kart-side-tv">
         <div className="kart-side-card" style={{ textAlign: 'center' }}>
-          <div style={{ fontWeight: 900, fontSize: '0.98rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{track.emoji} {track.name}</div>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', fontWeight: 800, fontSize: '0.78rem', color: '#94a3b8', marginTop: '0.1rem' }}>
+          <div className="kart-tv-track">{track.emoji} {track.name}</div>
+          <div className="kart-tv-lapline">
             <span>LAP {Math.min(leaderLap, totalLaps)}/{totalLaps}</span>
-            <span style={{ fontFamily: 'monospace', fontSize: '1.05rem', color: '#f8fafc' }}>{formatRaceTime(snap?.raceTimeMs ?? 0)}</span>
+            <span className="kart-tv-clock">{formatRaceTime(snap?.raceTimeMs ?? 0)}</span>
           </div>
         </div>
 
@@ -612,7 +674,7 @@ function RaceView({
         <div className="kart-side-card kart-feed-ticker">
           <span style={{ color: 'var(--party-cyan)', flexShrink: 0 }}>📡</span>
           <span className="kart-feed-ticker-text" key={feedItem?.id ?? 'idle'} style={{ color: feedItem?.color || '#cbd5e1' }}>
-            {feedItem?.text || `${track.emoji} ${snap?.speedClass || '150cc'} · Clean racing`}
+            {feedItem?.text || `${track.emoji} ${speedClassLabel(snap?.speedClass)} · Clean racing`}
           </span>
         </div>
 
@@ -621,32 +683,53 @@ function RaceView({
         </div>
 
         {snap?.fastestLap && (
-          <div className="kart-side-card" style={{ fontSize: '0.74rem', fontWeight: 800, display: 'flex', justifyContent: 'space-between', gap: '0.4rem' }}>
+          <div className="kart-side-card kart-tv-fastest">
             <span style={{ color: '#f0abfc', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>⏱ {snap.fastestLap.racerName}</span>
             <span style={{ fontFamily: 'monospace' }}>{formatRaceTime(snap.fastestLap.timeMs)}</span>
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.25rem' }}>
-          {CAMERA_OPTIONS.map((opt) => (
-            <button key={opt.id} type="button" className="kart-side-btn" data-on={cameraMode === opt.id} onClick={() => setCameraMode(opt.id)}>
-              {opt.label}
-            </button>
-          ))}
-        </div>
+        {needsSoundTap && (
+          <button
+            type="button"
+            className="kart-side-btn kart-tv-soundtap"
+            onClick={() => { unlockAllAudio(); setNeedsSoundTap(false); }}
+          >
+            🔊 Tap for sound
+          </button>
+        )}
 
-        <div style={{ display: 'flex', gap: '0.25rem' }}>
-          {needsSoundTap ? (
-            <button
-              type="button"
-              className="kart-side-btn"
-              style={{ background: '#facc15', color: '#000' }}
-              onClick={() => { unlockAllAudio(); setNeedsSoundTap(false); }}
-            >
-              🔊 Tap for sound
-            </button>
-          ) : (
-            <>
+        {/* Host controls tuck away while the race runs; any tap or the ⚙️ button brings them back */}
+        <button
+          type="button"
+          className="kart-side-btn kart-tv-drawer-toggle"
+          aria-expanded={drawerOpen}
+          onClick={() => (drawerOpen ? setDrawerOpen(false) : openDrawer())}
+        >
+          {drawerOpen ? '✕ Hide controls' : '⚙️ Controls'}
+        </button>
+        {drawerOpen && (
+          <div className="kart-tv-drawer" onPointerDown={openDrawer}>
+            <div className="kart-tv-drawer-label">Camera</div>
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.3rem' }}>
+              {CAMERA_OPTIONS.map((opt) => (
+                <button key={opt.id} type="button" className="kart-side-btn" data-on={cameraMode === opt.id} onClick={() => setCameraMode(opt.id)}>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="kart-tv-drawer-label">Graphics{qualityInfo ? ` · ${qualityInfo}` : ''}</div>
+            <div style={{ display: 'flex', gap: '0.3rem' }}>
+              {QUALITY_OPTIONS.map((opt) => (
+                <button key={opt.id} type="button" className="kart-side-btn" data-on={quality === opt.id} onClick={() => chooseQuality(opt.id)}>
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="kart-tv-drawer-label">Sound</div>
+            <div style={{ display: 'flex', gap: '0.3rem' }}>
               <button
                 type="button"
                 className="kart-side-btn"
@@ -685,22 +768,22 @@ function RaceView({
               >
                 🎙️ Voice
               </button>
-            </>
-          )}
-        </div>
+            </div>
 
-        {!needsSoundTap && soundPrefs?.voice !== false && setSoundPrefs && (
-          <VoicePicker
-            prefs={soundPrefs || { music: true, sfx: true, voice: true }}
-            setPrefs={setSoundPrefs}
-            className="party-voice-select kart-voice-select"
-          />
+            {soundPrefs?.voice !== false && setSoundPrefs && (
+              <VoicePicker
+                prefs={soundPrefs || { music: true, sfx: true, voice: true }}
+                setPrefs={setSoundPrefs}
+                className="party-voice-select kart-voice-select"
+              />
+            )}
+
+            <div style={{ display: 'flex', gap: '0.3rem' }}>
+              <button type="button" className="kart-side-btn" onClick={() => sendAction({ type: 'FINISH_KART_RACE' })}>⏭️ End race</button>
+              <button type="button" className="kart-side-btn" onClick={() => onRequestQuit?.()}>🚪 Quit</button>
+            </div>
+          </div>
         )}
-
-        <div style={{ display: 'flex', gap: '0.25rem' }}>
-          <button type="button" className="kart-side-btn" onClick={() => sendAction({ type: 'FINISH_KART_RACE' })}>⏭️ End race</button>
-          <button type="button" className="kart-side-btn" onClick={() => onRequestQuit?.()}>🚪 Quit</button>
-        </div>
       </aside>
     </div>
   );
@@ -1100,7 +1183,7 @@ export default function KartClashHostView({
       <div className="phase-enter center-stack" style={{ width: '100%', maxWidth: '1280px' }}>
         <div style={{ fontSize: '0.85rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--party-cyan)' }}>
           {hd.heatName}
-          {hd.speedClass ? ` · ${hd.speedClass}` : ''}
+          {hd.speedClass ? ` · ${speedClassLabel(hd.speedClass)}` : ''}
           {hd.itemsMode && hd.itemsMode !== 'normal' ? ` · ${hd.itemsMode} items` : ''}
         </div>
         <div className="host-phase-title" style={{ marginBottom: '0.25rem', fontSize: 'clamp(1.5rem, 6vh, 3.4rem)' }}>
@@ -1144,33 +1227,33 @@ export default function KartClashHostView({
                 </div>
                 <div style={{ minWidth: 0 }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.4rem' }}>
-                    <span style={{ fontWeight: 900, fontSize: '1.15rem', lineHeight: 1.15 }}>{t.emoji} {t.name}</span>
-                    <span className="badge" style={{ fontSize: '0.7rem', flexShrink: 0 }}>{t.difficulty}</span>
+                    <span style={{ fontWeight: 900, fontSize: 'clamp(1.15rem, 2.4vh, 2rem)', lineHeight: 1.15 }}>{t.emoji} {t.name}</span>
+                    <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', flexShrink: 0 }}>{t.difficulty}</span>
                   </div>
-                  <div style={{ fontSize: '0.85rem', color: '#d7deea', lineHeight: 1.3, margin: '0.2rem 0 0.25rem' }}>{t.tagline}</div>
+                  <div style={{ fontSize: 'clamp(0.85rem, 1.8vh, 1.45rem)', color: '#d7deea', lineHeight: 1.3, margin: '0.2rem 0 0.25rem' }}>{t.tagline}</div>
                   <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginBottom: '0.28rem' }}>
-                    <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(255,255,255,0.2)' }}>
+                    <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(255,255,255,0.2)' }}>
                       {BIOME_BADGES[t.biome]}
                     </span>
                     {t.splitSections.length > 0 && (
-                      <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(192,132,252,0.4)', color: '#e9d5ff' }}>
+                      <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(192,132,252,0.4)', color: '#e9d5ff' }}>
                         🔀 Split Path{t.splitSections.length > 1 ? ` ×${t.splitSections.length}` : ''}
                       </span>
                     )}
                     {t.shortcuts.length > 0 && (
-                      <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(74,222,128,0.4)', color: '#86efac' }}>
+                      <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(74,222,128,0.4)', color: '#86efac' }}>
                         🌿 {t.shortcuts.length} Secret Cut{t.shortcuts.length === 1 ? '' : 's'}
                       </span>
                     )}
-                    <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(250,204,21,0.35)', color: '#fde047' }}>
+                    <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(250,204,21,0.35)', color: '#fde047' }}>
                       ⚡ {t.boostPads.length} boost{t.boostPads.length === 1 ? '' : 's'}
                     </span>
-                    <span className="badge" style={{ fontSize: '0.68rem', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(56,189,248,0.35)', color: '#7dd3fc' }}>
+                    <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(56,189,248,0.35)', color: '#7dd3fc' }}>
                       🚀 {t.ramps.length} jump{t.ramps.length === 1 ? '' : 's'}
                     </span>
                   </div>
                   {lapRecords[`${t.id}:${hd.speedClass}`] && (
-                    <div style={{ fontSize: '0.76rem', fontWeight: 800, color: '#f0abfc', marginBottom: '0.3rem' }}>
+                    <div style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', fontWeight: 800, color: '#f0abfc', marginBottom: '0.3rem' }}>
                       ⏱ Lap record {formatRaceTime(lapRecords[`${t.id}:${hd.speedClass}`].timeMs)} · {lapRecords[`${t.id}:${hd.speedClass}`].avatar} {lapRecords[`${t.id}:${hd.speedClass}`].name}
                     </div>
                   )}
@@ -1183,7 +1266,7 @@ export default function KartClashHostView({
                           border: `1.5px solid ${state.players?.[pid]?.avatarColor || '#fff'}`,
                           borderRadius: '999px',
                           padding: '0.08rem 0.5rem',
-                          fontSize: '0.78rem',
+                          fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)',
                           fontWeight: 800,
                         }}
                       >
@@ -1212,7 +1295,7 @@ export default function KartClashHostView({
                   borderRadius: '999px',
                   padding: '0.2rem 0.7rem',
                   fontWeight: 800,
-                  fontSize: '0.85rem',
+                  fontSize: 'clamp(0.85rem, 1.8vh, 1.4rem)',
                 }}
               >
                 {voted ? '✓ ' : ''}{p.avatar} {p.name}
@@ -1332,7 +1415,7 @@ export default function KartClashHostView({
                       border: '1px solid rgba(56,189,248,0.35)',
                       borderRadius: '999px',
                       padding: '0.22rem 0.65rem',
-                      fontSize: '0.78rem',
+                      fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)',
                       fontWeight: 800,
                     }}
                   >
@@ -1358,7 +1441,7 @@ export default function KartClashHostView({
                 </div>
                 <div style={cup.length > 6 ? { maxHeight: '148px', overflowY: 'auto', paddingRight: '0.2rem' } : undefined}>
                   {cup.map((row, i) => (
-                    <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1.4rem 1.4rem minmax(0, 1fr) auto auto', gap: '0.3rem', alignItems: 'center', padding: '0.08rem 0', fontWeight: 800, fontSize: '0.84rem' }}>
+                    <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1.6em 1.6em minmax(0, 1fr) auto auto', gap: '0.3rem', alignItems: 'center', padding: '0.08rem 0', fontWeight: 800, fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)' }}>
                       <span style={{ color: RANK_COLORS[Math.min(RANK_COLORS.length - 1, i)] }}>{i + 1}</span>
                       <span>{row.avatar}</span>
                       <span style={{ color: row.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -1389,7 +1472,7 @@ export default function KartClashHostView({
                     background: row.isBot ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.09)',
                     border: `1.5px solid ${row.rank === 1 ? 'var(--party-yellow)' : isQual ? 'var(--party-green)' : 'rgba(255,255,255,0.1)'}`,
                     opacity: row.isBot ? 0.78 : 1,
-                    fontSize: '0.9rem',
+                    fontSize: 'clamp(0.9rem, 1.9vh, 1.5rem)',
                   }}
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', minWidth: 0 }}>

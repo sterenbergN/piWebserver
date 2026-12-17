@@ -26,8 +26,294 @@ type SnapKart = KartTelemetrySnapshot['karts'][number];
 type SnapHazard = KartTelemetrySnapshot['hazards'][number];
 
 const IDEAL_TILE_ASPECT = 1.6;
-/** Body tint while a golden mushroom is active (shared so it isn't rebuilt every frame). */
-const GOLDEN_SHROOM_COLOR = new THREE.Color('#ffd700');
+/** Body tint while Overdrive is active (shared so it isn't rebuilt every frame). */
+const OVERDRIVE_COLOR = new THREE.Color('#ffd700');
+
+// Colours set every frame are parsed once here, not from strings in the frame loop
+const COL = {
+  brakeOn: new THREE.Color('#ff2222'),
+  brakeOff: new THREE.Color('#551111'),
+  revHot: new THREE.Color('#ff2222'),
+  revHot2: new THREE.Color('#ff6b00'),
+  revWarm: new THREE.Color('#ff8a1f'),
+  flame: new THREE.Color('#ff8a1f'),
+  flameGold: new THREE.Color('#ffd700'),
+  flameRainbow: new THREE.Color('#22d3ee'),
+  warnAura: new THREE.Color('#ff2a2a'),
+  skidDark: new THREE.Color('#141820'),
+  skidSnow: new THREE.Color('#e0f2fe'),
+  skidCyan: new THREE.Color('#22d3ee'),
+  skidPink: new THREE.Color('#ec4899'),
+  lightOff: new THREE.Color('#2b3244'),
+  lightRed: new THREE.Color('#ff2a2a'),
+  lightGreen: new THREE.Color('#22ff66'),
+};
+const DRIFT_TIER_COLS: Record<number, THREE.Color> = Object.fromEntries(
+  Object.entries(DRIFT_TIER_COLORS).map(([tier, c]) => [Number(tier), new THREE.Color(c)]),
+);
+const RAINBOW_SPARKS = ['#ff4fd8', '#ffe11f', '#3bf06b', '#1fd9ff'];
+const CONFETTI = ['#ff4fd8', '#ffe11f', '#3bf06b', '#1fd9ff', '#ff8a1f', '#ffffff'];
+const SKID_SIDES = [-1.25, 1.25];
+
+// ─── Quality ─────────────────────────────────────────────────────────────────
+
+export type KartQualityMode = 'auto' | 'high' | 'low';
+
+/** One step of the quality ladder. Everything here can change mid-race without rebuilding the scene. */
+export interface KartQualityLevel {
+  label: string;
+  /** Upper limit on the canvas pixel ratio (never above the screen's own). */
+  pixelRatio: number;
+  /** Share of each particle pool in use, and of the particles emitted. */
+  particles: number;
+  weather: boolean;
+  /** Scenery further than this beyond the barrier is not drawn (metres). */
+  decor: number;
+  /** Camera far plane, in multiples of 1/fogDensity (2.4 = where fog is fully opaque). */
+  farScale: number;
+  skids: boolean;
+  /** Clouds, stars, aurora and the shaded sky dome. */
+  fancySky: boolean;
+  /** Blob shadows under item boxes and hazards (kart shadows always stay). */
+  propShadows: boolean;
+  /** Beyond this distance a kart drops its driver's arms, steering wheel and lights (metres). */
+  kartDetail: number;
+  /** Half-resolution terrain mesh. */
+  terrainLow: boolean;
+  /** Simpler ocean / lava shader. */
+  cheapFluids: boolean;
+}
+
+export const KART_QUALITY_LEVELS: readonly KartQualityLevel[] = [
+  { label: 'High', pixelRatio: 1.25, particles: 1, weather: true, decor: Infinity, farScale: 2.4, skids: true, fancySky: true, propShadows: true, kartDetail: 90, terrainLow: false, cheapFluids: false },
+  { label: 'Balanced', pixelRatio: 1, particles: 0.6, weather: false, decor: 120, farScale: 2.2, skids: true, fancySky: true, propShadows: true, kartDetail: 60, terrainLow: false, cheapFluids: true },
+  { label: 'Low', pixelRatio: 0.85, particles: 0.4, weather: false, decor: 60, farScale: 1.8, skids: false, fancySky: true, propShadows: false, kartDetail: 40, terrainLow: true, cheapFluids: true },
+  { label: 'Minimal', pixelRatio: 0.65, particles: 0.25, weather: false, decor: 22, farScale: 1.5, skids: false, fancySky: false, propShadows: false, kartDetail: 25, terrainLow: true, cheapFluids: true },
+];
+
+/** Many split-screen tiles are each small, so they get a lower cap whatever the level. */
+export function kartTileDetail(level: KartQualityLevel, tiles: number): KartQualityLevel {
+  if (tiles <= 2) return level;
+  const many = tiles > 4;
+  return {
+    ...level,
+    pixelRatio: Math.min(level.pixelRatio, many ? 0.85 : 1),
+    particles: level.particles * (many ? 0.6 : 0.8),
+    weather: level.weather && !many,
+    decor: Math.min(level.decor, many ? 60 : 120),
+    farScale: Math.min(level.farScale, many ? 1.7 : 2),
+    kartDetail: Math.min(level.kartDetail, many ? 35 : 50),
+    terrainLow: true,
+  };
+}
+
+export const KART_QUALITY_TUNING = {
+  /** Step down when the average frame is slower than this (22 ms ≈ 45 fps). */
+  slowMs: 22,
+  /** Step up only when frames average under this (a 60 Hz screen holding its rate)… */
+  fastMs: 18,
+  /** …or are locked steady to a slower screen (a 50 Hz TV: 20 ms ± 1.5). */
+  lockedMs: 21,
+  lockedJitterMs: 1.5,
+  /** Rolling average window. */
+  windowMs: 1500,
+  /** Nothing is measured in the first second (shader compiles, texture uploads). */
+  warmupMs: 1000,
+  /** A frame this long is a hidden tab or a one-off hitch, not slowness… */
+  gapMs: 250,
+  /** …unless this many come in a row. */
+  gapRun: 3,
+  /** After any change, frames are ignored this long while the new setting settles in. */
+  settleMs: 1000,
+  /** Fast frames must last this long before stepping up. */
+  upHoldMs: 6000,
+  /** No step up this soon after a step down. */
+  downCooldownMs: 8000,
+  /** Dropping back within this long of a step up counts as a failed step up… */
+  failWindowMs: 12000,
+  /** …and blocks that level for this long, doubling each time. */
+  retryBaseMs: 30000,
+};
+
+/**
+ * Picks the quality level from measured frame times. Pure (no timers, no DOM): feed it each frame's
+ * time and it says when to change level, with hysteresis so it never flips back and forth.
+ */
+export class KartQualityController {
+  readonly levels: number;
+  mode: KartQualityMode = 'auto';
+  /** The level in force now. */
+  level: number;
+  private autoLevel: number;
+  private tuning: typeof KART_QUALITY_TUNING;
+  private times = new Float64Array(512);
+  private durs = new Float64Array(512);
+  private head = 0;
+  private count = 0;
+  private sum = 0;
+  private sumSq = 0;
+  private startedAt = -1;
+  private measureFrom = 0;
+  private windowFrom = 0;
+  private gapStreak = 0;
+  private goodSince = -1;
+  private lastUpAt = -Infinity;
+  private lastDownAt = -Infinity;
+  private blockedUntil: number[];
+  private fails: number[];
+  private lastAvg = 0;
+
+  constructor(levels = KART_QUALITY_LEVELS.length, startLevel = 0, tuning: Partial<typeof KART_QUALITY_TUNING> = {}) {
+    this.levels = levels;
+    this.level = this.autoLevel = Math.max(0, Math.min(levels - 1, startLevel));
+    this.tuning = { ...KART_QUALITY_TUNING, ...tuning };
+    this.blockedUntil = new Array(levels).fill(-Infinity);
+    this.fails = new Array(levels).fill(0);
+  }
+
+  /** Average frames per second over the current window (0 until measured). */
+  get fps() {
+    return this.lastAvg > 0 ? 1000 / this.lastAvg : 0;
+  }
+
+  /** 'high' pins the best level, 'low' the lowest, 'auto' adapts. Returns true if the level changed. */
+  setMode(mode: KartQualityMode): boolean {
+    const before = this.level;
+    this.mode = mode;
+    this.level = mode === 'high' ? 0 : mode === 'low' ? this.levels - 1 : this.autoLevel;
+    this.resetWindow(this.startedAt < 0 ? 0 : this.measureFrom);
+    return this.level !== before;
+  }
+
+  /** Feed one frame (`now` and `frameMs` in milliseconds). Returns true when the level changed. */
+  frame(now: number, frameMs: number): boolean {
+    const t = this.tuning;
+    if (this.startedAt < 0) {
+      this.startedAt = now;
+      this.measureFrom = now + t.warmupMs;
+      this.windowFrom = this.measureFrom;
+    }
+    if (frameMs > t.gapMs) {
+      // A hidden tab stops frames entirely, then one huge gap arrives; a slow device keeps sending them
+      this.gapStreak++;
+      if (this.gapStreak < t.gapRun) return false;
+      frameMs = t.gapMs;
+    } else {
+      this.gapStreak = 0;
+    }
+    if (now < this.measureFrom) return false;
+    this.push(now, frameMs);
+    if (this.mode !== 'auto') return false;
+    if (now - this.windowFrom < t.windowMs * 0.9 || this.count < 10) return false;
+
+    const avg = this.sum / this.count;
+    this.lastAvg = avg;
+    const jitter = Math.sqrt(Math.max(0, this.sumSq / this.count - avg * avg));
+
+    if (avg > t.slowMs && this.level < this.levels - 1) {
+      // Fell straight back after a step up: that level is too much for now, try it less often
+      if (now - this.lastUpAt < t.failWindowMs) {
+        const failed = this.level;
+        this.blockedUntil[failed] = now + t.retryBaseMs * 2 ** this.fails[failed];
+        this.fails[failed]++;
+      }
+      this.setLevel(this.level + 1, now);
+      this.lastDownAt = now;
+      return true;
+    }
+    const good = avg < t.fastMs || (avg < t.lockedMs && jitter < t.lockedJitterMs);
+    if (!good) {
+      this.goodSince = -1;
+      return false;
+    }
+    if (this.goodSince < 0) this.goodSince = now;
+    const target = this.level - 1;
+    if (
+      target >= 0 &&
+      now - this.goodSince >= t.upHoldMs &&
+      now - this.lastDownAt >= t.downCooldownMs &&
+      now >= this.blockedUntil[target]
+    ) {
+      this.setLevel(target, now);
+      this.lastUpAt = now;
+      return true;
+    }
+    return false;
+  }
+
+  private setLevel(level: number, now: number) {
+    this.level = this.autoLevel = level;
+    this.resetWindow(now + this.tuning.settleMs);
+  }
+
+  private resetWindow(from: number) {
+    this.head = 0;
+    this.count = 0;
+    this.sum = 0;
+    this.sumSq = 0;
+    this.goodSince = -1;
+    this.measureFrom = Math.max(this.measureFrom, from);
+    this.windowFrom = this.measureFrom;
+  }
+
+  private push(now: number, ms: number) {
+    const cap = this.times.length;
+    // Drop frames that have left the window
+    while (this.count > 0) {
+      const tail = (this.head - this.count + cap) % cap;
+      if (now - this.times[tail] <= this.tuning.windowMs && this.count < cap) break;
+      this.sum -= this.durs[tail];
+      this.sumSq -= this.durs[tail] * this.durs[tail];
+      this.count--;
+    }
+    this.times[this.head] = now;
+    this.durs[this.head] = ms;
+    this.head = (this.head + 1) % cap;
+    this.count++;
+    this.sum += ms;
+    this.sumSq += ms * ms;
+  }
+}
+
+/** TVs, sticks and set-top boxes. */
+const WEAK_UA = /CrKey|SMART-TV|SmartTV|Tizen|Web0S|WebOS|NetCast|HbbTV|Viera|BRAVIA|AFT[A-Z]|Roku|GoogleTV|Google TV|Android TV|AndroidTV|VIDAA|Aquos|Opera TV|PlayStation|Xbox/i;
+/** Phones and tablets: capable GPUs but dense screens and thermal limits. */
+const MODEST_UA = /Mobile|Android|iPhone|iPad|Silk|Kindle/i;
+
+/**
+ * First guess at what the device can do, before any frame is timed. Antialiasing is a context
+ * creation flag and can't be switched later, so it's only asked for where it's cheap: a capable
+ * machine on a normal-density screen. Everywhere else edges are smoothed by the pixel ratio instead.
+ */
+export function kartDeviceProfile(info: { dpr: number; userAgent: string; cores?: number; memoryGb?: number }) {
+  const weak = WEAK_UA.test(info.userAgent) || (info.cores !== undefined && info.cores <= 2) || (info.memoryGb !== undefined && info.memoryGb <= 2);
+  const modest = !weak && (MODEST_UA.test(info.userAgent) || (info.cores !== undefined && info.cores <= 4) || (info.memoryGb !== undefined && info.memoryGb <= 4));
+  return {
+    weak,
+    modest,
+    antialias: !weak && !modest && info.dpr <= 1.25,
+    startLevel: weak ? 2 : modest ? 1 : 0,
+  };
+}
+
+/** Colour objects for particle emits, parsed once per distinct string. */
+const colorCache = new Map<string, THREE.Color>();
+function cachedColor(c: THREE.ColorRepresentation): THREE.Color | THREE.ColorRepresentation {
+  if (typeof c !== 'string') return c;
+  let col = colorCache.get(c);
+  if (!col) {
+    col = new THREE.Color(c);
+    colorCache.set(c, col);
+  }
+  return col;
+}
+
+function lerpAngle(a: number, b: number, t: number) {
+  let d = (b - a) % (Math.PI * 2);
+  if (d > Math.PI) d -= Math.PI * 2;
+  if (d < -Math.PI) d += Math.PI * 2;
+  return a + d * t;
+}
 
 /** Grid for the split screen, chosen to keep each tile close to a widescreen shape. */
 export function computeSplitGrid(count: number, aspect = 16 / 9): { cols: number; rows: number } {
@@ -484,6 +770,8 @@ function makeWindowTexture(seed: number, tint: string) {
 
 interface TerrainInfo {
   mesh: THREE.Mesh | null;
+  /** The same ground at half resolution (a quarter of the triangles), sharing the material. */
+  lowMesh: THREE.Mesh | null;
   heightAt: (x: number, z: number) => number;
   nearestDist: (x: number, z: number) => number;
   center: { x: number; z: number };
@@ -572,7 +860,7 @@ function buildTerrain(track: KartTrack, noiseTex: THREE.Texture): TerrainInfo {
   };
 
   if (biome === 'space') {
-    return { mesh: null, heightAt: () => -60, nearestDist: (x, z) => nearest(x, z).dist, center, volcanoRadius: 0 };
+    return { mesh: null, lowMesh: null, heightAt: () => -60, nearestDist: (x, z) => nearest(x, z).dist, center, volcanoRadius: 0 };
   }
 
   const margin = 560;
@@ -617,7 +905,31 @@ function buildTerrain(track: KartTrack, noiseTex: THREE.Texture): TerrainInfo {
   const uv = geo.getAttribute('uv') as THREE.BufferAttribute;
   for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 60, uv.getY(i) * 60);
   const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true, map: noiseTex }));
-  return { mesh, heightAt, nearestDist: (x, z) => nearest(x, z).dist, center, volcanoRadius };
+
+  // Every other vertex of the full grid: no extra height sampling needed
+  const lowRes = res / 2;
+  const lowGeo = new THREE.PlaneGeometry(span, span, lowRes, lowRes);
+  lowGeo.rotateX(-Math.PI / 2);
+  lowGeo.translate(cx, 0, cz);
+  const lowPos = lowGeo.getAttribute('position') as THREE.BufferAttribute;
+  const lowCol = new Float32Array(lowPos.count * 3);
+  const lowUv = lowGeo.getAttribute('uv') as THREE.BufferAttribute;
+  for (let jz = 0; jz <= lowRes; jz++) {
+    for (let jx = 0; jx <= lowRes; jx++) {
+      const li = jz * (lowRes + 1) + jx;
+      const fi = jz * 2 * (res + 1) + jx * 2;
+      lowPos.setY(li, heights[fi]);
+      lowCol[li * 3] = colors[fi * 3];
+      lowCol[li * 3 + 1] = colors[fi * 3 + 1];
+      lowCol[li * 3 + 2] = colors[fi * 3 + 2];
+      lowUv.setXY(li, uv.getX(fi), uv.getY(fi));
+    }
+  }
+  lowGeo.setAttribute('color', new THREE.BufferAttribute(lowCol, 3));
+  lowGeo.computeVertexNormals();
+  const lowMesh = new THREE.Mesh(lowGeo, mesh.material);
+  lowMesh.visible = false;
+  return { mesh, lowMesh, heightAt, nearestDist: (x, z) => nearest(x, z).dist, center, volcanoRadius };
 }
 
 // ─── Scenery props (instanced) ───────────────────────────────────────────────
@@ -953,24 +1265,36 @@ function buildBiomeArches(
   }
 }
 
+/** Scenery that lower quality levels thin out: instances are sorted nearest-the-road first, so drawing fewer is just a lower `count`. */
+interface DecorEntry {
+  mesh: THREE.InstancedMesh;
+  /** Distance beyond the barrier of each instance, ascending. */
+  dists: Float32Array;
+}
+
+type Placement = { x: number; y: number; z: number; ry: number; s: number; sy?: number; sx?: number; color?: THREE.Color; d?: number };
+
 function instanced(
   group: THREE.Group,
   geo: THREE.BufferGeometry,
   material: THREE.Material,
-  transforms: { x: number; y: number; z: number; ry: number; s: number; sy?: number; color?: THREE.Color }[],
+  transforms: Placement[],
   disposers?: (() => void)[],
+  decor?: DecorEntry[],
 ) {
   if (transforms.length === 0) {
     geo.dispose();
     return null;
   }
+  if (decor) transforms = [...transforms].sort((a, b) => (a.d ?? 0) - (b.d ?? 0));
   const mesh = new THREE.InstancedMesh(geo, material, transforms.length);
+  if (decor) decor.push({ mesh, dists: Float32Array.from(transforms, (t) => t.d ?? 0) });
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
   transforms.forEach((t, i) => {
     q.setFromAxisAngle(up, t.ry);
-    m.compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(t.s, t.sy ?? t.s, t.s));
+    m.compose(new THREE.Vector3(t.x, t.y, t.z), q, new THREE.Vector3(t.sx ?? t.s, t.sy ?? t.s, t.s));
     mesh.setMatrixAt(i, m);
     if (t.color) mesh.setColorAt(i, t.color);
   });
@@ -993,6 +1317,7 @@ function buildScenery(
   disposers: (() => void)[],
   pulseMats: THREE.MeshBasicMaterial[],
   lowestRoad: number,
+  decor: DecorEntry[],
 ): THREE.Object3D | null {
   const rng = mulberry32(hashString(track.id) ^ 0x51ed);
   const wall = track.wallWidth;
@@ -1006,7 +1331,7 @@ function buildScenery(
   /** Random spots at least `minGap` beyond the barrier, biased to stay visible from the road. */
   const scatter = (baseCount: number, minGap: number, maxGap: number, scale: [number, number]) => {
     const count = Math.round(baseCount * 1.6);
-    const out: { x: number; y: number; z: number; ry: number; s: number }[] = [];
+    const out: Placement[] = [];
     for (let tries = 0; tries < count * 30 && out.length < count; tries++) {
       const x = minX + rng() * (maxX - minX);
       const z = minZ + rng() * (maxZ - minZ);
@@ -1017,7 +1342,7 @@ function buildScenery(
       if (projectOntoShortcut(track, x, z)) continue;
       const cd = Math.hypot(x - terrain.center.x, z - terrain.center.z);
       if (terrain.volcanoRadius > 0 && cd < terrain.volcanoRadius * 1.02) continue;
-      out.push({ x, y: terrain.heightAt(x, z) - 0.2, z, ry: rng() * Math.PI * 2, s: scale[0] + rng() * (scale[1] - scale[0]) });
+      out.push({ x, y: terrain.heightAt(x, z) - 0.2, z, ry: rng() * Math.PI * 2, s: scale[0] + rng() * (scale[1] - scale[0]), d: d - localWall });
     }
     return out;
   };
@@ -1026,20 +1351,20 @@ function buildScenery(
 
   switch (track.biome) {
     case 'beach': {
-      instanced(group, palmGeometry(), propMat, scatter(120, 5, 150, [0.9, 1.5]).filter((p) => p.y > -1), disposers);
-      instanced(group, umbrellaGeometry(), propMat, scatter(26, 3, 26, [1, 1.3]), disposers);
-      instanced(group, rockGeometry('#8d8678'), propMat, scatter(34, 6, 200, [0.6, 2.2]), disposers);
+      instanced(group, palmGeometry(), propMat, scatter(120, 5, 150, [0.9, 1.5]).filter((p) => p.y > -1), disposers, decor);
+      instanced(group, umbrellaGeometry(), propMat, scatter(26, 3, 26, [1, 1.3]), disposers, decor);
+      instanced(group, rockGeometry('#8d8678'), propMat, scatter(34, 6, 200, [0.6, 2.2]), disposers, decor);
       // Distant sailboats out on the ocean
       const oceanY = lowestRoad - 7;
-      const boats: { x: number; y: number; z: number; ry: number; s: number }[] = [];
+      const boats: Placement[] = [];
       for (let tries = 0; tries < 400 && boats.length < 16; tries++) {
         const x = minX - 240 + rng() * (maxX - minX + 480);
         const z = minZ - 240 + rng() * (maxZ - minZ + 480);
         if (terrain.nearestDist(x, z) < wall + 115) continue;
         if (terrain.heightAt(x, z) > oceanY - 1.2) continue;
-        boats.push({ x, y: oceanY - 0.2, z, ry: rng() * Math.PI * 2, s: 1.2 + rng() * 1.1 });
+        boats.push({ x, y: oceanY - 0.2, z, ry: rng() * Math.PI * 2, s: 1.2 + rng() * 1.1, d: terrain.nearestDist(x, z) - wall });
       }
-      instanced(group, sailboatGeometry(), propMat, boats, disposers);
+      instanced(group, sailboatGeometry(), propMat, boats, disposers, decor);
 
       // Coastal lighthouse landmark on a clear headland
       let lhPos: { x: number; y: number; z: number } | null = null;
@@ -1091,29 +1416,28 @@ function buildScenery(
           side: THREE.DoubleSide,
           toneMapped: false,
         });
-        const coneA = new THREE.Mesh(coneGeo, coneMat);
-        const coneB = new THREE.Mesh(coneGeo, coneMat);
-        coneB.rotation.y = Math.PI;
-        beamPivot.add(coneA, coneB);
+        // Both beams in one mesh
+        const twinGeo = merged([coneGeo.clone(), coneGeo.rotateY(Math.PI)]);
+        beamPivot.add(new THREE.Mesh(twinGeo, coneMat));
         group.add(beamPivot);
         lighthouseBeam = beamPivot;
-        disposers.push(() => { coneGeo.dispose(); coneMat.dispose(); });
+        disposers.push(() => { twinGeo.dispose(); coneMat.dispose(); });
       }
       break;
     }
     case 'canyon':
-      instanced(group, cactusGeometry(), propMat, scatter(90, 4, 90, [0.9, 1.6]), disposers);
-      instanced(group, rockGeometry('#a35128'), propMat, scatter(70, 11, 120, [0.7, 3]), disposers);
+      instanced(group, cactusGeometry(), propMat, scatter(90, 4, 90, [0.9, 1.6]), disposers, decor);
+      instanced(group, rockGeometry('#a35128'), propMat, scatter(70, 11, 120, [0.7, 3]), disposers, decor);
       break;
     case 'snow':
-      instanced(group, pineGeometry(), propMat, scatter(190, 4, 220, [0.8, 1.8]), disposers);
-      instanced(group, snowmanGeometry(), propMat, scatter(16, 3, 22, [0.9, 1.2]), disposers);
-      instanced(group, rockGeometry('#a9bccd'), propMat, scatter(40, 5, 150, [0.6, 2]), disposers);
+      instanced(group, pineGeometry(), propMat, scatter(190, 4, 220, [0.8, 1.8]), disposers, decor);
+      instanced(group, snowmanGeometry(), propMat, scatter(16, 3, 22, [0.9, 1.2]), disposers, decor);
+      instanced(group, rockGeometry('#a9bccd'), propMat, scatter(40, 5, 150, [0.6, 2]), disposers, decor);
       break;
     case 'lava':
-      instanced(group, lavaSpireGeometry(), propMat, scatter(70, 6, 150, [0.8, 1.9]), disposers);
-      instanced(group, deadTreeGeometry(), propMat, scatter(60, 3, 70, [0.9, 1.5]), disposers);
-      instanced(group, rockGeometry('#2a1d19'), propMat, scatter(60, 4, 150, [0.7, 2.6]), disposers);
+      instanced(group, lavaSpireGeometry(), propMat, scatter(70, 6, 150, [0.8, 1.9]), disposers, decor);
+      instanced(group, deadTreeGeometry(), propMat, scatter(60, 3, 70, [0.9, 1.5]), disposers, decor);
+      instanced(group, rockGeometry('#2a1d19'), propMat, scatter(60, 4, 150, [0.7, 2.6]), disposers, decor);
       break;
     case 'space': {
       const place = (count: number, minGap: number, maxGap: number, scale: [number, number]) =>
@@ -1121,9 +1445,9 @@ function buildScenery(
           const near = track.samples[Math.floor(rng() * track.samples.length)];
           return { ...p, y: near.y - 26 + rng() * 80 };
         });
-      instanced(group, crystalGeometry('#c084fc'), glowMat, place(40, 6, 180, [0.9, 2.6]), disposers);
-      instanced(group, crystalGeometry('#22d3ee'), glowMat, place(40, 6, 180, [0.9, 2.6]), disposers);
-      instanced(group, rockGeometry('#3a3360'), propMat, place(70, 30, 260, [1, 6]), disposers);
+      instanced(group, crystalGeometry('#c084fc'), glowMat, place(40, 6, 180, [0.9, 2.6]), disposers, decor);
+      instanced(group, crystalGeometry('#22d3ee'), glowMat, place(40, 6, 180, [0.9, 2.6]), disposers, decor);
+      instanced(group, rockGeometry('#3a3360'), propMat, place(70, 30, 260, [1, 6]), disposers, decor);
       break;
     }
     case 'city': {
@@ -1142,7 +1466,7 @@ function buildScenery(
           const h = (idx === 2 ? 110 : 45) + rng() * (idx === 2 ? 150 : 60);
           return { ...p, s: w, sy: h, ry: Math.round(rng() * 4) * (Math.PI / 2) };
         });
-        instanced(group, geo, mat, spots, disposers);
+        instanced(group, geo, mat, spots, disposers, decor);
       });
       break;
     }
@@ -1152,11 +1476,11 @@ function buildScenery(
 
   // Trackside furniture every so often along the barrier (avoiding shortcut openings & adjusting for split widenings/lifts)
   const m = track.samples.length;
-  const flags: { x: number; y: number; z: number; ry: number; s: number; color?: THREE.Color }[] = [];
-  const lamps: { x: number; y: number; z: number; ry: number; s: number }[] = [];
-  const lampHeads: { x: number; y: number; z: number; ry: number; s: number; color?: THREE.Color }[] = [];
-  const signs: { x: number; y: number; z: number; ry: number; s: number }[] = [];
-  const boards: { x: number; y: number; z: number; ry: number; s: number }[] = [];
+  const flags: Placement[] = [];
+  const lamps: Placement[] = [];
+  const lampHeads: Placement[] = [];
+  const signs: Placement[] = [];
+  const boards: Placement[] = [];
   const useLamps = track.biome === 'city' || track.biome === 'lava';
   const accent = new THREE.Color(track.theme.accentColor);
   for (let i = 0; i < m; i++) {
@@ -1224,13 +1548,8 @@ function buildScenery(
   disposers.push(() => chevronTex.dispose());
   const boardMat = new THREE.MeshBasicMaterial({ map: chevronTex, side: THREE.DoubleSide });
   disposers.push(() => boardMat.dispose());
-  // Boards face oncoming traffic and point into the corner
-  const right = boards.filter((b) => b.s > 0);
-  const left = boards.filter((b) => b.s < 0);
-  instanced(group, new THREE.PlaneGeometry(4.6, 2.2), boardMat, left.map((b) => ({ ...b, ry: b.ry + Math.PI, s: 1 })), disposers);
-  const mirrored = new THREE.PlaneGeometry(4.6, 2.2);
-  mirrored.scale(-1, 1, 1);
-  instanced(group, mirrored, boardMat, right.map((b) => ({ ...b, ry: b.ry + Math.PI, s: 1 })), disposers);
+  // Boards face oncoming traffic and point into the corner; right-hand ones are mirrored (one draw call for both)
+  instanced(group, new THREE.PlaneGeometry(4.6, 2.2), boardMat, boards.map((b) => ({ ...b, ry: b.ry + Math.PI, s: 1, sx: b.s > 0 ? -1 : 1 })), disposers);
   return lighthouseBeam;
 }
 
@@ -1245,8 +1564,11 @@ function buildSplitStructures(
   track: KartTrack,
   group: THREE.Group,
   propMat: THREE.Material,
-  glowMat: THREE.Material,
   disposers: (() => void)[],
+  /** Vertex-coloured, double-sided Lambert pieces: merged with the barriers into one mesh. */
+  vertexParts: THREE.BufferGeometry[],
+  /** Unlit glowing strips: merged with the shortcut rails into one mesh. */
+  glowParts: THREE.BufferGeometry[],
 ) {
   const track2 = <T extends { dispose: () => void }>(res: T): T => {
     disposers.push(() => res.dispose());
@@ -1254,7 +1576,7 @@ function buildSplitStructures(
   };
   const samples = track.samples;
   const m = samples.length;
-  const vertexMat = track2(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const signFrameMat = track.splitSections.length ? track2(new THREE.MeshLambertMaterial({ color: '#1e293b' })) : null;
 
   // Elevated deck underside skirts & support pillars
   const pillarSpots: { x: number; y: number; z: number; ry: number; s: number; sy: number }[] = [];
@@ -1404,7 +1726,7 @@ function buildSplitStructures(
     }
 
     if (pos.length > 0) {
-      const divGeo = track2(new THREE.BufferGeometry());
+      const divGeo = new THREE.BufferGeometry();
       divGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
       divGeo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
       divGeo.computeVertexNormals();
@@ -1417,16 +1739,16 @@ function buildSplitStructures(
           emissiveIntensity: 0.2,
           side: THREE.DoubleSide,
         }));
-        group.add(new THREE.Mesh(divGeo, iceDivMat));
+        group.add(new THREE.Mesh(track2(divGeo), iceDivMat));
       } else {
-        group.add(new THREE.Mesh(divGeo, vertexMat));
+        vertexParts.push(divGeo);
       }
     }
     if (neonRailPos.length > 0) {
-      const nGeo = track2(new THREE.BufferGeometry());
+      const nGeo = new THREE.BufferGeometry();
       nGeo.setAttribute('position', new THREE.Float32BufferAttribute(neonRailPos, 3));
       nGeo.setAttribute('color', new THREE.Float32BufferAttribute(neonRailCol, 3));
-      group.add(new THREE.Mesh(nGeo, glowMat));
+      glowParts.push(nGeo);
     }
     if (islandPalms.length > 0) {
       instanced(group, palmGeometry(), propMat, islandPalms, disposers);
@@ -1440,12 +1762,17 @@ function buildSplitStructures(
     gantry.position.set(signS.x, signS.y, signS.z);
     gantry.rotation.y = signS.angle;
     const pDist = signB.wallWidth + 1.8;
-    const pGeo = track2(new THREE.BoxGeometry(1.1, 13, 1.1));
-    const pMat = track2(new THREE.MeshLambertMaterial({ color: '#1e293b' }));
-    const lp = new THREE.Mesh(pGeo, pMat);
-    lp.position.set(-pDist, 6.5, 0);
-    const rp = new THREE.Mesh(pGeo, pMat);
-    rp.position.set(pDist, 6.5, 0);
+    // Posts and board in one mesh, both sign faces in another: two draw calls per gantry
+    const boardW = pDist * 2 + 1.5;
+    const frameGeo = track2(merged([
+      placed(new THREE.BoxGeometry(1.1, 13, 1.1), -pDist, 6.5, 0),
+      placed(new THREE.BoxGeometry(1.1, 13, 1.1), pDist, 6.5, 0),
+      placed(new THREE.BoxGeometry(boardW, 4.2, 0.96), 0, 12.2, 0),
+    ]));
+    const faceGeo = track2(merged([
+      placed(new THREE.PlaneGeometry(boardW, 4.2), 0, 12.2, 0.5),
+      placed(new THREE.PlaneGeometry(boardW, 4.2), 0, 12.2, -0.5, { ry: Math.PI }),
+    ]));
     const signTex = track2(canvasTexture(768, (ctx, w, h) => {
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, w, h);
@@ -1464,19 +1791,10 @@ function buildSplitStructures(
       ctx.textAlign = 'right';
       ctx.fillText(`${PERK_LABELS[split.rightPerk]} ▶`, w - 36, 98);
     }, 144));
-    const signBoard = new THREE.Mesh(
-      track2(new THREE.BoxGeometry(pDist * 2 + 1.5, 4.2, 1.0)),
-      [
-        pMat,
-        pMat,
-        pMat,
-        pMat,
-        track2(new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false })),
-        track2(new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false })),
-      ],
+    gantry.add(
+      new THREE.Mesh(frameGeo, signFrameMat!),
+      new THREE.Mesh(faceGeo, track2(new THREE.MeshBasicMaterial({ map: signTex, toneMapped: false }))),
     );
-    signBoard.position.set(0, 12.2, 0);
-    gantry.add(lp, rp, signBoard);
     group.add(gantry);
   }
 }
@@ -1484,15 +1802,49 @@ function buildSplitStructures(
 function buildShortcuts(
   track: KartTrack,
   group: THREE.Group,
-  glowMat: THREE.Material,
+  propMat: THREE.Material,
   disposers: (() => void)[],
   pulseMats: THREE.MeshBasicMaterial[],
+  glowParts: THREE.BufferGeometry[],
 ) {
+  if (track.shortcuts.length === 0) return;
   const track2 = <T extends { dispose: () => void }>(res: T): T => {
     disposers.push(() => res.dispose());
     return res;
   };
   const biome = track.biome;
+  const roadColA = new THREE.Color(
+    biome === 'beach' ? '#e9c46a'
+      : biome === 'canyon' ? '#c2410c'
+      : biome === 'snow' ? '#bae6fd'
+      : biome === 'space' ? '#a855f7'
+      : biome === 'lava' ? '#1c1917'
+      : '#1e293b',
+  );
+  const roadColB = new THREE.Color(
+    biome === 'beach' ? '#f4d58d'
+      : biome === 'canyon' ? '#9a3412'
+      : biome === 'snow' ? '#e0f2fe'
+      : biome === 'space' ? '#22d3ee'
+      : biome === 'lava' ? '#292524'
+      : '#0f172a',
+  );
+  const trimCol = new THREE.Color(
+    biome === 'beach' ? '#f97316'
+      : biome === 'canyon' ? '#fbbf24'
+      : biome === 'snow' ? '#38bdf8'
+      : biome === 'space' ? '#f472b6'
+      : biome === 'lava' ? '#ff5a1f'
+      : '#00f5ff',
+  );
+  const postCol = biome === 'beach' ? '#7a4a1f' : biome === 'canyon' ? '#9a4323' : '#1e293b';
+  // Every shortcut on a track shares one road mesh, one post mesh, one portal-arch mesh and one pad mesh
+  const roadParts: THREE.BufferGeometry[] = [];
+  const postParts: THREE.BufferGeometry[] = [];
+  const archParts: THREE.BufferGeometry[] = [];
+  const padParts: THREE.BufferGeometry[] = [];
+  const portalM = new THREE.Matrix4();
+  const hsl = new THREE.Color();
 
   for (const sc of track.shortcuts) {
     const pts = sc.points;
@@ -1505,31 +1857,6 @@ function buildShortcuts(
     const railPos: number[] = [];
     const railCol: number[] = [];
 
-    const roadColA = new THREE.Color(
-      biome === 'beach' ? '#e9c46a'
-        : biome === 'canyon' ? '#c2410c'
-        : biome === 'snow' ? '#bae6fd'
-        : biome === 'space' ? '#a855f7'
-        : biome === 'lava' ? '#1c1917'
-        : '#1e293b',
-    );
-    const roadColB = new THREE.Color(
-      biome === 'beach' ? '#f4d58d'
-        : biome === 'canyon' ? '#9a3412'
-        : biome === 'snow' ? '#e0f2fe'
-        : biome === 'space' ? '#22d3ee'
-        : biome === 'lava' ? '#292524'
-        : '#0f172a',
-    );
-    const trimCol = new THREE.Color(
-      biome === 'beach' ? '#f97316'
-        : biome === 'canyon' ? '#fbbf24'
-        : biome === 'snow' ? '#38bdf8'
-        : biome === 'space' ? '#f472b6'
-        : biome === 'lava' ? '#ff5a1f'
-        : '#00f5ff',
-    );
-
     for (let i = 0; i < pts.length; i++) {
       const pt = pts[i];
       // A hidden ramp's climb is already baked into pt.y
@@ -1539,7 +1866,7 @@ function buildShortcuts(
       const t = i / (pts.length - 1);
       uv.push(0, t * 4, 1, t * 4);
       const c = biome === 'space'
-        ? new THREE.Color().setHSL((t * 1.4) % 1, 0.9, 0.58)
+        ? hsl.setHSL((t * 1.4) % 1, 0.9, 0.58)
         : i % 2 === 0 ? roadColA : roadColB;
       col.push(c.r, c.g, c.b, c.r, c.g, c.b);
       if (i < pts.length - 1) {
@@ -1561,66 +1888,59 @@ function buildShortcuts(
       }
     }
 
-    const geo = track2(new THREE.BufferGeometry());
+    const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
     geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
     geo.setIndex(idx);
     geo.computeVertexNormals();
-    const mat = biome === 'space' || biome === 'city' || biome === 'snow'
-      ? track2(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
-      : track2(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    group.add(new THREE.Mesh(geo, mat));
+    roadParts.push(geo);
 
-    const rGeo = track2(new THREE.BufferGeometry());
+    const rGeo = new THREE.BufferGeometry();
     rGeo.setAttribute('position', new THREE.Float32BufferAttribute(railPos, 3));
     rGeo.setAttribute('color', new THREE.Float32BufferAttribute(railCol, 3));
-    group.add(new THREE.Mesh(rGeo, glowMat));
+    glowParts.push(rGeo);
 
-    // Entrance & exit portal markers
-    const archMat = track2(new THREE.MeshBasicMaterial({ color: trimCol, toneMapped: false, transparent: true, opacity: 0.88 }));
-    pulseMats.push(archMat);
+    // Entrance & exit portal markers, baked into world space
     for (const endIdx of [1, pts.length - 2]) {
       const pt = pts[endIdx];
-      const ry = Math.atan2(pt.tx, pt.tz);
-      const portal = new THREE.Group();
-      portal.position.set(pt.x, pt.y, pt.z);
-      portal.rotation.y = ry;
-      const postGeo = track2(new THREE.CylinderGeometry(0.45, 0.55, 7.5, 8));
-      const postCol = biome === 'beach' ? '#7a4a1f' : biome === 'canyon' ? '#9a4323' : '#1e293b';
-      const postMat = track2(new THREE.MeshLambertMaterial({ color: postCol }));
-      const lp = new THREE.Mesh(postGeo, postMat);
-      lp.position.set(-hw - 0.4, 3.75, 0);
-      const rp = new THREE.Mesh(postGeo, postMat);
-      rp.position.set(hw + 0.4, 3.75, 0);
-      portal.add(lp, rp);
-
-      if (biome === 'beach' || biome === 'lava') {
-        const flameGeo = track2(new THREE.ConeGeometry(0.65, 1.5, 7));
-        const lf = new THREE.Mesh(flameGeo, archMat);
-        lf.position.set(-hw - 0.4, 8.1, 0);
-        const rf = new THREE.Mesh(flameGeo, archMat);
-        rf.position.set(hw + 0.4, 8.1, 0);
-        portal.add(lf, rf);
-      } else {
-        const archGeo = track2(new THREE.TorusGeometry(hw + 0.4, 0.42, 8, 22, Math.PI));
-        const arch = new THREE.Mesh(archGeo, archMat);
-        arch.position.set(0, 7.2, 0);
-        portal.add(arch);
+      portalM.makeRotationY(Math.atan2(pt.tx, pt.tz)).setPosition(pt.x, pt.y, pt.z);
+      for (const side of [-1, 1]) {
+        postParts.push(colored(placed(new THREE.CylinderGeometry(0.45, 0.55, 7.5, 8), side * (hw + 0.4), 3.75, 0), postCol).applyMatrix4(portalM));
       }
-      group.add(portal);
+      if (biome === 'beach' || biome === 'lava') {
+        for (const side of [-1, 1]) {
+          archParts.push(colored(placed(new THREE.ConeGeometry(0.65, 1.5, 7), side * (hw + 0.4), 8.1, 0), '#ffffff').applyMatrix4(portalM));
+        }
+      } else {
+        archParts.push(colored(placed(new THREE.TorusGeometry(hw + 0.4, 0.42, 8, 22, Math.PI), 0, 7.2, 0), '#ffffff').applyMatrix4(portalM));
+      }
     }
 
     if (sc.kind === 'boost-gate') {
       const gatePt = pts[Math.min(pts.length - 1, 3)];
-      const padTex = track2(makeChevronTexture('#fde047', '#00f5ff', '#0f172a'));
-      const padGeo = track2(new THREE.PlaneGeometry(sc.width * 0.72, 7.5));
+      const padGeo = new THREE.PlaneGeometry(sc.width * 0.72, 7.5);
       padGeo.rotateX(-Math.PI / 2);
-      const pad = new THREE.Mesh(padGeo, track2(new THREE.MeshBasicMaterial({ map: padTex, toneMapped: false, transparent: true, opacity: 0.92 })));
-      pad.position.set(gatePt.x, gatePt.y + 0.16, gatePt.z);
-      pad.rotation.y = Math.atan2(gatePt.tx, gatePt.tz);
-      group.add(pad);
+      padGeo.applyMatrix4(portalM.makeRotationY(Math.atan2(gatePt.tx, gatePt.tz)).setPosition(gatePt.x, gatePt.y + 0.16, gatePt.z));
+      padParts.push(padGeo);
     }
+  }
+
+  if (roadParts.length) {
+    const mat = biome === 'space' || biome === 'city' || biome === 'snow'
+      ? track2(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }))
+      : track2(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    group.add(new THREE.Mesh(track2(merged(roadParts)), mat));
+  }
+  if (postParts.length) group.add(new THREE.Mesh(track2(merged(postParts)), propMat));
+  if (archParts.length) {
+    const archMat = track2(new THREE.MeshBasicMaterial({ color: trimCol, toneMapped: false, transparent: true, opacity: 0.88 }));
+    pulseMats.push(archMat);
+    group.add(new THREE.Mesh(track2(merged(archParts)), archMat));
+  }
+  if (padParts.length) {
+    const padTex = track2(makeChevronTexture('#fde047', '#00f5ff', '#0f172a'));
+    group.add(new THREE.Mesh(track2(merged(padParts)), track2(new THREE.MeshBasicMaterial({ map: padTex, toneMapped: false, transparent: true, opacity: 0.92 }))));
   }
 }
 
@@ -1931,19 +2251,29 @@ interface KartVisual {
   chassisGroup: THREE.Group;
   bodyMat: THREE.MeshPhongMaterial;
   baseColor: THREE.Color;
+  trim: THREE.Mesh;
+  brakeLights: THREE.Mesh;
   brakeLightMat: THREE.MeshBasicMaterial;
   exhaustGlow: THREE.Mesh;
   exhaustGlowMat: THREE.MeshBasicMaterial;
   steerWheel: THREE.Mesh;
   driverUpper: THREE.Group;
+  torso: THREE.Mesh;
+  shoulders: THREE.Mesh;
   leftArm: THREE.Group;
   rightArm: THREE.Group;
+  under: THREE.Mesh | null;
   frontL: THREE.Mesh;
   frontR: THREE.Mesh;
   rear: THREE.Mesh;
   head: THREE.Sprite;
   tag: THREE.Sprite;
   tagMat: THREE.SpriteMaterial;
+  /** Name tag size before distance scaling. */
+  tagW: number;
+  tagH: number;
+  /** Detail level last set by setKartLod. */
+  lod: number;
   shadow: THREE.Mesh;
   shadowMat: THREE.MeshBasicMaterial;
   flameOuter: THREE.Mesh;
@@ -2028,11 +2358,16 @@ class ParticlePool {
   private drag: Float32Array;
   private cursor = 0;
   private cap: number;
+  /** Slots in use at the current quality level (the rest are idle and not drawn). */
+  private active: number;
+  private live = 0;
+  private uploaded = true;
   private material: THREE.ShaderMaterial;
   private tmpColor = new THREE.Color();
 
   constructor(cap: number, additive: boolean) {
     this.cap = cap;
+    this.active = cap;
     this.pos = new Float32Array(cap * 3).fill(-9999);
     this.col = new Float32Array(cap * 3);
     this.size = new Float32Array(cap);
@@ -2063,14 +2398,16 @@ class ParticlePool {
 
   emit(x: number, y: number, z: number, vx: number, vy: number, vz: number, color: THREE.ColorRepresentation, size: number, life: number, gravity = 0, drag = 0) {
     const i = this.cursor;
-    this.cursor = (i + 1) % this.cap;
+    this.cursor = (i + 1) % this.active;
     this.pos[i * 3] = x;
     this.pos[i * 3 + 1] = y;
     this.pos[i * 3 + 2] = z;
     this.vel[i * 3] = vx;
     this.vel[i * 3 + 1] = vy;
     this.vel[i * 3 + 2] = vz;
-    this.tmpColor.set(color);
+    const c = cachedColor(color);
+    if (c instanceof THREE.Color) this.tmpColor.copy(c);
+    else this.tmpColor.set(c);
     this.col[i * 3] = this.tmpColor.r;
     this.col[i * 3 + 1] = this.tmpColor.g;
     this.col[i * 3 + 2] = this.tmpColor.b;
@@ -2081,12 +2418,28 @@ class ParticlePool {
     this.drag[i] = drag;
   }
 
+  /** Use only part of the pool (0..1) on slower machines; particles past the new end vanish. */
+  setBudget(frac: number) {
+    const next = Math.max(64, Math.min(this.cap, Math.floor(this.cap * frac)));
+    if (next === this.active) return;
+    for (let i = next; i < this.cap; i++) {
+      this.life[i] = 0;
+      this.alpha[i] = 0;
+    }
+    this.active = next;
+    this.cursor %= next;
+    this.points.geometry.setDrawRange(0, next);
+    this.uploaded = false;
+  }
+
   update(dt: number) {
-    for (let i = 0; i < this.cap; i++) {
+    let live = 0;
+    for (let i = 0; i < this.active; i++) {
       if (this.life[i] <= 0) {
         this.alpha[i] = 0;
         continue;
       }
+      live++;
       this.life[i] -= dt;
       const t = Math.max(0, this.life[i] / this.maxLife[i]);
       const damp = Math.exp(-this.drag[i] * dt);
@@ -2099,6 +2452,12 @@ class ParticlePool {
       this.alpha[i] = Math.min(1, t * 1.6);
       this.size[i] = this.baseSize[i] * (0.6 + 0.4 * t);
     }
+    // Nothing alive now or last frame: the GPU copy is already all-transparent, skip the upload
+    const idle = live === 0 && this.live === 0 && this.uploaded;
+    this.live = live;
+    this.points.visible = live > 0 || !this.uploaded;
+    if (idle) return;
+    this.uploaded = live === 0;
     const geo = this.points.geometry;
     geo.getAttribute('position').needsUpdate = true;
     geo.getAttribute('aColor').needsUpdate = true;
@@ -2140,6 +2499,13 @@ export interface SceneViewport {
 
 const SKID_CAP = 360;
 
+type RendererFactory = (params: THREE.WebGLRendererParameters) => THREE.WebGLRenderer;
+let rendererFactory: RendererFactory = (params) => new THREE.WebGLRenderer(params);
+/** Swaps the WebGL renderer for a stand-in, so node scripts and tests can build the scene and count draw calls. */
+export function setKartRendererFactory(factory: RendererFactory | null) {
+  rendererFactory = factory ?? ((params) => new THREE.WebGLRenderer(params));
+}
+
 export class KartScene {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -2156,10 +2522,14 @@ export class KartScene {
   private animated: { tex: THREE.Texture; speed: number }[] = [];
   private shaderTimes: THREE.ShaderMaterial[] = [];
   private pulseMats: THREE.MeshBasicMaterial[] = [];
-  private gantryLights: THREE.MeshBasicMaterial[] = [];
+  /** The three countdown bulbs: one instanced mesh, coloured per instance. */
+  private gantryBulbs: THREE.InstancedMesh | null = null;
+  private gantryState = -1;
   private itemBoxMesh!: THREE.InstancedMesh;
   private itemBoxShadowMesh!: THREE.InstancedMesh;
-  private itemBoxSlots = new Map<string, { index: number; x: number; y: number; z: number; scale: number; active: boolean }>();
+  private itemBoxSlots = new Map<string, { index: number; x: number; y: number; z: number; scale: number; active: boolean; seen: number }>();
+  /** Spare item box instances for bonus boxes. */
+  private freeBoxSlots: number[] = [];
   private coinMesh!: THREE.InstancedMesh;
   private coinSlots = new Map<string, { index: number; x: number; y: number; z: number; scale: number; active: boolean }>();
   private skidMesh!: THREE.InstancedMesh;
@@ -2167,6 +2537,36 @@ export class KartScene {
   private skidColor = new THREE.Color();
   private shadowTex!: THREE.Texture;
   private shadowGeo!: THREE.PlaneGeometry;
+  private bananaShadowMat!: THREE.MeshBasicMaterial;
+  private boxShadowMat!: THREE.MeshBasicMaterial;
+  private hazardShadows = new Set<THREE.Mesh>();
+  private sharedKartRes = new Map<string, { dispose: () => void }>();
+  /** Bumped on every snapshot so the sync loops can spot what's gone without building Sets. */
+  private syncTick = 0;
+  private decor: DecorEntry[] = [];
+  private terrainMesh: THREE.Mesh | null = null;
+  private terrainLowMesh: THREE.Mesh | null = null;
+  private fluid: { mesh: THREE.Mesh; full: THREE.Material; cheap: THREE.Material } | null = null;
+  private skyFancy: THREE.Object3D[] = [];
+  private skyMat!: THREE.Material;
+  private skyCheapMat!: THREE.Material;
+  private ringOuter: THREE.InstancedMesh | null = null;
+  private ringInner: THREE.InstancedMesh | null = null;
+  private ringPlaces: { x: number; y: number; z: number; ry: number }[] = [];
+  private starMesh: THREE.InstancedMesh | null = null;
+  private starPlaces: THREE.Vector3[] = [];
+  private quality: KartQualityController;
+  private device: ReturnType<typeof kartDeviceProfile>;
+  private dpr: number;
+  /** Settings in force: the quality level, capped further when split-screen tiles are small. */
+  private detail: KartQualityLevel = KART_QUALITY_LEVELS[0];
+  private detailKey = '';
+  private tiles = 1;
+  private lastTiles = 1;
+  private farPlane = 5200;
+  private particleScale = 1;
+  private viewList: SnapKart[] = [];
+  private viewport: SceneViewport = { kartId: null, x: 0, y: 0, w: 0, h: 0 };
   private craterPos: THREE.Vector3 | null = null;
   private craterAcc = 0;
   private lighthouseBeam: THREE.Object3D | null = null;
@@ -2182,15 +2582,12 @@ export class KartScene {
   private weatherMat: THREE.ShaderMaterial | null = null;
   private time = 0;
   private lastFrame = 0;
-  private frameTimes: number[] = [];
   private pixelRatio: number;
   private size = { w: 0, h: 0 };
   private clearColor: THREE.Color;
   private dummy = new THREE.Object3D();
   private rampSpans: { start: number; end: number; height: number; latMin?: number; latMax?: number; profile?: 'mega' }[] = [];
   private movingHazards: MovingHazardVisual[] = [];
-  private boostRings: { ring: THREE.Object3D; inner: THREE.Object3D }[] = [];
-  private aerialStars: THREE.Object3D[] = [];
   private onEvent?: (e: KartEvent) => void;
   private rng = mulberry32(12345);
   private confettiUntil = 0;
@@ -2198,8 +2595,13 @@ export class KartScene {
   constructor(canvas: HTMLCanvasElement, track: KartTrack, onEvent?: (e: KartEvent) => void) {
     this.track = track;
     this.onEvent = onEvent;
-    this.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.dpr = window.devicePixelRatio || 1;
+    const nav = typeof navigator !== 'undefined' ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+    this.device = kartDeviceProfile({ dpr: this.dpr, userAgent: nav?.userAgent ?? '', cores: nav?.hardwareConcurrency, memoryGb: nav?.deviceMemory });
+    this.quality = new KartQualityController(KART_QUALITY_LEVELS.length, this.device.startLevel);
+    this.detail = KART_QUALITY_LEVELS[this.quality.level];
+    this.pixelRatio = Math.min(this.dpr, this.detail.pixelRatio);
+    this.renderer = rendererFactory({ canvas, antialias: this.device.antialias, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(this.pixelRatio);
     this.renderer.setScissorTest(true);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -2211,6 +2613,76 @@ export class KartScene {
     this.buildEnvironment();
     this.buildTrack();
     this.scene.add(this.additive.points, this.smoke.points);
+    this.applyDetail(true);
+  }
+
+  // ─── Quality ───────────────────────────────────────────────────────────────
+
+  /** 'high' pins the best level (pixel ratio still capped at 1.25), 'low' the lowest, 'auto' adapts to frame times. */
+  setQualityMode(mode: KartQualityMode): void {
+    this.quality.setMode(mode);
+    this.applyDetail();
+  }
+
+  getQualityStatus(): { mode: KartQualityMode; level: number; levels: number; label: string; pixelRatio: number; fps: number } {
+    return {
+      mode: this.quality.mode,
+      level: this.quality.level,
+      levels: this.quality.levels,
+      label: KART_QUALITY_LEVELS[this.quality.level].label,
+      pixelRatio: this.pixelRatio,
+      fps: Math.round(this.quality.fps),
+    };
+  }
+
+  /** Applies the current level (and the split-screen cap) to everything it controls. Cheap when nothing changed. */
+  private applyDetail(force = false) {
+    const key = `${this.quality.level}:${this.tiles <= 2 ? 0 : this.tiles <= 4 ? 1 : 2}`;
+    if (!force && key === this.detailKey) return;
+    this.detailKey = key;
+    const d = kartTileDetail(KART_QUALITY_LEVELS[this.quality.level], this.tiles);
+    this.detail = d;
+
+    const pr = Math.min(this.dpr, d.pixelRatio);
+    if (pr !== this.pixelRatio) {
+      this.pixelRatio = pr;
+      this.renderer.setPixelRatio(pr);
+      this.size = { w: 0, h: 0 };
+    }
+    this.particleScale = d.particles;
+    this.additive.setBudget(d.particles);
+    this.smoke.setBudget(d.particles);
+    if (this.weather) this.weather.visible = d.weather;
+    for (const e of this.decor) {
+      // Instances are sorted nearest first: draw only those within reach
+      let n = e.dists.length;
+      if (Number.isFinite(d.decor)) {
+        let lo = 0;
+        let hi = e.dists.length;
+        while (lo < hi) {
+          const mid = (lo + hi) >> 1;
+          if (e.dists[mid] <= d.decor) lo = mid + 1;
+          else hi = mid;
+        }
+        n = lo;
+      }
+      e.mesh.count = n;
+      e.mesh.visible = n > 0;
+    }
+    // Past ~2.4/density the fog is opaque, so nothing further can be seen anyway
+    this.farPlane = Math.max(600, Math.min(5200, d.farScale / Math.max(1e-4, this.track.theme.fogDensity)));
+    this.skyGroup.scale.setScalar(Math.min(1, (this.farPlane * 0.9) / 2400));
+    this.skidMesh.visible = d.skids;
+    for (const o of this.skyFancy) o.visible = d.fancySky;
+    this.sky.material = d.fancySky ? this.skyMat : this.skyCheapMat;
+    this.itemBoxShadowMesh.visible = d.propShadows;
+    for (const mh of this.movingHazards) mh.shadow.visible = d.propShadows;
+    for (const sh of this.hazardShadows) sh.visible = d.propShadows;
+    if (this.terrainMesh && this.terrainLowMesh) {
+      this.terrainMesh.visible = !d.terrainLow;
+      this.terrainLowMesh.visible = d.terrainLow;
+    }
+    if (this.fluid) this.fluid.mesh.material = d.cheapFluids ? this.fluid.cheap : this.fluid.full;
   }
 
   private track2<T extends { dispose: () => void }>(res: T): T {
@@ -2268,9 +2740,39 @@ export class KartScene {
         }
       `,
     }));
-    this.sky = new THREE.Mesh(this.track2(new THREE.SphereGeometry(2400, 24, 16)), skyMat);
+    const skyGeo = this.track2(new THREE.SphereGeometry(2400, 24, 16));
+    this.sky = new THREE.Mesh(skyGeo, skyMat);
     this.sky.renderOrder = -10;
     this.skyGroup.add(this.sky);
+    this.skyMat = skyMat;
+    // Cheapest levels: the same gradient worked out once per vertex instead of per pixel
+    {
+      const u = skyMat.uniforms;
+      const top = u.top.value as THREE.Color;
+      const horizon = u.horizon.value as THREE.Color;
+      const ground = u.ground.value as THREE.Color;
+      const sunCol = u.uSunColor.value as THREE.Color;
+      const scatter = u.uScatter.value as number;
+      const pos = skyGeo.getAttribute('position');
+      const cols = new Float32Array(pos.count * 3);
+      const dir = new THREE.Vector3();
+      const c = new THREE.Color();
+      for (let i = 0; i < pos.count; i++) {
+        dir.fromBufferAttribute(pos, i).normalize();
+        const h = dir.y;
+        if (h > 0) c.copy(horizon).lerp(top, Math.pow(Math.min(1, h * 1.6), 0.62));
+        else c.copy(horizon).lerp(ground, Math.min(1, -h * 8));
+        const sunDot = Math.max(0, dir.dot(sunDir));
+        const halo = Math.pow(sunDot, 10) * 0.35 + Math.pow(sunDot, 84) * 0.7;
+        const band = Math.pow(1 - Math.min(1, Math.abs(h)), 4) * 0.22;
+        const k = halo * scatter + band * scatter * 0.6;
+        cols[i * 3] = c.r + sunCol.r * k;
+        cols[i * 3 + 1] = c.g + sunCol.g * k;
+        cols[i * 3 + 2] = c.b + sunCol.b * k;
+      }
+      skyGeo.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+      this.skyCheapMat = this.track2(new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, depthWrite: false, fog: false, toneMapped: false }));
+    }
 
     const rng = mulberry32(hashString(this.track.id) + 77);
 
@@ -2325,6 +2827,7 @@ export class KartScene {
       aurora.rotation.y = 0.8;
       aurora.renderOrder = -8;
       this.skyGroup.add(aurora);
+      this.skyFancy.push(aurora);
     }
 
     if (biome === 'space' || biome === 'city' || biome === 'lava') {
@@ -2340,6 +2843,7 @@ export class KartScene {
       const stars = new THREE.Points(geo, this.track2(new THREE.PointsMaterial({ color: '#ffffff', size: biome === 'space' ? 2.4 : 1.6, sizeAttenuation: false, fog: false, depthWrite: false, transparent: true, opacity: 0.9, toneMapped: false })));
       stars.renderOrder = -9;
       this.skyGroup.add(stars);
+      this.skyFancy.push(stars);
     }
 
     if (biome === 'beach' || biome === 'snow' || biome === 'canyon') {
@@ -2355,16 +2859,24 @@ export class KartScene {
           ctx.fillRect(0, 0, w, h);
         }
       }, 128));
-      const cloudMat = this.track2(new THREE.SpriteMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true, opacity: biome === 'canyon' ? 0.5 : 0.9, color: biome === 'canyon' ? '#ffd1a8' : '#ffffff' }));
+      const cloudMat = this.track2(new THREE.MeshBasicMaterial({ map: cloudTex, fog: false, depthWrite: false, transparent: true, opacity: biome === 'canyon' ? 0.5 : 0.9, color: biome === 'canyon' ? '#ffd1a8' : '#ffffff', side: THREE.DoubleSide }));
+      // All clouds in one mesh: quads facing the middle of the sky, which is always the camera
+      const parts: THREE.BufferGeometry[] = [];
+      const facer = new THREE.Object3D();
       for (let i = 0; i < 18; i++) {
         const a = rng() * Math.PI * 2;
         const elev = 0.08 + rng() * 0.28;
-        const s = new THREE.Sprite(cloudMat);
-        s.position.set(Math.cos(a) * 1800, elev * 1800, Math.sin(a) * 1800);
-        s.scale.set(420 + rng() * 480, 160 + rng() * 160, 1);
-        s.renderOrder = -8;
-        this.skyGroup.add(s);
+        const quad = new THREE.PlaneGeometry(420 + rng() * 480, 160 + rng() * 160);
+        facer.position.set(Math.cos(a) * 1800, elev * 1800, Math.sin(a) * 1800);
+        facer.lookAt(0, 0, 0);
+        facer.updateMatrix();
+        parts.push(quad.applyMatrix4(facer.matrix));
       }
+      const clouds = new THREE.Mesh(this.track2(merged(parts)), cloudMat);
+      clouds.renderOrder = -8;
+      clouds.frustumCulled = false;
+      this.skyGroup.add(clouds);
+      this.skyFancy.push(clouds);
     }
 
     if (biome === 'space') {
@@ -2372,7 +2884,7 @@ export class KartScene {
       const planetTex = this.track2(makePlanetTexture());
       const planet = new THREE.Mesh(
         this.track2(new THREE.SphereGeometry(200, 36, 24)),
-        this.track2(new THREE.MeshBasicMaterial({ map: planetTex, fog: false })),
+        this.track2(new THREE.MeshBasicMaterial({ map: planetTex, fog: false, depthWrite: false })),
       );
       planet.position.set(-1100, 460, 900);
       planet.rotation.z = 0.25;
@@ -2386,7 +2898,7 @@ export class KartScene {
       ring.rotation.y = 0.28;
       const moon = new THREE.Mesh(
         this.track2(new THREE.SphereGeometry(62, 24, 16)),
-        this.track2(new THREE.MeshBasicMaterial({ color: '#5de0ff', fog: false })),
+        this.track2(new THREE.MeshBasicMaterial({ color: '#5de0ff', fog: false, depthWrite: false })),
       );
       moon.position.set(1300, 300, -700);
       planet.renderOrder = ring.renderOrder = moon.renderOrder = -8;
@@ -2463,9 +2975,13 @@ export class KartScene {
     if (terrain.mesh) {
       this.disposers.push(() => {
         terrain.mesh!.geometry.dispose();
+        terrain.lowMesh?.geometry.dispose();
         (terrain.mesh!.material as THREE.Material).dispose();
       });
       group.add(terrain.mesh);
+      if (terrain.lowMesh) group.add(terrain.lowMesh);
+      this.terrainMesh = terrain.mesh;
+      this.terrainLowMesh = terrain.lowMesh;
     }
 
     const lowestRoad = Math.min(...track.samples.map((sample) => sample.y));
@@ -2514,7 +3030,11 @@ export class KartScene {
             float w1 = sin(xz.x * 0.075 + uTime * 1.4 + xz.y * 0.03);
             float w2 = cos(xz.y * 0.09 - uTime * 1.15 + xz.x * 0.025);
             float w3 = sin((xz.x - xz.y) * 0.14 + uTime * 1.9);
+            #ifdef LOWQ
+            float swell = 0.5 + 0.25 * sin(xz.x * 0.011 + uTime * 0.3) * cos(xz.y * 0.013 - uTime * 0.2);
+            #else
             float swell = fbm2(xz * 0.014 + vec2(uTime * 0.03, -uTime * 0.02));
+            #endif
             float waveH = (w1 * 0.4 + w2 * 0.35 + w3 * 0.25);
             vec3 nrm = normalize(vec3(
               (cos(xz.x * 0.075 + uTime * 1.4 + xz.y * 0.03) * 0.14 + cos((xz.x - xz.y) * 0.14 + uTime * 1.9) * 0.08),
@@ -2545,6 +3065,9 @@ export class KartScene {
       plane.rotation.x = -Math.PI / 2;
       plane.position.set(terrain.center.x, lowestRoad - 7, terrain.center.z);
       group.add(plane);
+      // Same uniforms object, so the one time update drives both
+      const cheap = this.track2(new THREE.ShaderMaterial({ uniforms: oceanMat.uniforms, vertexShader: oceanMat.vertexShader, fragmentShader: oceanMat.fragmentShader, defines: { LOWQ: 1 } }));
+      this.fluid = { mesh: plane, full: oceanMat, cheap };
     } else if (track.biome === 'lava') {
       const lavaMat = this.track2(new THREE.ShaderMaterial({
         uniforms: {
@@ -2580,8 +3103,12 @@ export class KartScene {
           }
           void main() {
             vec2 p = vWorldPos.xz * 0.022;
+            #ifdef LOWQ
+            float n = vnoise(p * 1.7 + uTime * 0.05) * 0.6 + vnoise(p * 3.4 - uTime * 0.04) * 0.4;
+            #else
             vec2 warp = vec2(fbm2(p + uTime * 0.05), fbm2(p + vec2(5.2, 1.3) - uTime * 0.04));
             float n = fbm2(p + warp * 1.6);
+            #endif
             float crack = 1.0 - smoothstep(0.0, 0.16, abs(n - 0.5));
             float pulse = 0.85 + 0.15 * sin(uTime * 2.2 + n * 10.0);
             vec3 crust = vec3(0.11, 0.05, 0.04);
@@ -2601,6 +3128,8 @@ export class KartScene {
       plane.rotation.x = -Math.PI / 2;
       plane.position.set(terrain.center.x, lowestRoad - 7, terrain.center.z);
       group.add(plane);
+      const cheap = this.track2(new THREE.ShaderMaterial({ uniforms: lavaMat.uniforms, vertexShader: lavaMat.vertexShader, fragmentShader: lavaMat.fragmentShader, defines: { LOWQ: 1 } }));
+      this.fluid = { mesh: plane, full: lavaMat, cheap };
     } else if (track.biome !== 'space') {
       // Plain ground past the terrain edge so the horizon is never a hard line
       const plane = new THREE.Mesh(
@@ -2645,98 +3174,123 @@ export class KartScene {
             emissiveMap: roadTex,
           })
         : new THREE.MeshLambertMaterial({ map: roadTex, emissive: t.glowRoad ? new THREE.Color(t.roadStripeColor) : new THREE.Color('#000000'), emissiveIntensity: t.glowRoad ? 0.1 : 0, emissiveMap: t.glowRoad ? roadTex : null }));
-    const leftRoadGeo = this.track2(dynamicRibbon(track, (_s, b) => {
+    const leftRoadGeo = (dynamicRibbon(track, (_s, b) => {
       const lift = b.upperSide === -1 ? b.upperLift : 0;
       return { offA: -b.halfRoad, offB: -b.dividerHalf, yA: 0.06 + lift, yB: 0.06 + lift, uvA: 0, uvB: 0.5 };
     }, { length: track.totalLength, vScale: 26 }));
-    const rightRoadGeo = this.track2(dynamicRibbon(track, (_s, b) => {
+    const rightRoadGeo = (dynamicRibbon(track, (_s, b) => {
       const lift = b.upperSide === 1 ? b.upperLift : 0;
       return { offA: b.dividerHalf, offB: b.halfRoad, yA: 0.06 + lift, yB: 0.06 + lift, uvA: 0.5, uvB: 1 };
     }, { length: track.totalLength, vScale: 26 }));
-    group.add(new THREE.Mesh(leftRoadGeo, roadMat), new THREE.Mesh(rightRoadGeo, roadMat));
+    group.add(new THREE.Mesh(this.track2(merged([leftRoadGeo, rightRoadGeo])), roadMat));
 
     // Shoulders follow dynamic road/wall bounds and upper-deck elevation
     const shoulderMat = this.track2(new THREE.MeshLambertMaterial({ color: t.shoulder, map: noiseTex }));
-    group.add(new THREE.Mesh(this.track2(dynamicRibbon(track, (_s, b) => {
-      const lift = b.upperSide === -1 ? b.upperLift : 0;
-      return { offA: -b.wallWidth - 2.4, offB: -b.halfRoad, yA: -0.05 + lift, yB: -0.05 + lift };
-    }, { length: track.totalLength, vScale: 14 })), shoulderMat));
-    group.add(new THREE.Mesh(this.track2(dynamicRibbon(track, (_s, b) => {
-      const lift = b.upperSide === 1 ? b.upperLift : 0;
-      return { offA: b.halfRoad, offB: b.wallWidth + 2.4, yA: -0.05 + lift, yB: -0.05 + lift };
-    }, { length: track.totalLength, vScale: 14 })), shoulderMat));
+    group.add(new THREE.Mesh(this.track2(merged([
+      dynamicRibbon(track, (_s, b) => {
+        const lift = b.upperSide === -1 ? b.upperLift : 0;
+        return { offA: -b.wallWidth - 2.4, offB: -b.halfRoad, yA: -0.05 + lift, yB: -0.05 + lift };
+      }, { length: track.totalLength, vScale: 14 }),
+      dynamicRibbon(track, (_s, b) => {
+        const lift = b.upperSide === 1 ? b.upperLift : 0;
+        return { offA: b.halfRoad, offB: b.wallWidth + 2.4, yA: -0.05 + lift, yB: -0.05 + lift };
+      }, { length: track.totalLength, vScale: 14 }),
+    ])), shoulderMat));
 
     if (track.biome === 'space') {
       // Twin glowing undersides split cleanly when the star ribbons diverge
       const underMat = this.track2(new THREE.MeshBasicMaterial({ color: '#5b21b6', side: THREE.DoubleSide, transparent: true, opacity: 0.55 }));
-      group.add(new THREE.Mesh(this.track2(dynamicRibbon(track, (_s, b) => {
-        const lift = b.upperSide === -1 ? b.upperLift : 0;
-        return { offA: -b.wallWidth - 1.6, offB: -b.dividerHalf, yA: -1.6 + lift, yB: -1.6 + lift };
-      }, { length: track.totalLength })), underMat));
-      group.add(new THREE.Mesh(this.track2(dynamicRibbon(track, (_s, b) => {
-        const lift = b.upperSide === 1 ? b.upperLift : 0;
-        return { offA: b.dividerHalf, offB: b.wallWidth + 1.6, yA: -1.6 + lift, yB: -1.6 + lift };
-      }, { length: track.totalLength })), underMat));
+      group.add(new THREE.Mesh(this.track2(merged([
+        dynamicRibbon(track, (_s, b) => {
+          const lift = b.upperSide === -1 ? b.upperLift : 0;
+          return { offA: -b.wallWidth - 1.6, offB: -b.dividerHalf, yA: -1.6 + lift, yB: -1.6 + lift };
+        }, { length: track.totalLength }),
+        dynamicRibbon(track, (_s, b) => {
+          const lift = b.upperSide === 1 ? b.upperLift : 0;
+          return { offA: b.dividerHalf, offB: b.wallWidth + 1.6, yA: -1.6 + lift, yB: -1.6 + lift };
+        }, { length: track.totalLength }),
+      ])), underMat));
     }
 
     // Dynamic curbs & barriers (with real physical openings for hidden shortcuts!)
+    // Curbs, walls and split dividers share one material, so they're merged into one mesh below
     const vertexMat = this.track2(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+    const vertexParts: THREE.BufferGeometry[] = [];
+    const glowParts: THREE.BufferGeometry[] = [];
     const curbA = new THREE.Color(t.curbColorA);
     const curbB = new THREE.Color(t.curbColorB);
     const curbW = 1.9;
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === -1 ? b.upperLift : 0;
       return { inner: -b.halfRoad - curbW, outer: -b.halfRoad + 0.3, yBottom: -0.2 + lift, yTop: 0.2 + lift, active: true };
-    }, curbA, curbB, 2, (s) => isShortcutWallOpening(track, s.progress, -1))), vertexMat));
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    }, curbA, curbB, 2, (s) => isShortcutWallOpening(track, s.progress, -1)));
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === 1 ? b.upperLift : 0;
       return { inner: b.halfRoad - 0.3, outer: b.halfRoad + curbW, yBottom: -0.2 + lift, yTop: 0.2 + lift, active: true };
-    }, curbA, curbB, 2, (s) => isShortcutWallOpening(track, s.progress, 1))), vertexMat));
+    }, curbA, curbB, 2, (s) => isShortcutWallOpening(track, s.progress, 1)));
 
     // Inner split curbs along the central divider
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === -1 ? b.upperLift : 0;
       return { inner: -b.dividerHalf - 0.2, outer: -b.dividerHalf + 1.3, yBottom: -0.2 + lift, yTop: 0.22 + lift, active: b.dividerHalf > 0.4 };
-    }, curbA, curbB, 2, (_s, b) => b.dividerHalf <= 0.35)), vertexMat));
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    }, curbA, curbB, 2, (_s, b) => b.dividerHalf <= 0.35));
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === 1 ? b.upperLift : 0;
       return { inner: b.dividerHalf - 1.3, outer: b.dividerHalf + 0.2, yBottom: -0.2 + lift, yTop: 0.22 + lift, active: b.dividerHalf > 0.4 };
-    }, curbA, curbB, 2, (_s, b) => b.dividerHalf <= 0.35)), vertexMat));
+    }, curbA, curbB, 2, (_s, b) => b.dividerHalf <= 0.35));
 
     const wallA = new THREE.Color(t.wallColor);
     const wallB = wallA.clone().lerp(new THREE.Color(t.wallTop), 0.28);
     const wallH = t.wallHeight;
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === -1 ? b.upperLift : 0;
       return { inner: -b.wallWidth - 1.3, outer: -b.wallWidth, yBottom: -9, yTop: wallH + lift, active: true };
-    }, wallA, wallB, 4, (s) => isShortcutWallOpening(track, s.progress, -1))), vertexMat));
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    }, wallA, wallB, 4, (s) => isShortcutWallOpening(track, s.progress, -1)));
+    vertexParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === 1 ? b.upperLift : 0;
       return { inner: b.wallWidth, outer: b.wallWidth + 1.3, yBottom: -9, yTop: wallH + lift, active: true };
-    }, wallA, wallB, 4, (s) => isShortcutWallOpening(track, s.progress, 1))), vertexMat));
+    }, wallA, wallB, 4, (s) => isShortcutWallOpening(track, s.progress, 1)));
 
     // Bright top rail along barriers (omitted across shortcut openings so the gap is obvious)
     const railMat = this.track2(new THREE.MeshBasicMaterial({ color: t.wallTop, toneMapped: false }));
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    const railParts: THREE.BufferGeometry[] = [];
+    railParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === -1 ? b.upperLift : 0;
       return { inner: -b.wallWidth - 0.85, outer: -b.wallWidth - 0.35, yBottom: wallH + lift - 0.04, yTop: wallH + lift + 0.05, active: true };
-    }, new THREE.Color(t.wallTop), new THREE.Color(t.wallTop), 1, (s) => isShortcutWallOpening(track, s.progress, -1))), railMat));
-    group.add(new THREE.Mesh(this.track2(dynamicBarrier(track, (b) => {
+    }, new THREE.Color(t.wallTop), new THREE.Color(t.wallTop), 1, (s) => isShortcutWallOpening(track, s.progress, -1)));
+    railParts.push(dynamicBarrier(track, (b) => {
       const lift = b.upperSide === 1 ? b.upperLift : 0;
       return { inner: b.wallWidth + 0.35, outer: b.wallWidth + 0.85, yBottom: wallH + lift - 0.04, yTop: wallH + lift + 0.05, active: true };
-    }, new THREE.Color(t.wallTop), new THREE.Color(t.wallTop), 1, (s) => isShortcutWallOpening(track, s.progress, 1))), railMat));
+    }, new THREE.Color(t.wallTop), new THREE.Color(t.wallTop), 1, (s) => isShortcutWallOpening(track, s.progress, 1)));
+
+    group.add(new THREE.Mesh(this.track2(merged(railParts)), railMat));
 
     // Scenery, split dividers/signposts, and hidden shortcuts
     const propMat = this.track2(new THREE.MeshLambertMaterial({ vertexColors: true }));
     const glowMat = this.track2(new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false }));
-    this.lighthouseBeam = buildScenery(track, terrain, group, propMat, glowMat, this.disposers, this.pulseMats, lowestRoad);
-    buildSplitStructures(track, group, propMat, glowMat, this.disposers);
-    buildShortcuts(track, group, glowMat, this.disposers, this.pulseMats);
+    this.lighthouseBeam = buildScenery(track, terrain, group, propMat, glowMat, this.disposers, this.pulseMats, lowestRoad, this.decor);
+    buildSplitStructures(track, group, propMat, this.disposers, vertexParts, glowParts);
+    buildShortcuts(track, group, propMat, this.disposers, this.pulseMats, glowParts);
+    group.add(new THREE.Mesh(this.track2(merged(vertexParts)), vertexMat));
+    if (glowParts.length) group.add(new THREE.Mesh(this.track2(merged(glowParts)), glowMat));
 
     // Shared contact shadow texture & geometry for item boxes, stationary hazards & moving hazards
     this.shadowTex = this.track2(makeBlobTexture('rgba(0,0,0,0.68)', 'rgba(0,0,0,0)'));
     this.shadowGeo = this.track2(new THREE.PlaneGeometry(1, 1));
     this.shadowGeo.rotateX(-Math.PI / 2);
+    const blobShadowMat = (opacity: number) => this.track2(new THREE.MeshBasicMaterial({
+      map: this.shadowTex,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+      toneMapped: false,
+    }));
+    this.bananaShadowMat = blobShadowMat(0.62);
+    this.boxShadowMat = blobShadowMat(0.55);
+    const movingShadowMat = blobShadowMat(0.65);
 
     // Distant flying traffic light streaks in Cyber Metropolis
     if (track.biome === 'city') {
@@ -2788,6 +3342,7 @@ export class KartScene {
     const rampMat = this.track2(new THREE.MeshLambertMaterial({ map: rampTex, side: THREE.DoubleSide, emissive: '#0ea5e9', emissiveIntensity: 0.25 }));
     const RAMP_LEN = 11;
     const RAMP_H = 2.6;
+    const rampParts: THREE.BufferGeometry[] = [];
     for (const ramp of track.ramps) {
       // Built along the road so it sits flush on hills and curves
       const startP = ramp.progress - RAMP_LEN / track.totalLength;
@@ -2827,8 +3382,9 @@ export class KartScene {
       geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
       geo.setIndex(idx);
       geo.computeVertexNormals();
-      group.add(new THREE.Mesh(this.track2(geo), rampMat));
+      rampParts.push(geo);
     }
+    if (rampParts.length) group.add(new THREE.Mesh(this.track2(merged(rampParts)), rampMat));
 
     // Interactive Track Features: boost_ring, mega_ramp, moving_hazard
     const megaTex = this.track2(makeChevronTexture('#fde047', '#00f5ff', '#0c4a6e'));
@@ -2839,28 +3395,17 @@ export class KartScene {
     const ringOuterMat = this.track2(new THREE.MeshBasicMaterial({ color: '#00f5ff', transparent: true, opacity: 0.9, toneMapped: false }));
     const ringInnerMat = this.track2(new THREE.MeshBasicMaterial({ color: '#facc15', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     this.pulseMats.push(ringOuterMat);
-    const starGeo = this.track2(new THREE.OctahedronGeometry(0.95, 0));
-    const starMat = this.track2(new THREE.MeshBasicMaterial({ color: '#fde047', toneMapped: false }));
+    const megaParts: THREE.BufferGeometry[] = [];
+    const pylonParts: THREE.BufferGeometry[] = [];
+    const featM = new THREE.Matrix4();
+    let hazTemplate: ReturnType<typeof buildMovingHazardMesh> | null = null;
 
     for (const feat of track.features) {
       if (feat.kind === 'boost_ring') {
-        const portal = new THREE.Group();
-        portal.position.set(feat.x, feat.y, feat.z);
-        portal.rotation.y = feat.angle;
-        const outer = new THREE.Mesh(this.track2(new THREE.TorusGeometry(5.2, 0.36, 10, 28)), ringOuterMat);
-        outer.position.y = 3.5;
-        const inner = new THREE.Mesh(this.track2(new THREE.TorusGeometry(4.1, 0.22, 8, 20)), ringInnerMat);
-        inner.position.y = 3.5;
-        // Legs reach below the road so they stay planted where the road is banked
-        const pylonGeo = this.track2(new THREE.BoxGeometry(0.9, 4.6, 0.9));
-        const pylonMat = this.track2(new THREE.MeshLambertMaterial({ color: '#0f172a' }));
-        const lp = new THREE.Mesh(pylonGeo, pylonMat);
-        lp.position.set(-5.2, 1.4, 0);
-        const rp = new THREE.Mesh(pylonGeo, pylonMat);
-        rp.position.set(5.2, 1.4, 0);
-        portal.add(outer, inner, lp, rp);
-        group.add(portal);
-        this.boostRings.push({ ring: outer, inner });
+        // Rings are instanced and animated together; legs reach below the road so they stay planted where it's banked
+        this.ringPlaces.push({ x: feat.x, y: feat.y + 3.5, z: feat.z, ry: feat.angle });
+        featM.makeRotationY(feat.angle).setPosition(feat.x, feat.y, feat.z);
+        for (const side of [-1, 1]) pylonParts.push(placed(new THREE.BoxGeometry(0.9, 4.6, 0.9), side * 5.2, 1.4, 0).applyMatrix4(featM));
       } else if (feat.kind === 'mega_ramp') {
         const MEGA_LEN = 14;
         const MEGA_H = 4.2;
@@ -2909,7 +3454,7 @@ export class KartScene {
         geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
         geo.setIndex(idx);
         geo.computeVertexNormals();
-        group.add(new THREE.Mesh(this.track2(geo), megaMat));
+        megaParts.push(geo);
 
         // Floating parabolic aerial star/coin arc above the mega jump trajectory
         for (let k = 1; k <= 6; k++) {
@@ -2919,29 +3464,23 @@ export class KartScene {
           const bArc = getTrackBoundsAt(track, pArc);
           const upperArc = bArc.upperSide !== 0 && Math.sign(centerOff) === bArc.upperSide ? bArc.upperLift : 0;
           const arcY = sArc.y + Math.sin(sArc.bank) * centerOff + upperArc + MEGA_H + Math.sin(arcT * Math.PI) * 9.5;
-          const star = new THREE.Mesh(starGeo, starMat);
-          star.position.set(sArc.x + sArc.nx * centerOff, arcY, sArc.z + sArc.nz * centerOff);
-          group.add(star);
-          this.aerialStars.push(star);
+          this.starPlaces.push(new THREE.Vector3(sArc.x + sArc.nx * centerOff, arcY, sArc.z + sArc.nz * centerOff));
         }
       } else if (feat.kind === 'moving_hazard') {
-        const haz = buildMovingHazardMesh(track.biome, this.disposers);
+        // One set of geometry and materials per track, shared by every patrol
+        if (!hazTemplate) {
+          hazTemplate = buildMovingHazardMesh(track.biome, this.disposers);
+          hazTemplate.spinTarget.name = 'spin';
+          if (hazTemplate.pulsePart) hazTemplate.pulsePart.name = 'pulse';
+        }
+        const clone = hazTemplate.group.clone();
+        const haz = { group: clone, spinTarget: clone.getObjectByName('spin')!, pulsePart: clone.getObjectByName('pulse') };
         const initPos = getMovingHazardPosition(track, feat, 0);
         haz.group.position.set(initPos.x, initPos.y, initPos.z);
         haz.group.rotation.y = initPos.angle;
         group.add(haz.group);
 
-        const shMat = this.track2(new THREE.MeshBasicMaterial({
-          map: this.shadowTex,
-          transparent: true,
-          opacity: 0.65,
-          depthWrite: false,
-          polygonOffset: true,
-          polygonOffsetFactor: -2,
-          polygonOffsetUnits: -2,
-          toneMapped: false,
-        }));
-        const shadow = new THREE.Mesh(this.shadowGeo, shMat);
+        const shadow = new THREE.Mesh(this.shadowGeo, movingShadowMat);
         shadow.scale.set(5.4, 1, 5.4);
         shadow.position.set(initPos.x, initPos.y + 0.12, initPos.z);
         shadow.renderOrder = 2;
@@ -2957,6 +3496,23 @@ export class KartScene {
           facing: 1,
         });
       }
+    }
+    if (megaParts.length) group.add(new THREE.Mesh(this.track2(merged(megaParts)), megaMat));
+    if (pylonParts.length) group.add(new THREE.Mesh(this.track2(merged(pylonParts)), this.track2(new THREE.MeshLambertMaterial({ color: '#0f172a' }))));
+    if (this.ringPlaces.length) {
+      this.ringOuter = this.track2(new THREE.InstancedMesh(this.track2(new THREE.TorusGeometry(5.2, 0.36, 10, 28)), ringOuterMat, this.ringPlaces.length));
+      this.ringInner = this.track2(new THREE.InstancedMesh(this.track2(new THREE.TorusGeometry(4.1, 0.22, 8, 20)), ringInnerMat, this.ringPlaces.length));
+      this.ringOuter.frustumCulled = this.ringInner.frustumCulled = false;
+      group.add(this.ringOuter, this.ringInner);
+    }
+    if (this.starPlaces.length) {
+      this.starMesh = this.track2(new THREE.InstancedMesh(
+        this.track2(new THREE.OctahedronGeometry(0.95, 0)),
+        this.track2(new THREE.MeshBasicMaterial({ color: '#fde047', toneMapped: false })),
+        this.starPlaces.length,
+      ));
+      this.starMesh.frustumCulled = false;
+      group.add(this.starMesh);
     }
 
     // Item boxes share one instanced mesh; the slots are animated each frame
@@ -2992,8 +3548,9 @@ export class KartScene {
       this.itemBoxShadowMesh.setMatrixAt(i, this.dummy.matrix);
     }
     track.itemBoxes.forEach((b, index) => {
-      this.itemBoxSlots.set(b.id, { index, x: b.x, y: b.y, z: b.z, scale: 1, active: true });
+      this.itemBoxSlots.set(b.id, { index, x: b.x, y: b.y, z: b.z, scale: 1, active: true, seen: 0 });
     });
+    for (let i = maxBoxes - 1; i >= track.itemBoxes.length; i--) this.freeBoxSlots.push(i);
     group.add(this.itemBoxMesh, this.itemBoxShadowMesh);
 
     // Spinning 3D gold coins
@@ -3088,12 +3645,14 @@ export class KartScene {
     gantry.rotation.y = start.angle;
     const pillarDist = wall + 2.6;
     const accent = this.track.theme.accentColor;
-    const pillarGeo = this.track2(new THREE.BoxGeometry(1.8, 16, 1.8));
     const pillarMat = this.track2(new THREE.MeshLambertMaterial({ color: '#1f2937' }));
-    const lp = new THREE.Mesh(pillarGeo, pillarMat);
-    lp.position.set(-pillarDist, 8, 0);
-    const rp = new THREE.Mesh(pillarGeo, pillarMat);
-    rp.position.set(pillarDist, 8, 0);
+    const beamW = pillarDist * 2 + 2;
+    // Pillars and beam in one mesh, both banner faces in another
+    const frameGeo = this.track2(merged([
+      placed(new THREE.BoxGeometry(1.8, 16, 1.8), -pillarDist, 8, 0),
+      placed(new THREE.BoxGeometry(1.8, 16, 1.8), pillarDist, 8, 0),
+      placed(new THREE.BoxGeometry(beamW, 4, 1.56), 0, 15, 0),
+    ]));
     const beamTex = this.track2(canvasTexture(1024, (ctx, w, h) => {
       const g = ctx.createLinearGradient(0, 0, w, 0);
       g.addColorStop(0, accent);
@@ -3107,30 +3666,33 @@ export class KartScene {
       ctx.fillStyle = '#ffffff';
       ctx.fillText(`🏁  ${track.name.toUpperCase()}  🏁`, w / 2, h / 2 + 4);
     }, 128));
-    const beam = new THREE.Mesh(
-      this.track2(new THREE.BoxGeometry(pillarDist * 2 + 2, 4, 1.6)),
-      [
-        pillarMat,
-        pillarMat,
-        pillarMat,
-        pillarMat,
-        this.track2(new THREE.MeshBasicMaterial({ map: beamTex, toneMapped: false })),
-        // The back face is what you see when approaching the line from behind
-        this.track2(new THREE.MeshBasicMaterial({ map: beamTex, toneMapped: false })),
-      ],
+    // The back face is what you see when approaching the line from behind
+    const bannerGeo = this.track2(merged([
+      placed(new THREE.PlaneGeometry(beamW, 4), 0, 15, 0.8),
+      placed(new THREE.PlaneGeometry(beamW, 4), 0, 15, -0.8, { ry: Math.PI }),
+    ]));
+    gantry.add(
+      new THREE.Mesh(frameGeo, pillarMat),
+      new THREE.Mesh(bannerGeo, this.track2(new THREE.MeshBasicMaterial({ map: beamTex, toneMapped: false }))),
     );
-    beam.position.set(0, 15, 0);
-    gantry.add(lp, rp, beam);
 
-    // Countdown lights, on the side of the beam facing the grid
-    const lightGeo = this.track2(new THREE.SphereGeometry(1, 16, 12));
+    // Countdown lights, on the side of the beam facing the grid: one instanced mesh, coloured per bulb
+    const bulbs = this.track2(new THREE.InstancedMesh(
+      this.track2(new THREE.SphereGeometry(1, 16, 12)),
+      this.track2(new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false })),
+      3,
+    ));
     for (let i = 0; i < 3; i++) {
-      const mat = this.track2(new THREE.MeshBasicMaterial({ color: '#2b3244', toneMapped: false }));
-      const bulb = new THREE.Mesh(lightGeo, mat);
-      bulb.position.set((i - 1) * 3.2, 11.6, -0.2);
-      gantry.add(bulb);
-      this.gantryLights.push(mat);
+      this.dummy.position.set((i - 1) * 3.2, 11.6, -0.2);
+      this.dummy.rotation.set(0, 0, 0);
+      this.dummy.scale.setScalar(1);
+      this.dummy.updateMatrix();
+      bulbs.setMatrixAt(i, this.dummy.matrix);
+      bulbs.setColorAt(i, COL.lightOff);
     }
+    bulbs.frustumCulled = false;
+    gantry.add(bulbs);
+    this.gantryBulbs = bulbs;
     group.add(gantry);
 
     // Grandstands with a crowd, wherever there's room beside the straight
@@ -3152,6 +3714,8 @@ export class KartScene {
     crowd.repeat.set(4, 1);
     const crowdMat = this.track2(new THREE.MeshLambertMaterial({ map: crowd }));
     const roofMat = this.track2(new THREE.MeshLambertMaterial({ color: accent }));
+    const seatParts: THREE.BufferGeometry[] = [];
+    const roofParts: THREE.BufferGeometry[] = [];
     for (const side of [-1, 1]) {
       const s = sampleTrackAtProgress(track, 1 - 26 / track.totalLength);
       const standDist = wall + 13;
@@ -3166,23 +3730,41 @@ export class KartScene {
         }
       }
       if (!clear) continue;
-      const stand = new THREE.Group();
+      // Both stands go into one seats mesh and one roof mesh, baked into world space
+      const stand = new THREE.Object3D();
       stand.position.set(cx, s.y - 1, cz);
       stand.rotation.y = s.angle;
-      const seats = new THREE.Mesh(this.track2(new THREE.PlaneGeometry(52, 18)), crowdMat);
+      stand.updateMatrix();
+      const seats = new THREE.Object3D();
       // Local +X is the road's left, so a stand on the right (+n) faces +X
       seats.rotation.set(0, side > 0 ? Math.PI / 2 : -Math.PI / 2, 0);
       seats.rotateX(-0.62);
       seats.position.set(-side * 3, 7, 0);
-      const roof = new THREE.Mesh(this.track2(new THREE.BoxGeometry(18, 0.8, 54)), roofMat);
+      seats.updateMatrix();
+      seatParts.push(new THREE.PlaneGeometry(52, 18).applyMatrix4(seats.matrix).applyMatrix4(stand.matrix));
+      const roof = new THREE.Object3D();
       roof.position.set(-side * 4, 15.5, 0);
       roof.rotation.z = -side * 0.08;
-      stand.add(seats, roof);
-      group.add(stand);
+      roof.updateMatrix();
+      roofParts.push(new THREE.BoxGeometry(18, 0.8, 54).applyMatrix4(roof.matrix).applyMatrix4(stand.matrix));
+    }
+    if (seatParts.length) {
+      group.add(new THREE.Mesh(this.track2(merged(seatParts)), crowdMat), new THREE.Mesh(this.track2(merged(roofParts)), roofMat));
     }
   }
 
   // ─── Karts ─────────────────────────────────────────────────────────────────
+
+  /** Kart parts that don't depend on the driver: built once per scene and shared by every kart. */
+  private kartShared<T extends { dispose: () => void }>(key: string, make: () => T): T {
+    let res = this.sharedKartRes.get(key) as T | undefined;
+    if (!res) {
+      res = make();
+      this.sharedKartRes.set(key, res);
+      this.track2(res);
+    }
+    return res;
+  }
 
   private createKart(k: SnapKart): KartVisual {
     const root = new THREE.Group();
@@ -3193,22 +3775,24 @@ export class KartScene {
       disposables.push(r);
       return r;
     };
+    const style = WHEEL_SPECS[k.kartStyle] ? k.kartStyle : 'classic';
     const baseColor = new THREE.Color(k.color);
+    // Per kart only what changes per kart (paint, lights that flash); the rest is shared
     const bodyMat = keep(new THREE.MeshPhongMaterial({ color: baseColor.clone(), shininess: 95, specular: new THREE.Color('#ffffff'), side: THREE.DoubleSide }));
-    const trimMat = keep(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 85, specular: new THREE.Color('#e2e8f0') }));
+    const trimMat = this.kartShared('trimMat', () => new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 85, specular: new THREE.Color('#e2e8f0') }));
 
-    const body = new THREE.Mesh(keep(kartBodyGeometry(k.kartStyle)), bodyMat);
-    const trim = new THREE.Mesh(keep(kartTrimGeometry(k.kartStyle, k.sparksColor)), trimMat);
+    const body = new THREE.Mesh(this.kartShared(`body-${style}`, () => kartBodyGeometry(style)), bodyMat);
+    const trim = new THREE.Mesh(keep(kartTrimGeometry(style, k.sparksColor)), trimMat);
     chassisGroup.add(body, trim);
 
     // LED Brake / Tail lights
     const brakeLightMat = keep(new THREE.MeshBasicMaterial({ color: '#551111', toneMapped: false }));
-    const brakeLights = new THREE.Mesh(keep(brakeLightGeometry(k.kartStyle)), brakeLightMat);
+    const brakeLights = new THREE.Mesh(this.kartShared(`brake-${style}`, () => brakeLightGeometry(style)), brakeLightMat);
     chassisGroup.add(brakeLights);
 
     // Exhaust tip rev glow
     const exhaustGlowMat = keep(new THREE.MeshBasicMaterial({ color: '#ff8a1f', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    const exhaustGlow = new THREE.Mesh(keep(exhaustGlowGeometry()), exhaustGlowMat);
+    const exhaustGlow = new THREE.Mesh(this.kartShared('exhaust', exhaustGlowGeometry), exhaustGlowMat);
     exhaustGlow.visible = false;
     chassisGroup.add(exhaustGlow);
 
@@ -3227,7 +3811,7 @@ export class KartScene {
     driverUpper.position.set(0, 1.05, -0.22);
     chassisGroup.add(driverUpper);
 
-    const torso = new THREE.Mesh(keep(new THREE.CapsuleGeometry(0.38, 0.42, 3, 8)), bodyMat);
+    const torso = new THREE.Mesh(this.kartShared('torso', () => new THREE.CapsuleGeometry(0.38, 0.42, 3, 8)), bodyMat);
     torso.position.set(0, 0.25, 0);
     const shoulderGeo = keep(merged([
       colored(placed(new THREE.BoxGeometry(1.06, 0.26, 0.42), 0, 0.46, 0), k.color),
@@ -3258,21 +3842,23 @@ export class KartScene {
     const tagTex = keep(makeNameTagTexture(k.name, k.color, k.isBot));
     const tagMat = keep(new THREE.SpriteMaterial({ map: tagTex, transparent: true, toneMapped: false, depthWrite: false, fog: false }));
     const tag = new THREE.Sprite(tagMat);
+    const tagW = k.isBot ? 4.3 : 5.6;
+    const tagH = k.isBot ? 1.08 : 1.4;
     tag.position.set(0, 4.15, 0);
-    tag.scale.set(k.isBot ? 4.3 : 5.6, k.isBot ? 1.08 : 1.4, 1);
+    tag.scale.set(tagW, tagH, 1);
     root.add(tag);
 
     // Wheels
-    const spec = WHEEL_SPECS[k.kartStyle] || WHEEL_SPECS.classic;
-    const wheelMat = keep(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 55, specular: new THREE.Color('#ffffff') }));
-    const wheelGeo = keep(wheelGeometry(spec.r, spec.w));
+    const spec = WHEEL_SPECS[style];
+    const wheelMat = this.kartShared('wheelMat', () => new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 55, specular: new THREE.Color('#ffffff') }));
+    const wheelGeo = this.kartShared(`wheel-${style}`, () => wheelGeometry(spec.r, spec.w));
     const frontL = new THREE.Mesh(wheelGeo, wheelMat);
     frontL.position.set(spec.front[0], spec.front[1], spec.front[2]);
     const frontR = new THREE.Mesh(wheelGeo, wheelMat);
     frontR.position.set(-spec.front[0], spec.front[1], spec.front[2]);
     frontL.rotation.order = 'YXZ';
     frontR.rotation.order = 'YXZ';
-    const rearGeo = keep(merged([
+    const rearGeo = this.kartShared(`rear-${style}`, () => merged([
       placed(wheelGeometry(spec.r * 1.08, spec.w * 1.15), spec.rear[0], 0, 0),
       placed(wheelGeometry(spec.r * 1.08, spec.w * 1.15), -spec.rear[0], 0, 0),
     ]));
@@ -3281,9 +3867,8 @@ export class KartScene {
     chassisGroup.add(frontL, frontR, rear);
 
     // Contact shadow placed directly in scene at road height (immune to trick flips, crisp polygonOffset)
-    const shadowTex = keep(makeBlobTexture());
-    const shadowGeo = keep(new THREE.PlaneGeometry(5.5, 6.3));
-    shadowGeo.rotateX(-Math.PI / 2);
+    const shadowTex = this.kartShared('shadowTex', () => makeBlobTexture());
+    const shadowGeo = this.kartShared('shadowGeo', () => new THREE.PlaneGeometry(5.5, 6.3).rotateX(-Math.PI / 2));
     const shadowMat = keep(new THREE.MeshBasicMaterial({
       map: shadowTex,
       transparent: true,
@@ -3306,18 +3891,18 @@ export class KartScene {
         return g.toNonIndexed();
       });
       parts.forEach((g) => g.deleteAttribute('uv'));
-      return keep(merged(parts));
+      return merged(parts);
     };
     const flameOuterMat = keep(new THREE.MeshBasicMaterial({ color: '#ff8a1f', transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    const flameOuter = new THREE.Mesh(makeFlameGeo(0.42, 2.7, -3.45), flameOuterMat);
+    const flameOuter = new THREE.Mesh(this.kartShared('flameOuter', () => makeFlameGeo(0.42, 2.7, -3.45)), flameOuterMat);
     flameOuter.visible = false;
-    const flameInnerMat = keep(new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
-    const flameInner = new THREE.Mesh(makeFlameGeo(0.21, 1.85, -3.1), flameInnerMat);
+    const flameInnerMat = this.kartShared('flameInnerMat', () => new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.96, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
+    const flameInner = new THREE.Mesh(this.kartShared('flameInner', () => makeFlameGeo(0.21, 1.85, -3.1)), flameInnerMat);
     flameInner.visible = false;
     chassisGroup.add(flameOuter, flameInner);
 
-    // Star / shell-warning aura
-    const auraTex = keep(makeBlobTexture('rgba(255,255,255,0.7)', 'rgba(255,255,255,0)'));
+    // Rainbow Rush glow and incoming-Seeker warning aura
+    const auraTex = this.kartShared('auraTex', () => makeBlobTexture('rgba(255,255,255,0.7)', 'rgba(255,255,255,0)'));
     const auraMat = keep(new THREE.SpriteMaterial({ map: auraTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
     const aura = new THREE.Sprite(auraMat);
     aura.position.y = 1.2;
@@ -3325,28 +3910,27 @@ export class KartScene {
     aura.visible = false;
     root.add(aura);
 
-    // Expanding sonic ring for Super Horn / honk
-    const hornGeo = keep(new THREE.TorusGeometry(1, 0.09, 6, 32));
-    hornGeo.rotateX(Math.PI / 2);
+    // Expanding sonic ring for a Shockwave blast or a honk
+    const hornGeo = this.kartShared('hornGeo', () => new THREE.TorusGeometry(1, 0.09, 6, 32).rotateX(Math.PI / 2));
     const hornRingMat = keep(new THREE.MeshBasicMaterial({ color: '#d946ef', transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false }));
     const hornRing = new THREE.Mesh(hornGeo, hornRingMat);
     hornRing.position.set(0, 1.4, 0);
     hornRing.visible = false;
     root.add(hornRing);
 
-    // Real 3D trailing held item behind the rear bumper
+    // Real 3D trailing held item behind the rear bumper (geometry and material swapped in from the shared item assets)
     const heldItemAnchor = new THREE.Group();
     heldItemAnchor.position.set(0, 1.15, -2.9);
     heldItemAnchor.visible = false;
-    const heldItemMesh = new THREE.Mesh(new THREE.BufferGeometry(), keep(new THREE.MeshBasicMaterial()));
+    const heldItemMesh = new THREE.Mesh(keep(new THREE.BufferGeometry()), keep(new THREE.MeshBasicMaterial()));
     heldItemAnchor.add(heldItemMesh);
     root.add(heldItemAnchor);
 
-    if (k.kartStyle === 'cyber') {
-      const glowTex = keep(makeBlobTexture('rgba(255,255,255,0.8)', 'rgba(255,255,255,0)'));
-      const g = keep(new THREE.PlaneGeometry(5, 6));
-      g.rotateX(-Math.PI / 2);
-      const under = new THREE.Mesh(g, keep(new THREE.MeshBasicMaterial({ map: glowTex, color: k.sparksColor, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
+    let under: THREE.Mesh | null = null;
+    if (style === 'cyber') {
+      const glowTex = this.kartShared('underTex', () => makeBlobTexture('rgba(255,255,255,0.8)', 'rgba(255,255,255,0)'));
+      const g = this.kartShared('underGeo', () => new THREE.PlaneGeometry(5, 6).rotateX(-Math.PI / 2));
+      under = new THREE.Mesh(g, keep(new THREE.MeshBasicMaterial({ map: glowTex, color: k.sparksColor, transparent: true, opacity: 0.75, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false })));
       under.position.y = 0.09;
       under.renderOrder = 3;
       chassisGroup.add(under);
@@ -3358,19 +3942,27 @@ export class KartScene {
       chassisGroup,
       bodyMat,
       baseColor,
+      trim,
+      brakeLights,
       brakeLightMat,
       exhaustGlow,
       exhaustGlowMat,
       steerWheel,
       driverUpper,
+      torso,
+      shoulders,
       leftArm,
       rightArm,
+      under,
       frontL,
       frontR,
       rear,
       head,
       tag,
       tagMat,
+      tagW,
+      tagH,
+      lod: 0,
       shadow,
       shadowMat,
       flameOuter,
@@ -3413,6 +4005,25 @@ export class KartScene {
     };
   }
 
+  /**
+   * Kart detail for one camera: 0 full, 1 drops the driver's arms, steering wheel and lights,
+   * 2 also drops the trim and torso (the emoji head, body and wheels stay).
+   */
+  private setKartLod(v: KartVisual, lod: number) {
+    if (v.lod === lod) return;
+    v.lod = lod;
+    const near = lod === 0;
+    v.steerWheel.visible = near;
+    v.leftArm.visible = near;
+    v.rightArm.visible = near;
+    v.brakeLights.visible = near;
+    if (v.under) v.under.visible = near;
+    const mid = lod < 2;
+    v.trim.visible = mid;
+    v.torso.visible = mid;
+    v.shoulders.visible = mid;
+  }
+
   private heldItemAsset(item: KartItemType): { geo: THREE.BufferGeometry; mat: THREE.Material } {
     const cached = this.heldItemAssets.get(item);
     if (cached) return cached;
@@ -3428,11 +4039,13 @@ export class KartScene {
       case 'spiny_shell':
       case 'banana':
       case 'fake_box': {
+        // Same model as the one on the track, shrunk
         const haz = this.hazardAsset(item);
         geo = haz.geo.clone();
         const s = item === 'fake_box' ? 0.44 : item === 'spiny_shell' ? 0.48 : item === 'banana' ? 0.72 : 0.62;
         geo.scale(s, s, s);
         if (item === 'banana') geo.translate(0, -0.5, 0);
+        if (item === 'green_shell' || item === 'red_shell') geo.translate(0, -0.4, 0);
         mat = haz.mat;
         this.disposers.push(() => geo.dispose());
         const entry = { geo, mat };
@@ -3441,50 +4054,56 @@ export class KartScene {
       }
       case 'mushroom':
       case 'golden_mushroom': {
-        const isGold = item === 'golden_mushroom';
-        const capCol = isGold ? '#facc15' : '#ef4444';
-        const spotCol = isGold ? '#fef9c3' : '#ffffff';
+        // Nitro Can (red) / Overdrive (gold and chrome): a pressurised canister with a valve and nozzle
+        const gold = item === 'golden_mushroom';
+        const shell = gold ? '#facc15' : '#dc2626';
+        const trim = gold ? '#e2e8f0' : '#f8fafc';
+        const metal = '#cbd5e1';
         const parts: THREE.BufferGeometry[] = [
-          colored(placed(new THREE.CylinderGeometry(0.32, 0.4, 0.55, 10), 0, -0.25, 0), '#fef3c7'),
-          colored(placed(new THREE.SphereGeometry(0.68, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.58), 0, 0.02, 0), capCol),
+          colored(placed(new THREE.CylinderGeometry(0.36, 0.36, 0.95, 14), 0, 0, 0), shell),
+          colored(placed(new THREE.SphereGeometry(0.36, 14, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.475, 0), shell),
+          colored(placed(new THREE.CylinderGeometry(0.38, 0.38, 0.1, 14), 0, -0.46, 0), metal),
+          colored(placed(new THREE.CylinderGeometry(0.372, 0.372, 0.16, 14), 0, 0.12, 0), trim),
+          colored(placed(new THREE.CylinderGeometry(0.11, 0.13, 0.24, 8), 0, 0.88, 0), metal),
+          colored(placed(new THREE.BoxGeometry(0.44, 0.07, 0.08), 0, 1.0, 0), gold ? '#f8fafc' : '#1f2937'),
+          colored(placed(new THREE.CylinderGeometry(0.05, 0.075, 0.32, 8), 0, 0.84, 0.2, { rx: Math.PI / 2 }), '#94a3b8'),
+          colored(placed(new THREE.CylinderGeometry(0.11, 0.11, 0.04, 12), 0, -0.2, 0.36, { rx: Math.PI / 2 }), '#ffffff'),
         ];
-        for (let i = 0; i < 4; i++) {
-          const a = (i / 4) * Math.PI * 2;
-          parts.push(colored(placed(new THREE.SphereGeometry(0.18, 6, 5), Math.cos(a) * 0.46, 0.34, Math.sin(a) * 0.46), spotCol));
-        }
-        parts.push(colored(placed(new THREE.SphereGeometry(0.2, 6, 5), 0, 0.62, 0), spotCol));
-        if (isGold) {
-          for (let i = 0; i < 4; i++) {
-            const a = (i / 4) * Math.PI * 2 + 0.4;
-            parts.push(colored(placed(new THREE.ConeGeometry(0.12, 0.3, 5), Math.cos(a) * 0.28, 0.72, Math.sin(a) * 0.28), '#fde047'));
-          }
+        if (gold) {
+          parts.push(
+            colored(placed(new THREE.CylinderGeometry(0.372, 0.372, 0.06, 14), 0, -0.3, 0), trim),
+            colored(placed(new THREE.CylinderGeometry(0.372, 0.372, 0.06, 14), 0, 0.34, 0), trim),
+          );
         }
         geo = merged(parts);
-        mat = phong(isGold ? '#eab308' : '#000000', isGold ? 0.28 : 0);
+        mat = phong(gold ? '#eab308' : '#000000', gold ? 0.4 : 0);
         break;
       }
       case 'star': {
-        const shape = new THREE.Shape();
-        for (let i = 0; i < 10; i++) {
-          const r = i % 2 === 0 ? 0.78 : 0.36;
-          const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
-          const x = Math.cos(a) * r;
-          const y = Math.sin(a) * r;
-          if (i === 0) shape.moveTo(x, y);
-          else shape.lineTo(x, y);
+        // Rainbow Rush: a faceted prism orb, every face a different hue, with a white orbit ring
+        const orb = new THREE.IcosahedronGeometry(0.62, 0);
+        orb.deleteAttribute('uv');
+        const n = orb.getAttribute('position').count;
+        const cols = new Float32Array(n * 3);
+        const c = new THREE.Color();
+        for (let tri = 0; tri < n / 3; tri++) {
+          c.setHSL((tri / (n / 3)) % 1, 0.9, 0.62);
+          for (let k = 0; k < 3; k++) cols.set([c.r, c.g, c.b], (tri * 3 + k) * 3);
         }
-        shape.closePath();
-        const raw = new THREE.ExtrudeGeometry(shape, { depth: 0.24, bevelEnabled: true, bevelThickness: 0.08, bevelSize: 0.06, bevelSegments: 1 });
-        raw.translate(0, 0, -0.12);
-        geo = colored(raw, '#fde047');
-        mat = phong('#facc15', 0.45);
+        orb.setAttribute('color', new THREE.BufferAttribute(cols, 3));
+        geo = merged([orb, colored(placed(new THREE.TorusGeometry(0.82, 0.05, 6, 24), 0, 0, 0, { rx: 1.2 }), '#ffffff')]);
+        mat = new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 120, specular: '#ffffff', emissive: '#ffffff', emissiveIntensity: 0.18, flatShading: true });
         break;
       }
       case 'super_horn': {
+        // Shockwave: a megaphone
         geo = merged([
-          colored(placed(new THREE.CylinderGeometry(0.55, 0.2, 0.9, 12), 0, 0.1, 0.08, { rx: Math.PI / 2 - 0.15 }), '#9333ea'),
-          colored(placed(new THREE.TorusGeometry(0.55, 0.08, 6, 14), 0, 0.17, 0.52), '#facc15'),
-          colored(placed(new THREE.CylinderGeometry(0.1, 0.12, 0.42, 8), 0, -0.22, -0.05), '#e2e8f0'),
+          colored(placed(new THREE.CylinderGeometry(0.5, 0.16, 0.85, 14), 0, 0.1, 0.1, { rx: Math.PI / 2 }), '#9333ea'),
+          colored(placed(new THREE.TorusGeometry(0.5, 0.07, 6, 16), 0, 0.1, 0.52), '#facc15'),
+          colored(placed(new THREE.CylinderGeometry(0.44, 0.44, 0.02, 14), 0, 0.1, 0.5, { rx: Math.PI / 2 }), '#1e1b4b'),
+          colored(placed(new THREE.CylinderGeometry(0.18, 0.18, 0.14, 10), 0, 0.1, -0.36, { rx: Math.PI / 2 }), '#e2e8f0'),
+          colored(placed(new THREE.BoxGeometry(0.12, 0.42, 0.14), 0, -0.22, -0.12, { rx: 0.25 }), '#1f2937'),
+          colored(placed(new THREE.BoxGeometry(0.06, 0.12, 0.06), 0, -0.1, 0.0), '#facc15'),
         ]);
         mat = phong('#a855f7', 0.25);
         break;
@@ -3531,19 +4150,23 @@ export class KartScene {
       v.tLat = k.lateralOffset;
       v.data = k;
     }
-    for (const e of snap.events || []) {
-      if (e.id <= this.lastEventId) continue;
-      this.lastEventId = e.id;
-      this.handleEvent(e);
-      this.onEvent?.(e);
+    if (snap.events) {
+      for (const e of snap.events) {
+        if (e.id <= this.lastEventId) continue;
+        this.lastEventId = e.id;
+        this.handleEvent(e);
+        this.onEvent?.(e);
+      }
     }
+    this.syncTick++;
     this.syncHazards(snap.hazards);
     this.syncItemBoxes(snap.itemBoxes);
-    this.syncCoins(snap.coins || []);
+    if (snap.coins) this.syncCoins(snap.coins);
   }
 
   private burst(pool: ParticlePool, x: number, y: number, z: number, count: number, speed: number, color: THREE.ColorRepresentation | (() => THREE.ColorRepresentation), size: number, life: number, gravity = 18, upBias = 0.6) {
-    for (let i = 0; i < count; i++) {
+    const n = Math.ceil(count * this.particleScale);
+    for (let i = 0; i < n; i++) {
       const a = this.rng() * Math.PI * 2;
       const up = this.rng();
       const sp = speed * (0.4 + this.rng() * 0.6);
@@ -3677,11 +4300,6 @@ export class KartScene {
   private hazardAsset(kind: SnapHazard['kind']): { geo: THREE.BufferGeometry; mat: THREE.Material } {
     const key = kind;
     if (!this.hazardGeos[key]) {
-      const shell = (dome: string, rim: string) => merged([
-        colored(placed(new THREE.SphereGeometry(1.15, 12, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.2, 0), dome),
-        colored(placed(new THREE.CylinderGeometry(1.3, 1.2, 0.4, 14), 0, 0.15, 0), rim),
-        colored(placed(new THREE.SphereGeometry(0.34, 6, 5), 0, 1.2, 0), rim),
-      ]);
       let geo: THREE.BufferGeometry;
       let mat: THREE.Material;
       const phong = () => new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 80 });
@@ -3693,48 +4311,64 @@ export class KartScene {
           ]);
           mat = phong();
           break;
-        case 'red_shell':
-          geo = shell('#ef2b2b', '#fff4e0');
-          mat = phong();
-          break;
-        case 'spiny_shell': {
-          const parts = [
-            colored(placed(new THREE.SphereGeometry(1.5, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0, 0), '#1d6fe0'),
-            colored(placed(new THREE.CylinderGeometry(1.65, 1.5, 0.4, 16), 0, 0, 0), '#ffffff'),
-            colored(placed(new THREE.BoxGeometry(2.8, 0.1, 0.9), 2.2, 0.3, 0, { rz: 0.3 }), '#f0f6ff'),
-            colored(placed(new THREE.BoxGeometry(2.8, 0.1, 0.9), -2.2, 0.3, 0, { rz: -0.3 }), '#f0f6ff'),
+        case 'red_shell': {
+          // Seeker Drone: a small red quad-rotor with a yellow sensor eye, nose toward +z
+          const parts: THREE.BufferGeometry[] = [
+            colored(placed(new THREE.SphereGeometry(0.7, 12, 8), 0, 1.0, 0, { sx: 1.1, sy: 0.55, sz: 1.3 }), '#ef2b2b'),
+            colored(placed(new THREE.SphereGeometry(0.42, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 1.22, -0.1), '#1f2937'),
+            colored(placed(new THREE.SphereGeometry(0.2, 8, 6), 0, 1.0, 0.86), '#fde047'),
+            colored(placed(new THREE.BoxGeometry(2.6, 0.12, 0.16), 0, 1.02, 0, { ry: Math.PI / 4 }), '#374151'),
+            colored(placed(new THREE.BoxGeometry(2.6, 0.12, 0.16), 0, 1.02, 0, { ry: -Math.PI / 4 }), '#374151'),
           ];
-          for (let i = 0; i < 6; i++) {
-            const a = (i / 6) * Math.PI * 2;
-            parts.push(colored(placed(new THREE.ConeGeometry(0.28, 0.9, 6), Math.cos(a) * 0.9, 1.1, Math.sin(a) * 0.9, { rx: Math.sin(a) * 0.6, rz: -Math.cos(a) * 0.6 }), '#ffffff'));
+          for (const [sx, sz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+            const x = sx * 0.92;
+            const z = sz * 0.92;
+            parts.push(
+              colored(placed(new THREE.TorusGeometry(0.5, 0.07, 6, 16), x, 1.12, z, { rx: Math.PI / 2 }), '#fff4e0'),
+              colored(placed(new THREE.BoxGeometry(0.86, 0.03, 0.1), x, 1.16, z, { ry: 0.5 }), '#cbd5e1'),
+              colored(placed(new THREE.BoxGeometry(0.86, 0.03, 0.1), x, 1.16, z, { ry: 0.5 + Math.PI / 2 }), '#cbd5e1'),
+              colored(placed(new THREE.CylinderGeometry(0.08, 0.08, 0.16, 6), x, 1.08, z), '#111827'),
+            );
           }
-          parts.push(colored(placed(new THREE.ConeGeometry(0.3, 1, 6), 0, 1.8, 0), '#ffffff'));
           geo = merged(parts);
           mat = phong();
           break;
         }
+        case 'spiny_shell': {
+          // Comet Strike: a glowing blue comet, head forward (+z) and a flame tail with fins behind
+          geo = merged([
+            colored(placed(new THREE.IcosahedronGeometry(1.0, 1), 0, 0, 0.4), '#e0f7ff'),
+            colored(placed(new THREE.ConeGeometry(1.0, 3.4, 10), 0, 0, -1.3, { rx: -Math.PI / 2 }), '#38bdf8'),
+            colored(placed(new THREE.ConeGeometry(0.62, 2.4, 8), 0, 0, -0.9, { rx: -Math.PI / 2, sx: 1.05, sz: 1.05 }), '#a5f3fc'),
+            colored(placed(new THREE.ConeGeometry(0.42, 2.0, 4), 0.78, 0, -1.2, { rx: -Math.PI / 2, rz: 0, sz: 0.28 }), '#2563eb'),
+            colored(placed(new THREE.ConeGeometry(0.42, 2.0, 4), -0.78, 0, -1.2, { rx: -Math.PI / 2, sz: 0.28 }), '#2563eb'),
+            colored(placed(new THREE.ConeGeometry(0.42, 2.0, 4), 0, 0.78, -1.2, { rx: -Math.PI / 2, sx: 0.28 }), '#22d3ee'),
+            colored(placed(new THREE.ConeGeometry(0.42, 2.0, 4), 0, -0.78, -1.2, { rx: -Math.PI / 2, sx: 0.28 }), '#22d3ee'),
+          ]);
+          mat = new THREE.MeshBasicMaterial({ vertexColors: true, toneMapped: false });
+          break;
+        }
         case 'fake_box': {
           geo = new THREE.BoxGeometry(3.0, 3.0, 3.0);
-          // Nearly passes for a real box, but it's upside-down and a shade too red
+          // Decoy Box: passes for an item box at a glance, but its colours run backwards and it says '!'
           const tex = canvasTexture(128, (ctx, w, h) => {
             const g = ctx.createLinearGradient(0, 0, w, h);
-            g.addColorStop(0, '#ff5a7a');
-            g.addColorStop(0.5, '#ffb02e');
+            g.addColorStop(0, '#1fd9ff');
+            g.addColorStop(0.33, '#3bf06b');
+            g.addColorStop(0.66, '#ffe11f');
             g.addColorStop(1, '#ff4fd8');
             ctx.fillStyle = g;
             ctx.fillRect(0, 0, w, h);
             ctx.strokeStyle = 'rgba(255,255,255,0.95)';
             ctx.lineWidth = 8;
             ctx.strokeRect(4, 4, w - 8, h - 8);
-            ctx.save();
-            ctx.translate(w / 2, h / 2);
-            ctx.rotate(Math.PI);
             ctx.fillStyle = '#ffffff';
             ctx.font = '900 88px Arial, sans-serif';
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
-            ctx.fillText('?', 0, 4);
-            ctx.restore();
+            ctx.shadowColor = 'rgba(0,0,0,0.5)';
+            ctx.shadowBlur = 6;
+            ctx.fillText('!', w / 2, h / 2 + 4);
           });
           this.disposers.push(() => tex.dispose());
           mat = new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0.94, toneMapped: false });
@@ -3746,7 +4380,13 @@ export class KartScene {
           mat = new THREE.MeshBasicMaterial({ color: '#d946ef', side: THREE.DoubleSide, transparent: true, opacity: 0.85, blending: THREE.AdditiveBlending, depthWrite: false, toneMapped: false });
           break;
         default:
-          geo = shell('#22c55e', '#fff4e0');
+          // Bouncer (green_shell): a green ricochet puck with a bright rim
+          geo = merged([
+            colored(placed(new THREE.CylinderGeometry(1.15, 1.25, 0.6, 20), 0, 0.45, 0), '#16a34a'),
+            colored(placed(new THREE.TorusGeometry(1.2, 0.16, 8, 24), 0, 0.45, 0, { rx: Math.PI / 2 }), '#bbf7d0'),
+            colored(placed(new THREE.CylinderGeometry(0.75, 0.75, 0.08, 20), 0, 0.78, 0), '#4ade80'),
+            colored(placed(new THREE.SphereGeometry(0.32, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.8, 0), '#f0fdf4'),
+          ]);
           mat = phong();
       }
       this.hazardGeos[key] = geo;
@@ -3758,45 +4398,26 @@ export class KartScene {
   }
 
   private syncHazards(list: SnapHazard[]) {
-    const live = new Set(list.map((h) => h.id));
-    for (const [id, obj] of this.hazards) {
-      if (!live.has(id)) {
-        this.scene.remove(obj);
-        if (obj.userData.shadow) {
-          const sh = obj.userData.shadow as THREE.Mesh;
-          this.scene.remove(sh);
-          (sh.material as THREE.Material).dispose();
-        }
-        // Shockwaves own a material clone because each fades on its own
-        if (obj.userData.ownMat) ((obj as THREE.Mesh).material as THREE.Material).dispose();
-        this.hazards.delete(id);
-      }
-    }
+    const tick = this.syncTick;
     for (const h of list) {
       let obj = this.hazards.get(h.id);
       if (!obj) {
         const asset = this.hazardAsset(h.kind);
+        // Shockwaves own a material clone because each fades on its own
         const mat = h.kind === 'shockwave' ? asset.mat.clone() : asset.mat;
         obj = new THREE.Mesh(asset.geo, mat);
+        if (h.kind === 'red_shell' || h.kind === 'spiny_shell') obj.rotation.order = 'YXZ';
         const baseY = h.kind === 'banana' || h.kind === 'fake_box' || h.kind === 'shockwave' ? this.roadY(h.x, h.z) : 0;
         let shadow: THREE.Mesh | undefined;
         if (h.kind === 'banana' || h.kind === 'fake_box') {
-          const shMat = new THREE.MeshBasicMaterial({
-            map: this.shadowTex,
-            transparent: true,
-            opacity: h.kind === 'fake_box' ? 0.55 : 0.62,
-            depthWrite: false,
-            polygonOffset: true,
-            polygonOffsetFactor: -2,
-            polygonOffsetUnits: -2,
-            toneMapped: false,
-          });
-          shadow = new THREE.Mesh(this.shadowGeo, shMat);
+          shadow = new THREE.Mesh(this.shadowGeo, h.kind === 'fake_box' ? this.boxShadowMat : this.bananaShadowMat);
           const shScale = h.kind === 'fake_box' ? 3.8 : 2.6;
           shadow.scale.set(shScale, 1, shScale);
           shadow.position.set(h.x, baseY + 0.12, h.z);
           shadow.renderOrder = 2;
+          shadow.visible = this.detail.propShadows;
           this.scene.add(shadow);
+          this.hazardShadows.add(shadow);
         }
         obj.userData = {
           ownMat: h.kind === 'shockwave',
@@ -3812,12 +4433,30 @@ export class KartScene {
         this.scene.add(obj);
         this.hazards.set(h.id, obj);
       }
-      obj.userData.tx = h.x;
-      obj.userData.tz = h.z;
-      obj.userData.age = h.age;
-      obj.userData.ttl = h.ttl;
-      obj.userData.angle = h.angle;
+      const u = obj.userData;
+      u.seen = tick;
+      u.tx = h.x;
+      u.tz = h.z;
+      u.age = h.age;
+      u.ttl = h.ttl;
+      u.angle = h.angle;
     }
+    for (const [id, obj] of this.hazards) {
+      if (obj.userData.seen !== tick) {
+        this.removeHazard(obj);
+        this.hazards.delete(id);
+      }
+    }
+  }
+
+  private removeHazard(obj: THREE.Object3D) {
+    this.scene.remove(obj);
+    const sh = obj.userData.shadow as THREE.Mesh | undefined;
+    if (sh) {
+      this.scene.remove(sh);
+      this.hazardShadows.delete(sh);
+    }
+    if (obj.userData.ownMat) ((obj as THREE.Mesh).material as THREE.Material).dispose();
   }
 
   private syncCoins(list: KartTelemetrySnapshot['coins']) {
@@ -3828,28 +4467,21 @@ export class KartScene {
   }
 
   private syncItemBoxes(list: KartTelemetrySnapshot['itemBoxes']) {
-    const seen = new Set<string>();
+    const tick = this.syncTick;
     for (const b of list) {
-      seen.add(b.id);
       let slot = this.itemBoxSlots.get(b.id);
       if (!slot) {
         // Bonus boxes dropped by the pit crew take the spare slots
-        const used = new Set([...this.itemBoxSlots.values()].map((s) => s.index));
-        let index = -1;
-        for (let i = this.track.itemBoxes.length; i < this.itemBoxMesh.count; i++) {
-          if (!used.has(i)) {
-            index = i;
-            break;
-          }
-        }
-        if (index < 0) continue;
-        slot = { index, x: b.x, y: this.roadY(b.x, b.z), z: b.z, scale: 0, active: true };
+        const index = this.freeBoxSlots.pop();
+        if (index === undefined) continue;
+        slot = { index, x: b.x, y: this.roadY(b.x, b.z), z: b.z, scale: 0, active: true, seen: tick };
         this.itemBoxSlots.set(b.id, slot);
       }
+      slot.seen = tick;
       slot.active = b.active;
     }
     for (const [id, slot] of this.itemBoxSlots) {
-      if (!seen.has(id) && slot.index >= this.track.itemBoxes.length) {
+      if (slot.seen !== tick && slot.index >= this.track.itemBoxes.length) {
         this.dummy.position.set(0, -500, 0);
         this.dummy.scale.setScalar(0);
         this.dummy.updateMatrix();
@@ -3859,6 +4491,7 @@ export class KartScene {
         this.itemBoxMesh.instanceMatrix.needsUpdate = true;
         this.itemBoxShadowMesh.instanceMatrix.needsUpdate = true;
         this.itemBoxSlots.delete(id);
+        this.freeBoxSlots.push(slot.index);
       }
     }
   }
@@ -3886,10 +4519,10 @@ export class KartScene {
     const angBlend = 1 - Math.exp(-dt * 20);
     const track = this.track;
 
+    const moving = Boolean(this.snapshot && !this.snapshot.waitingForOrientation && this.snapshot.countdownMs <= 0);
     for (const v of this.karts.values()) {
       const k = v.data;
       // Dead-reckon from the last tick so 30Hz telemetry renders smoothly without adding lag
-      const moving = this.snapshot && !this.snapshot.waitingForOrientation && this.snapshot.countdownMs <= 0;
       const predX = v.tx + (moving ? Math.sin(v.tVel) * v.tSpeed * sinceSnap : 0);
       const predZ = v.tz + (moving ? Math.cos(v.tVel) * v.tSpeed * sinceSnap : 0);
       if (Math.hypot(predX - v.x, predZ - v.z) > 30) {
@@ -3899,14 +4532,8 @@ export class KartScene {
         v.x += (predX - v.x) * posBlend;
         v.z += (predZ - v.z) * posBlend;
       }
-      const lerpAng = (a: number, b: number, t: number) => {
-        let d = (b - a) % (Math.PI * 2);
-        if (d > Math.PI) d -= Math.PI * 2;
-        if (d < -Math.PI) d += Math.PI * 2;
-        return a + d * t;
-      };
-      v.angle = lerpAng(v.angle, v.tAngle, angBlend);
-      v.velAngle = lerpAng(v.velAngle, v.tVel, angBlend);
+      v.angle = lerpAngle(v.angle, v.tAngle, angBlend);
+      v.velAngle = lerpAngle(v.velAngle, v.tVel, angBlend);
 
       const progress = v.tProgress + (moving ? (v.tSpeed * sinceSnap) / track.totalLength : 0);
       const s = sampleTrackAtProgress(track, progress);
@@ -3978,11 +4605,10 @@ export class KartScene {
         v.exhaustGlow.visible = true;
         const overheat = k.launchRev > 1.2;
         if (overheat) {
-          const pulseRed = Math.sin(this.time * 28) > 0 ? '#ff2222' : '#ff6b00';
-          v.exhaustGlowMat.color.set(pulseRed);
+          v.exhaustGlowMat.color.copy(Math.sin(this.time * 28) > 0 ? COL.revHot : COL.revHot2);
           v.exhaustGlowMat.opacity = 0.95;
         } else {
-          v.exhaustGlowMat.color.set('#ff8a1f');
+          v.exhaustGlowMat.color.copy(COL.revWarm);
           v.exhaustGlowMat.opacity = 0.5 + Math.min(0.45, k.launchRev * 0.35);
         }
       } else {
@@ -3991,7 +4617,7 @@ export class KartScene {
       }
 
       // LED Brake lights
-      v.brakeLightMat.color.set(k.braking ? '#ff2222' : '#551111');
+      v.brakeLightMat.color.copy(k.braking ? COL.brakeOn : COL.brakeOff);
 
       // Wheels & animated driver steering
       v.wheelRot += dt * (k.speed || 0) * 1.9;
@@ -4013,11 +4639,11 @@ export class KartScene {
         v.auraMat.opacity = 0.6 + Math.sin(this.time * 16) * 0.2;
       } else {
         v.bodyMat.color.copy(v.baseColor);
-        if (k.goldenShroomTimer > 0) v.bodyMat.color.lerp(GOLDEN_SHROOM_COLOR, 0.5);
+        if (k.goldenShroomTimer > 0) v.bodyMat.color.lerp(OVERDRIVE_COLOR, 0.5);
         const flashing = k.spinOutTimer <= 0 && k.hasIncomingShell && Math.sin(this.time * 18) > 0;
         v.aura.visible = flashing;
         if (flashing) {
-          v.auraMat.color.set('#ff2a2a');
+          v.auraMat.color.copy(COL.warnAura);
           v.auraMat.opacity = 0.65;
         }
       }
@@ -4061,14 +4687,14 @@ export class KartScene {
         const lenPulse = 1 + Math.sin(this.time * 31) * 0.28;
         v.flameOuter.scale.set(pulse, pulse, lenPulse);
         v.flameInner.scale.set(pulse * 0.9, pulse * 0.9, lenPulse * 1.05);
-        v.flameOuterMat.color.set(
+        v.flameOuterMat.color.copy(
           k.goldenShroomTimer > 0
-            ? '#ffd700'
+            ? COL.flameGold
             : k.starTimer > 0
-              ? '#22d3ee'
+              ? COL.flameRainbow
               : k.driftLevel > 0
-                ? DRIFT_TIER_COLORS[k.driftLevel]
-                : '#ff8a1f',
+                ? DRIFT_TIER_COLS[k.driftLevel] ?? COL.flame
+                : COL.flame,
         );
       }
 
@@ -4090,22 +4716,24 @@ export class KartScene {
     const heading = v.angle + v.spin;
     const sinA = Math.sin(heading);
     const cosA = Math.cos(heading);
-    const rearX = (lat: number, back: number) => v.x - sinA * back + cosA * lat;
-    const rearZ = (lat: number, back: number) => v.z - cosA * back - sinA * lat;
+    const vx = v.x;
+    const vz = v.z;
+    // rearX/rearZ: a point `back` behind and `lat` beside the kart (inlined, no closures per frame)
+    const rate = this.particleScale;
 
     // Tire skidmarks while drifting on the road
-    if (k.drifting && !airborne && Math.abs(k.speed) > 10 && (k.hopT <= 0 || k.hopT > 0.7)) {
+    if (this.detail.skids && k.drifting && !airborne && Math.abs(k.speed) > 10 && (k.hopT <= 0 || k.hopT > 0.7)) {
       v.skidAcc += dt * Math.abs(k.speed);
       const biome = this.track.biome;
-      if (biome === 'snow') this.skidColor.set('#e0f2fe');
-      else if (biome === 'space' || biome === 'city') this.skidColor.set(k.driftDir > 0 ? '#22d3ee' : '#ec4899');
-      else this.skidColor.set('#141820');
+      if (biome === 'snow') this.skidColor.copy(COL.skidSnow);
+      else if (biome === 'space' || biome === 'city') this.skidColor.copy(k.driftDir > 0 ? COL.skidCyan : COL.skidPink);
+      else this.skidColor.copy(COL.skidDark);
       while (v.skidAcc >= 1.45) {
         v.skidAcc -= 1.45;
-        for (const side of [-1.25, 1.25]) {
+        for (const side of SKID_SIDES) {
           const idx = this.skidCursor;
           this.skidCursor = (this.skidCursor + 1) % SKID_CAP;
-          this.dummy.position.set(rearX(side, 1.35), groundY + 0.09, rearZ(side, 1.35));
+          this.dummy.position.set(vx - sinA * (1.35) + cosA * (side), groundY + 0.09, vz - cosA * (1.35) - sinA * (side));
           this.dummy.rotation.order = 'YXZ';
           this.dummy.rotation.set(-roadPitch, v.velAngle, -roadBank);
           this.dummy.scale.setScalar(1);
@@ -4121,28 +4749,28 @@ export class KartScene {
     // Countdown revving sparks & overheat smoke
     if (k.launchRev > 0) {
       const overheat = k.launchRev > 1.2;
-      v.revAcc += dt * (overheat ? 34 : 18);
+      v.revAcc += dt * (overheat ? 34 : 18) * rate;
       while (v.revAcc >= 1) {
         v.revAcc -= 1;
         const side = this.rng() > 0.5 ? 0.62 : -0.62;
         if (overheat) {
-          this.smoke.emit(rearX(side, 2.5), v.y + 0.95, rearZ(side, 2.5), -sinA * 6 + (this.rng() - 0.5) * 4, 2 + this.rng() * 4, -cosA * 6 + (this.rng() - 0.5) * 4, '#27272a', 2.4, 0.55, -3, 0.8);
-          this.additive.emit(rearX(side, 2.5), v.y + 0.95, rearZ(side, 2.5), -sinA * 10 + (this.rng() - 0.5) * 6, 1 + this.rng() * 4, -cosA * 10 + (this.rng() - 0.5) * 6, '#ff2a2a', 1.2, 0.35, 10, 0.6);
+          this.smoke.emit(vx - sinA * (2.5) + cosA * (side), v.y + 0.95, vz - cosA * (2.5) - sinA * (side), -sinA * 6 + (this.rng() - 0.5) * 4, 2 + this.rng() * 4, -cosA * 6 + (this.rng() - 0.5) * 4, '#27272a', 2.4, 0.55, -3, 0.8);
+          this.additive.emit(vx - sinA * (2.5) + cosA * (side), v.y + 0.95, vz - cosA * (2.5) - sinA * (side), -sinA * 10 + (this.rng() - 0.5) * 6, 1 + this.rng() * 4, -cosA * 10 + (this.rng() - 0.5) * 6, '#ff2a2a', 1.2, 0.35, 10, 0.6);
         } else {
-          this.additive.emit(rearX(side, 2.5), v.y + 0.95, rearZ(side, 2.5), -sinA * 11 + (this.rng() - 0.5) * 5, 1 + this.rng() * 3, -cosA * 11 + (this.rng() - 0.5) * 5, this.rng() > 0.4 ? '#ff9f1c' : '#fde047', 1.1, 0.32, 8, 0.8);
+          this.additive.emit(vx - sinA * (2.5) + cosA * (side), v.y + 0.95, vz - cosA * (2.5) - sinA * (side), -sinA * 11 + (this.rng() - 0.5) * 5, 1 + this.rng() * 3, -cosA * 11 + (this.rng() - 0.5) * 5, this.rng() > 0.4 ? '#ff9f1c' : '#fde047', 1.1, 0.32, 8, 0.8);
         }
       }
     }
 
     // Slipstream wind-tunnel streaks curving past the kart
     if (k.slipstreaming) {
-      v.slipAcc += dt * 36;
+      v.slipAcc += dt * 36 * rate;
       while (v.slipAcc >= 1) {
         v.slipAcc -= 1;
         const side = this.rng() > 0.5 ? 1.55 : -1.55;
         const hOff = 0.7 + this.rng() * 1.1;
         this.additive.emit(
-          rearX(side, -1.6), v.y + hOff, rearZ(side, -1.6),
+          vx - sinA * (-1.6) + cosA * (side), v.y + hOff, vz - cosA * (-1.6) - sinA * (side),
           -sinA * 26 + cosA * side * -2.2, (this.rng() - 0.5) * 1.5, -cosA * 26 - sinA * side * -2.2,
           this.rng() > 0.45 ? '#e0f7ff' : '#38bdf8',
           0.95,
@@ -4154,7 +4782,7 @@ export class KartScene {
     }
 
     if (k.drifting && !airborne) {
-      v.sparkAcc += dt * (k.driftLevel > 0 ? 70 : 22);
+      v.sparkAcc += dt * (k.driftLevel > 0 ? 70 : 22) * rate;
       const color = k.driftLevel === 0 ? '#c8d2e0' : k.driftLevel === 1 ? (k.sparksColor || DRIFT_TIER_COLORS[1]) : DRIFT_TIER_COLORS[k.driftLevel];
       while (v.sparkAcc >= 1) {
         v.sparkAcc -= 1;
@@ -4162,7 +4790,7 @@ export class KartScene {
         const pool = k.driftLevel > 0 ? this.additive : this.smoke;
         const spread = 9;
         pool.emit(
-          rearX(side, 1.8), v.y + 0.3, rearZ(side, 1.8),
+          vx - sinA * (1.8) + cosA * (side), v.y + 0.3, vz - cosA * (1.8) - sinA * (side),
           -sinA * (6 + this.rng() * 10) + (this.rng() - 0.5) * spread,
           2 + this.rng() * 9,
           -cosA * (6 + this.rng() * 10) + (this.rng() - 0.5) * spread,
@@ -4175,20 +4803,20 @@ export class KartScene {
       }
     }
     if ((k.boostTimer > 0 || k.starTimer > 0) && !airborne) {
-      v.flameAcc += dt * 46;
+      v.flameAcc += dt * 46 * rate;
       while (v.flameAcc >= 1) {
         v.flameAcc -= 1;
         const side = this.rng() > 0.5 ? 0.62 : -0.62;
-        const col = k.starTimer > 0 ? ['#ff4fd8', '#ffe11f', '#3bf06b', '#1fd9ff'][Math.floor(this.rng() * 4)] : this.rng() > 0.5 ? '#ffb02e' : '#ff5a1f';
-        this.additive.emit(rearX(side, 3.1), v.y + 0.85, rearZ(side, 3.1), -sinA * 22 + (this.rng() - 0.5) * 5, this.rng() * 3, -cosA * 22 + (this.rng() - 0.5) * 5, col, 1.5, 0.3, 0, 1.5);
+        const col = k.starTimer > 0 ? RAINBOW_SPARKS[Math.floor(this.rng() * 4)] : this.rng() > 0.5 ? '#ffb02e' : '#ff5a1f';
+        this.additive.emit(vx - sinA * (3.1) + cosA * (side), v.y + 0.85, vz - cosA * (3.1) - sinA * (side), -sinA * 22 + (this.rng() - 0.5) * 5, this.rng() * 3, -cosA * 22 + (this.rng() - 0.5) * 5, col, 1.5, 0.3, 0, 1.5);
       }
     }
     if (k.offRoad && !airborne && Math.abs(k.speed) > 12) {
-      v.dustAcc += dt * 26;
+      v.dustAcc += dt * 26 * rate;
       while (v.dustAcc >= 1) {
         v.dustAcc -= 1;
         const side = this.rng() > 0.5 ? 1.3 : -1.3;
-        this.smoke.emit(rearX(side, 1.5), v.y + 0.4, rearZ(side, 1.5), (this.rng() - 0.5) * 8, 3 + this.rng() * 5, (this.rng() - 0.5) * 8, this.dustColor(), 2.2, 0.6, -2, 0.5);
+        this.smoke.emit(vx - sinA * (1.5) + cosA * (side), v.y + 0.4, vz - cosA * (1.5) - sinA * (side), (this.rng() - 0.5) * 8, 3 + this.rng() * 5, (this.rng() - 0.5) * 8, this.dustColor(), 2.2, 0.6, -2, 0.5);
       }
     }
     if (k.spinOutTimer > 0 && this.rng() < dt * 30) {
@@ -4221,10 +4849,22 @@ export class KartScene {
           obj.rotation.x = this.time * 0.9;
           break;
         case 'spiny_shell': {
+          // Comet Strike: nose along its heading, rolling as it flies, trailing sparks
           const y = this.roadY(obj.position.x, obj.position.z, u.hint, u);
           obj.position.y = y + 7 + Math.sin(this.time * 6) * 0.6;
-          obj.rotation.y = this.time * 9;
+          obj.rotation.set(0, u.angle ?? 0, this.time * 6);
           this.additive.emit(obj.position.x, obj.position.y, obj.position.z, 0, 0, 0, '#38bdf8', 1.5, 0.4);
+          break;
+        }
+        case 'red_shell': {
+          // Seeker Drone: hovers nose-down along its heading
+          const p = projectOntoTrack(this.track, obj.position.x, obj.position.z, u.hint);
+          u.hint = p.sampleIdx;
+          const b = getTrackBoundsAt(this.track, p.progress);
+          const lift = b.upperSide !== 0 && Math.sign(p.lateralOffset) === b.upperSide ? b.upperLift : 0;
+          obj.position.y = p.sample.y + Math.sin(p.sample.bank) * p.lateralOffset + lift + 0.5 + Math.sin(this.time * 9 + obj.position.x) * 0.12;
+          obj.rotation.set(0.18, u.angle ?? 0, 0);
+          if (this.rng() < this.particleScale) this.smoke.emit(obj.position.x, obj.position.y + 0.3, obj.position.z, 0, -1, 0, '#ffffff', 0.9, 0.2);
           break;
         }
         default: {
@@ -4275,20 +4915,23 @@ export class KartScene {
   }
 
   private updateGantry(snap: KartTelemetrySnapshot) {
-    const lights = this.gantryLights;
-    if (lights.length < 3) return;
-    const off = '#2b3244';
-    const red = '#ff2a2a';
-    const green = '#22ff66';
+    const bulbs = this.gantryBulbs;
+    if (!bulbs) return;
     const cd = snap.countdownMs;
-    let colors: string[];
-    if (snap.waitingForOrientation) colors = [off, off, off];
-    else if (cd > 2000) colors = [red, off, off];
-    else if (cd > 1000) colors = [red, red, off];
-    else if (cd > 0) colors = [red, red, red];
-    else if (snap.raceTimeMs < 3000) colors = [green, green, green];
-    else colors = [off, off, off];
-    colors.forEach((c, i) => lights[i].color.set(c));
+    // How many bulbs are red (1-3), 4 = all green, 0 = all off
+    let state: number;
+    if (snap.waitingForOrientation) state = 0;
+    else if (cd > 2000) state = 1;
+    else if (cd > 1000) state = 2;
+    else if (cd > 0) state = 3;
+    else if (snap.raceTimeMs < 3000) state = 4;
+    else state = 0;
+    if (state === this.gantryState) return;
+    this.gantryState = state;
+    for (let i = 0; i < 3; i++) {
+      bulbs.setColorAt(i, state === 4 ? COL.lightGreen : i < state ? COL.lightRed : COL.lightOff);
+    }
+    if (bulbs.instanceColor) bulbs.instanceColor.needsUpdate = true;
   }
 
   // ─── Cameras ───────────────────────────────────────────────────────────────
@@ -4415,34 +5058,44 @@ export class KartScene {
     if (w <= 0 || h <= 0) return;
     rig.cam.aspect = w / Math.max(1, h);
     rig.cam.fov = rig.fov;
+    rig.cam.far = this.farPlane;
     rig.cam.updateProjectionMatrix();
 
-    this.skyGroup.position.copy(rig.cam.position);
-    if (this.weatherMat) this.weatherMat.uniforms.uCam.value.copy(rig.cam.position);
+    const cam = rig.cam.position;
+    this.skyGroup.position.copy(cam);
+    if (this.weatherMat) this.weatherMat.uniforms.uCam.value.copy(cam);
 
     const scale = (h * this.renderer.getPixelRatio()) / (2 * Math.tan((rig.fov * Math.PI) / 360));
     this.additive.setScale(scale);
     this.smoke.setScale(scale);
 
+    // Per camera, and only what depends on the camera: name tags and kart detail by distance
+    const detailNear2 = this.detail.kartDetail * this.detail.kartDetail;
+    const detailFar2 = detailNear2 * 4;
     for (const v of this.karts.values()) {
+      const dx = v.x - cam.x;
+      const dz = v.z - cam.z;
+      const d2 = dx * dx + dz * dz;
+      this.setKartLod(v, d2 > detailFar2 ? 2 : d2 > detailNear2 ? 1 : 0);
       // Hide own nameplate; distance-scale & fade bot tags beyond 38..65m so pack battles stay clean
       if (v.data.id === ownKartId) {
         v.tag.visible = false;
         continue;
       }
-      const d = Math.hypot(v.x - rig.cam.position.x, v.z - rig.cam.position.z);
-      const maxD = v.data.isBot ? 65 : 220;
-      if (d >= maxD) {
+      const isBot = v.data.isBot;
+      const maxD = isBot ? 65 : 220;
+      if (d2 >= maxD * maxD) {
         v.tag.visible = false;
         continue;
       }
+      const d = Math.sqrt(d2);
       v.tag.visible = true;
-      const fadeStart = v.data.isBot ? 38 : 160;
+      const fadeStart = isBot ? 38 : 160;
       v.tagMat.opacity = d > fadeStart ? Math.max(0, 1 - smoothstep(fadeStart, maxD, d)) : 1;
-      const distScale = v.data.isBot
+      const distScale = isBot
         ? Math.max(0.72, 1 - smoothstep(20, 65, d) * 0.28)
         : Math.min(1.35, 1 + smoothstep(40, 180, d) * 0.35);
-      v.tag.scale.set((v.data.isBot ? 4.3 : 5.6) * distScale, (v.data.isBot ? 1.08 : 1.4) * distScale, 1);
+      v.tag.scale.set(v.tagW * distScale, v.tagH * distScale, 1);
     }
 
     this.renderer.setViewport(vp.x, vp.y, w, h);
@@ -4459,9 +5112,22 @@ export class KartScene {
     const snap = this.snapshot;
     if (!snap) return;
 
-    this.adaptQuality(dtRaw);
+    // Tiles first: the split-screen cap is part of the detail settings
+    const viewList = this.viewList;
+    viewList.length = 0;
+    if (mode === 'split') {
+      for (const k of snap.karts) if (!k.isBot) viewList.push(k);
+      if (viewList.length === 0 && snap.karts.length > 0) viewList.push(snap.karts[0]);
+    }
+    const grid = mode === 'split' ? computeSplitGrid(viewList.length, width / Math.max(1, height)) : null;
+    this.tiles = grid ? grid.cols * grid.rows : 1;
+    if (this.quality.frame(now, dtRaw * 1000) || this.tiles !== this.lastTiles) {
+      this.lastTiles = this.tiles;
+      this.applyDetail();
+    }
     if (width !== this.size.w || height !== this.size.h) {
-      this.size = { w: width, h: height };
+      this.size.w = width;
+      this.size.h = height;
       this.renderer.setSize(width, height, false);
     }
 
@@ -4491,7 +5157,7 @@ export class KartScene {
 
     // Volcano crater erupting ember fountain
     if (this.craterPos) {
-      this.craterAcc += dt * 28;
+      this.craterAcc += dt * 28 * this.particleScale;
       while (this.craterAcc >= 1) {
         this.craterAcc -= 1;
         const a = this.rng() * Math.PI * 2;
@@ -4547,7 +5213,7 @@ export class KartScene {
           const s = 0.65 + 0.45 * Math.sin(this.time * 8 + mh.def.progress * 12);
           mh.pulsePart.scale.set(0.9 + s * 0.2, s, 0.9 + s * 0.2);
         }
-        if (this.rng() < dt * 16) {
+        if (this.rng() < dt * 16 * this.particleScale) {
           this.additive.emit(pos.x + (this.rng() - 0.5) * 2, pos.y + 3.5, pos.z + (this.rng() - 0.5) * 2, (this.rng() - 0.5) * 4, 8 + this.rng() * 7, (this.rng() - 0.5) * 4, '#ff8a1f', 1.2, 0.5, 14);
         }
       } else {
@@ -4559,23 +5225,43 @@ export class KartScene {
         }
       }
     }
-    for (const br of this.boostRings) {
-      br.inner.rotation.z += dt * 2.8;
-      const p = 1 + Math.sin(this.time * 5) * 0.05;
-      br.ring.scale.setScalar(p);
+    if (this.ringOuter && this.ringInner) {
+      // Every ring pulses and spins in step, so one instanced mesh each
+      const pulse = 1 + Math.sin(this.time * 5) * 0.05;
+      const spin = this.time * 2.8;
+      for (let i = 0; i < this.ringPlaces.length; i++) {
+        const r = this.ringPlaces[i];
+        this.dummy.position.set(r.x, r.y, r.z);
+        this.dummy.rotation.set(0, r.ry, 0);
+        this.dummy.scale.setScalar(pulse);
+        this.dummy.updateMatrix();
+        this.ringOuter.setMatrixAt(i, this.dummy.matrix);
+        this.dummy.rotation.set(0, r.ry, spin, 'YXZ');
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.ringInner.setMatrixAt(i, this.dummy.matrix);
+        this.dummy.rotation.order = 'XYZ';
+      }
+      this.ringOuter.instanceMatrix.needsUpdate = true;
+      this.ringInner.instanceMatrix.needsUpdate = true;
     }
-    for (let i = 0; i < this.aerialStars.length; i++) {
-      this.aerialStars[i].rotation.y = this.time * 3 + i * 0.5;
-      this.aerialStars[i].rotation.x = this.time * 1.4;
+    if (this.starMesh) {
+      for (let i = 0; i < this.starPlaces.length; i++) {
+        this.dummy.position.copy(this.starPlaces[i]);
+        this.dummy.rotation.set(this.time * 1.4, this.time * 3 + i * 0.5, 0);
+        this.dummy.scale.setScalar(1);
+        this.dummy.updateMatrix();
+        this.starMesh.setMatrixAt(i, this.dummy.matrix);
+      }
+      this.starMesh.instanceMatrix.needsUpdate = true;
     }
 
     // Finish-line confetti for whoever just won
     if (this.time < this.confettiUntil) {
-      const colors = ['#ff4fd8', '#ffe11f', '#3bf06b', '#1fd9ff', '#ff8a1f', '#ffffff'];
       for (const v of this.karts.values()) {
         if (!v.data.finished || v.data.isBot) continue;
-        if (this.rng() < dt * 40) {
-          this.smoke.emit(v.x + (this.rng() - 0.5) * 22, v.y + 14 + this.rng() * 6, v.z + (this.rng() - 0.5) * 22, (this.rng() - 0.5) * 6, -6, (this.rng() - 0.5) * 6, colors[Math.floor(this.rng() * colors.length)], 1.2, 2.4, 2);
+        if (this.rng() < dt * 40 * this.particleScale) {
+          this.smoke.emit(v.x + (this.rng() - 0.5) * 22, v.y + 14 + this.rng() * 6, v.z + (this.rng() - 0.5) * 22, (this.rng() - 0.5) * 6, -6, (this.rng() - 0.5) * 6, CONFETTI[Math.floor(this.rng() * CONFETTI.length)], 1.2, 2.4, 2);
         }
       }
     }
@@ -4587,55 +5273,70 @@ export class KartScene {
     this.renderer.setScissor(0, 0, width, height);
     this.renderer.clear();
 
-    const sorted = [...snap.karts].sort((a, b) => a.rank - b.rank);
-    const leader = sorted.find((k) => !k.finished) || sorted[0];
-    const second = sorted.find((k) => !k.finished && k.id !== leader?.id) || sorted[1];
+    // Leader and runner-up without sorting a copy of the grid every frame
+    let leader: SnapKart | undefined;
+    let second: SnapKart | undefined;
+    let first: SnapKart | undefined;
+    let next: SnapKart | undefined;
+    for (const k of snap.karts) {
+      if (!first || k.rank < first.rank) {
+        next = first;
+        first = k;
+      } else if (!next || k.rank < next.rank) {
+        next = k;
+      }
+      if (k.finished) continue;
+      if (!leader || k.rank < leader.rank) {
+        second = leader;
+        leader = k;
+      } else if (!second || k.rank < second.rank) {
+        second = k;
+      }
+    }
+    leader = leader || first;
+    second = second || next;
     const leaderV = leader ? this.karts.get(leader.id) || null : null;
     const secondV = second ? this.karts.get(second.id) || null : null;
 
-    if (mode !== 'split') {
+    const vp = this.viewport;
+    if (!grid) {
       const rig = this.rig(`full-${mode}`);
-      this.aimTv(rig, leaderV, dt, mode, secondV);
-      this.renderRig(rig, { kartId: null, x: 0, y: 0, w: width, h: height }, mode === 'leader' ? leader?.id || null : null);
+      this.aimTv(rig, leaderV, dt, mode as 'leader' | 'helicopter' | 'action', secondV);
+      vp.kartId = null;
+      vp.x = 0;
+      vp.y = 0;
+      vp.w = width;
+      vp.h = height;
+      this.renderRig(rig, vp, mode === 'leader' ? leader?.id || null : null);
       return;
     }
 
-    const humans = snap.karts.filter((k) => !k.isBot);
-    const views = humans.length > 0 ? humans : snap.karts.slice(0, 1);
-    const { cols, rows } = computeSplitGrid(views.length, width / Math.max(1, height));
+    const { cols, rows } = grid;
     const tileW = Math.floor(width / cols);
     const tileH = Math.floor(height / rows);
     const total = cols * rows;
     for (let i = 0; i < total; i++) {
       const col = i % cols;
       const row = Math.floor(i / cols);
-      const vp: SceneViewport = { kartId: null, x: col * tileW, y: height - (row + 1) * tileH, w: tileW, h: tileH };
-      const k = views[i];
+      vp.x = col * tileW;
+      vp.y = height - (row + 1) * tileH;
+      vp.w = tileW;
+      vp.h = tileH;
+      const k = viewList[i];
       if (k) {
         const v = this.karts.get(k.id);
         if (!v) continue;
         const rig = this.rig(k.id);
         this.aimChase(rig, v, dt, snap);
-        this.renderRig(rig, { ...vp, kartId: k.id }, k.id);
+        vp.kartId = k.id;
+        this.renderRig(rig, vp, k.id);
       } else {
         // Spare tile: a broadcast camera on the leader
         const rig = this.rig(`tv-${i}`);
         this.aimTv(rig, leaderV, dt, i % 2 === 0 ? 'tv' : 'helicopter', secondV);
+        vp.kartId = null;
         this.renderRig(rig, vp, null);
       }
-    }
-  }
-
-  /** Drop resolution on machines that can't hold frame rate rather than letting the race stutter. */
-  private adaptQuality(dtRaw: number) {
-    this.frameTimes.push(Math.min(dtRaw, 0.1));
-    if (this.frameTimes.length < 90) return;
-    const avg = this.frameTimes.reduce((a, b) => a + b, 0) / this.frameTimes.length;
-    this.frameTimes = [];
-    if (avg > 0.03 && this.pixelRatio > 0.7) {
-      this.pixelRatio = Math.max(0.7, this.pixelRatio - 0.2);
-      this.renderer.setPixelRatio(this.pixelRatio);
-      this.size = { w: 0, h: 0 };
     }
   }
 
@@ -4646,23 +5347,17 @@ export class KartScene {
       v.disposables.forEach((d) => d.dispose());
     }
     this.karts.clear();
-    for (const obj of this.hazards.values()) {
-      this.scene.remove(obj);
-      if (obj.userData.shadow) {
-        const sh = obj.userData.shadow as THREE.Mesh;
-        this.scene.remove(sh);
-        (sh.material as THREE.Material).dispose();
-      }
-      if (obj.userData.ownMat) ((obj as THREE.Mesh).material as THREE.Material).dispose();
-    }
+    for (const obj of this.hazards.values()) this.removeHazard(obj);
     this.hazards.clear();
+    this.hazardShadows.clear();
     this.heldItemAssets.clear();
+    this.sharedKartRes.clear();
     this.disposers.forEach((d) => d());
     this.disposers = [];
     this.rigs.clear();
     this.itemBoxSlots.clear();
     this.coinSlots.clear();
-    this.gantryLights = [];
+    this.gantryBulbs = null;
     this.animated = [];
     this.shaderTimes = [];
     this.pulseMats = [];
@@ -4670,12 +5365,34 @@ export class KartScene {
     this.trafficLanes = [];
     this.rampSpans = [];
     this.movingHazards = [];
-    this.boostRings = [];
-    this.aerialStars = [];
+    this.ringPlaces = [];
+    this.starPlaces = [];
+    this.decor = [];
+    this.skyFancy = [];
+    this.fluid = null;
     this.additive.dispose();
     this.smoke.dispose();
     this.scene.clear();
     this.renderer.renderLists?.dispose?.();
     this.renderer.dispose();
+    // Browsers keep only ~16 WebGL contexts alive and a page's are freed only by garbage collection,
+    // so give this one back now. But a canvas that stays on the page hands the same (now lost)
+    // context to the next scene, so only do it once the canvas has really left the page: React
+    // removes it before running effect cleanups on unmount, and keeps it when only the track changes.
+    const canvas = this.renderer.domElement as HTMLCanvasElement | undefined;
+    const release = () => {
+      if (canvas && canvas.isConnected === true) return;
+      try {
+        this.renderer.forceContextLoss();
+      } catch {
+        /* already lost */
+      }
+    };
+    if (canvas && canvas.isConnected === true) {
+      // Still on the page now; check again once React has finished this commit
+      setTimeout(release, 0);
+    } else {
+      release();
+    }
   }
 }

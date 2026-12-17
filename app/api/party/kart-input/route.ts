@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { getGameState, normalizeRoomCode, resolvePlayerKey } from '@/lib/party/engine';
 import { getKartSimulation, isKartPlayerRevoked, updateKartInput } from '@/lib/party/kart-physics';
+import { recoverStrandedKartRace } from '@/lib/party/kart-recovery';
 
 interface CachedKeyEntry {
   playerId: string;
@@ -33,6 +34,8 @@ export async function POST(request: Request) {
 
     const sim = getKartSimulation(code);
     if (!sim) {
+      // Phones keep posting through a server restart: restart a race the room still thinks is on
+      recoverStrandedKartRace(code);
       return NextResponse.json({ ok: false, reason: 'not_racing' });
     }
 
