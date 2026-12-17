@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { safetyQuip } from '@/components/party/PhoneExtras';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal } from '@/components/party/show/reveal';
+import { EmojiText } from './shared';
 import { FaceRow, MultiplierBadge, PointsPop, StatusDots, VoteBar, Who, pluralize, useResultReveal } from './comedyShow';
 
 // Quip Clash's screens: on the TV the answer status, the head-to-head vote and its sequenced
@@ -40,7 +41,7 @@ export function QuipClashHost({ state, secondsLeft, pct, seated }: { state: any;
       {state.phase === 'PROMPTING' && (
         <div className="host-prompting phase-enter comedy-stack">
           <div className={`host-phase-title${hd.finalRound ? ' comedy-final-title' : ''}`}>
-            {hd.finalRound ? '🔥 Final Round!' : (hd.round || 1) > 1 ? `Round ${hd.round}` : 'Time to be Funny!'}
+            <EmojiText text={hd.finalRound ? '🔥 Final Round!' : (hd.round || 1) > 1 ? `Round ${hd.round}` : 'Time to be Funny!'} />
           </div>
           <p className="host-prompting-sub">
             {hd.finalRound ? 'One prompt for everyone. Answer it on your phone!' : 'Check your phone and type your answers!'}
@@ -69,7 +70,7 @@ export function QuipClashHost({ state, secondsLeft, pct, seated }: { state: any;
       )}
       {state.phase === 'FINAL_VOTING' && (
         <div className="phase-enter comedy-stack comedy-wide">
-          <div className="host-phase-title comedy-final-title comedy-title-sm">🔥 Final Round</div>
+          <div className="host-phase-title comedy-final-title comedy-title-sm"><EmojiText text="🔥 Final Round" /></div>
           <p className="host-prompting-sub comedy-sub-tight">Spread your {hd.votesEach || 3} votes on your phone · never on your own · ×{hd.multiplier || 3} points</p>
           <TimerRow secondsLeft={secondsLeft} pct={pct} max={500} small />
           <div className="host-prompt-display comedy-prompt-tight">
@@ -163,7 +164,7 @@ function QuipFinalResult({ state }: { state: any }) {
   const winners: string[] = hd.winners || [];
   return (
     <div className="phase-enter comedy-stack comedy-wide">
-      <div className="host-phase-title comedy-final-title comedy-title-sm">🔥 Final Round Results</div>
+      <div className="host-phase-title comedy-final-title comedy-title-sm"><EmojiText text="🔥 Final Round Results" /></div>
       <p className="host-round-prompt-text comedy-prompt-quote">&ldquo;{hd.prompt}&rdquo;</p>
       <div className="comedy-final-grid" data-count={results.length}>
         {results.map((r, i) => {

@@ -3,13 +3,27 @@ import { waitingFor } from '../presence';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
 import { drawGameContent, type BluffFact } from '../prompts';
+import { bluffTimeline, revealSeconds } from './reveal-timing';
 
 /** Rounds when the room hasn't picked one (settings.rounds, 1–5). */
 export const DEFAULT_ROUNDS = 4;
 const BLUFF_TIME = 45;
 const VOTE_TIME = 30;
-const TRUTH_POINTS = 750;
-const FOOLED_POINTS = 400;
+export const TRUTH_POINTS = 750;
+export const FOOLED_POINTS = 400;
+
+/**
+ * The last round of a game of 2+ rounds is the Final Fib: points ×2, or ×3 in a 5-round game.
+ * Returns the round's points multiplier (1 for every other round).
+ */
+export function bluffMultiplier(round: number, totalRounds: number): number {
+  if (totalRounds < 2 || round !== totalRounds) return 1;
+  return totalRounds >= 5 ? 3 : 2;
+}
+const stakes = (state: GameState) => {
+  const multiplier = bluffMultiplier(state.gameData.round, state.gameData.totalRounds);
+  return { finalFib: multiplier > 1, multiplier };
+};
 export const TOO_CLOSE_MESSAGE = 'Too close to the truth — try another lie!';
 
 type Choice = { id: string; text: string; authorIds: string[]; isTruth: boolean };
@@ -131,7 +145,7 @@ export const bluffClashLogic = {
         const choice = (state.gameData.choices as Choice[]).find((c) => c.id === choiceId);
         if (!choice || choice.authorIds.includes(playerId)) return;
         state.gameData.votes[playerId] = choiceId;
-        state.playerData[playerId] = { ...state.playerData[playerId], voted: true };
+        state.playerData[playerId] = { ...state.playerData[playerId], voted: true, votedText: choice.text };
         if (everyoneVoted(state)) resolveBluffRound(state);
         break;
       }
@@ -185,6 +199,7 @@ function startBluffRound(state: GameState) {
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
+    ...stakes(state),
     prompt: fact.prompt,
     timerStart: Date.now(),
     timerDuration: BLUFF_TIME,
@@ -197,6 +212,7 @@ function startBluffRound(state: GameState) {
       phase: 'BLUFFING',
       round: state.gameData.round,
       totalRounds: state.gameData.totalRounds,
+      ...stakes(state),
       prompt: fact.prompt,
       submitted: null,
       truthWarning: null,
@@ -246,6 +262,7 @@ function startBluffVoting(state: GameState) {
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
+    ...stakes(state),
     prompt: fact.prompt,
     choices: choices.map((c) => ({ id: c.id, text: c.text })),
     timerStart: Date.now(),
@@ -264,6 +281,7 @@ function startBluffVoting(state: GameState) {
     state.playerData[pid] = {
       phase: 'VOTING',
       prompt: fact.prompt,
+      ...stakes(state),
       voted: false,
       choices: choices.filter((c) => !c.authorIds.includes(pid)).map((c) => ({ id: c.id, text: c.text })),
     };
@@ -276,6 +294,9 @@ function resolveBluffRound(state: GameState) {
   const choices: Choice[] = state.gameData.choices;
   const votes: Record<string, string> = state.gameData.votes;
   const probed: Record<string, boolean> = state.gameData.probed || {};
+  const { finalFib, multiplier } = stakes(state);
+  const truthPoints = TRUTH_POINTS * multiplier;
+  const fooledPoints = FOOLED_POINTS * multiplier;
 
   const truthId = choices.find((c) => c.isTruth)?.id;
   const audience = closeAudienceVote(state, `bluff-${state.gameData.round}`);
@@ -286,33 +307,49 @@ function resolveBluffRound(state: GameState) {
 
   const revealed = choices.map((c) => {
     const fooledIds = Object.keys(votes).filter((voterId) => votes[voterId] === c.id);
+    let pointsEach = 0;
     if (c.isTruth) {
+      pointsEach = truthPoints;
       for (const voterId of fooledIds) {
         if (state.players[voterId] && !probed[voterId]) {
-          state.players[voterId].score += TRUTH_POINTS;
+          state.players[voterId].score += truthPoints;
           bumpStat(state, 'correct', voterId);
         }
       }
     } else if (c.authorIds.length > 0 && fooledIds.length > 0) {
+      pointsEach = fooledIds.length * fooledPoints;
       for (const authorId of c.authorIds) {
         if (state.players[authorId]) {
-          state.players[authorId].score += fooledIds.length * FOOLED_POINTS;
+          state.players[authorId].score += pointsEach;
           bumpStat(state, 'votes', authorId, fooledIds.length);
         }
       }
     }
-    return { ...c, voterIds: fooledIds };
+    // Finders who had already hit the truth while writing get nothing for it.
+    const noBonusIds = c.isTruth ? fooledIds.filter((v) => probed[v]) : [];
+    return { ...c, voterIds: fooledIds, pointsEach, noBonusIds };
   });
+
+  // The reveal: lies that fooled someone, one at a time (fewest fooled first), then the truth.
+  const lies = revealed.filter((r) => !r.isTruth && r.voterIds.length > 0).sort((a, b) => a.voterIds.length - b.voterIds.length);
+  const truth = revealed.find((r) => r.isTruth);
+  const revealOrder = [...lies.map((r) => r.id), ...(truth ? [truth.id] : [])];
+  const revealTimeline = bluffTimeline(lies.map((r) => r.voterIds.length), truth?.voterIds.length ?? 0);
+  const seconds = revealSeconds(revealTimeline, 6);
 
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
+    finalFib,
+    multiplier,
     prompt: fact.prompt,
     truth: fact.truth,
     revealed,
+    revealOrder,
+    revealTimeline,
     timerStart: Date.now(),
-    timerDuration: 10,
-    autoAdvanceAt: Date.now() + 10_000,
+    timerDuration: seconds,
+    autoAdvanceAt: Date.now() + seconds * 1000,
     autoAdvanceAction: 'NEXT_BLUFF_ROUND',
   };
 
@@ -321,15 +358,24 @@ function resolveBluffRound(state: GameState) {
     const pickedTruth = !!pickedId && pickedId === truthId;
     const myBluff = revealed.find((r) => r.authorIds.includes(pid));
     const fooledCount = myBluff?.voterIds.length || 0;
+    const fell = pickedId && !pickedTruth ? revealed.find((r) => r.id === pickedId) : undefined;
     const truthLine = pickedTruth
-      ? probed[pid] ? '✅ You found the truth (no bonus: you’d already hit it while writing).' : `✅ You found the truth (+${TRUTH_POINTS})!`
+      ? probed[pid] ? '✅ You found the truth (no bonus: you’d already hit it while writing).' : `✅ You found the truth (+${truthPoints.toLocaleString()})!`
       : pickedId ? '❌ You fell for a bluff!' : '⏰ You didn’t vote this round.';
     state.playerData[pid] = {
       phase: 'ROUND_RESULTS',
+      finalFib,
+      multiplier,
       pickedTruth,
+      probed: Boolean(probed[pid]),
+      voted: Boolean(pickedId),
+      myLie: myBluff?.text ?? null,
       fooledCount,
+      fooledPoints: fooledCount * fooledPoints,
+      truthPoints: pickedTruth && !probed[pid] ? truthPoints : 0,
+      fellFor: fell ? { text: fell.text, authorIds: fell.authorIds } : null,
       truth: fact.truth,
-      message: `${truthLine}${fooledCount > 0 ? ` 🤥 Your bluff fooled ${fooledCount} player${fooledCount > 1 ? 's' : ''} (+${fooledCount * FOOLED_POINTS})!` : ''}`,
+      message: `${truthLine}${fooledCount > 0 ? ` 🤥 Your bluff fooled ${fooledCount} player${fooledCount > 1 ? 's' : ''} (+${(fooledCount * fooledPoints).toLocaleString()})!` : ''}`,
     };
   }
 }

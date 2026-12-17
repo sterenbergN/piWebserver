@@ -166,9 +166,13 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'bluff-clash':
+      out.finalFib = Boolean(hd.finalFib);
+      out.multiplier = typeof hd.multiplier === 'number' ? hd.multiplier : 1;
       if (phase === 'ROUND_RESULTS') {
         out.prompt = hd.prompt;
         out.revealed = hd.revealed;
+        out.revealOrder = hd.revealOrder;
+        out.revealTimeline = hd.revealTimeline;
       }
       break;
     case 'emoji-telephone':
