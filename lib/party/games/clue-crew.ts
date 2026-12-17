@@ -14,9 +14,18 @@ import {
 // words are whose and gives a one-word clue with a number; their team taps the
 // words they think it means. Find all your words first; touch the trap and lose.
 // After each clue the room's AI (if it has one) works out the clue it would have
-// given, shown once the turn is over.
+// given. It stays hidden during play (a free extra clue otherwise): the screens
+// only say it has one ready, and every AI clue is revealed in the end-of-game
+// "Humans vs Machine" table.
+//
+// Humans vs Machine, like with like: a clue scores the words its team found for it,
+// up to its number (a bonus guess that lands on an older clue's word doesn't count);
+// the AI's clue scores the team's words it meant (the words it named, all checked
+// as the team's own). The humans take the turn when they score at least as many.
 
 const TEAMS_TIME = 30;
+/** After the host moves someone, the board waits at least this long before starting on its own. */
+const TEAMS_SETTLE_TIME = 20;
 const CLUE_TIME = 90;
 const GUESS_TIME = 150;
 const RESULT_TIME = 12;
@@ -59,6 +68,8 @@ interface Data {
   winner: Team | null;
   reason: string;
   clueGivers: string[];
+  /** Clue-givers who were replaced: they've seen the key, so they never guess again this game. */
+  formerGivers: string[];
 }
 
 const data = (state: GameState) => state.gameData as Data;
@@ -85,11 +96,30 @@ const remaining = (state: GameState): [number, number] => {
   return [0, 1].map((t) => board.filter((c) => c.owner === t && !c.revealed).length) as [number, number];
 };
 
-/** Who guesses this turn: the active team, minus its clue-giver. */
-const activeGuessers = (state: GameState) => {
+/** Who guesses for a team: its members still here, minus anyone who has seen the key. */
+const guessersOf = (state: GameState, team: Team) => {
   const d = data(state);
-  return seated(state, d.teams[d.turnTeam]).filter((pid) => pid !== d.givers[d.turnTeam]);
+  return seated(state, d.teams[team]).filter((pid) => pid !== d.givers[team] && !(d.formerGivers || []).includes(pid));
 };
+/** Who guesses this turn. */
+const activeGuessers = (state: GameState) => guessersOf(state, data(state).turnTeam);
+
+/**
+ * Make sure a team's clue-giver is still in the game. Only a giver who has left is replaced
+ * (a locked phone comes back); the new one is a teammate who hasn't seen the key, and the old
+ * one never guesses again. Returns false when nobody can take over.
+ */
+function ensureGiver(state: GameState, team: Team): boolean {
+  const d = data(state);
+  const giver = d.givers[team];
+  if (state.players[giver] && !state.players[giver].left) return true;
+  const fresh = guessersOf(state, team).filter((pid) => pid !== giver);
+  const stand = fresh.find((pid) => isPresent(state.players[pid])) ?? fresh[0];
+  if (!stand) return false;
+  d.formerGivers = [...new Set([...(d.formerGivers || []), giver])];
+  d.givers[team] = stand;
+  return true;
+}
 
 const currentTurn = (state: GameState): ClueTurn | undefined => data(state).history.find((t) => t.turn === data(state).turn);
 
@@ -153,6 +183,7 @@ export const clueCrewLogic = {
       winner: null,
       reason: '',
       clueGivers: memory,
+      formerGivers: [],
     };
     state.gameData = { ...state.gameData, ...d };
     showTeams(state, timer(TEAMS_TIME, 'BEGIN_CLUES'));
@@ -172,7 +203,7 @@ export const clueCrewLogic = {
         d.teams[from] = d.teams[from].filter((pid) => pid !== target);
         d.teams[other(from)].push(target);
         if (d.givers[from] === target) d.givers[from] = seated(state, d.teams[from])[0];
-        showTeams(state, keepTimer(state));
+        showTeams(state, settleTimer(state));
         break;
       }
       case 'SET_GIVER': {
@@ -181,7 +212,7 @@ export const clueCrewLogic = {
         const team = teamOf(state, target);
         if (team === null || !state.players[target] || state.players[target].left) return;
         d.givers[team] = target;
-        showTeams(state, keepTimer(state));
+        showTeams(state, settleTimer(state));
         break;
       }
       case 'BEGIN_CLUES': {
@@ -244,6 +275,36 @@ export const clueCrewLogic = {
       }
     }
   },
+
+  /** A player left: their team carries on without them, or the turn (or game) moves on. */
+  onPlayerLeft: (state: GameState, playerId: string) => {
+    const d = data(state);
+    if (!d?.teams) return;
+    const team = teamOf(state, playerId);
+    if (team === null) return;
+    delete d.votes[playerId];
+    if (state.phase === 'TEAMS') {
+      // Nobody has seen the key yet: keep two people a side, and give a team that lost its giver another.
+      if (seated(state, d.teams[team]).length < 2) {
+        const mover = seated(state, d.teams[other(team)]).find((pid) => pid !== d.givers[other(team)]);
+        if (mover && seated(state, d.teams[other(team)]).length > 2) {
+          d.teams[other(team)] = d.teams[other(team)].filter((pid) => pid !== mover);
+          d.teams[team].push(mover);
+        }
+      }
+      if (d.givers[team] === playerId) d.givers[team] = seated(state, d.teams[team])[0] ?? playerId;
+      showTeams(state, keepTimer(state));
+      return;
+    }
+    if (!['CLUE', 'GUESSING', 'TURN_RESULT'].includes(state.phase)) return;
+    if (!seated(state, d.teams[team]).length) return gameOver(state, other(team), `${teamLabel(team)} left the game`);
+    if (team !== d.turnTeam) return; // the next startTurn sorts out their giver
+    if (state.phase === 'CLUE' && d.givers[team] === playerId) return startTurn(state);
+    if (state.phase === 'GUESSING') {
+      if (!activeGuessers(state).length) return endTurn(state, 'Nobody left to guess');
+      lockIfAgreed(state);
+    }
+  },
 };
 
 // ── Timers ─────────────────────────────────────────────────────────────────────
@@ -253,6 +314,12 @@ type Timer = { timerStart?: number; timerDuration?: number; autoAdvanceAt?: numb
 function timer(seconds: number, action: string): Timer {
   const now = Date.now();
   return { timerStart: now, timerDuration: seconds, autoAdvanceAt: now + seconds * 1000, autoAdvanceAction: action };
+}
+
+/** While the host is still moving people, the board doesn't start on its own: the clock gets back to at least TEAMS_SETTLE_TIME. */
+function settleTimer(state: GameState): Timer {
+  const left = ((state.hostData?.autoAdvanceAt ?? 0) - Date.now()) / 1000;
+  return left >= TEAMS_SETTLE_TIME ? keepTimer(state) : timer(TEAMS_SETTLE_TIME, 'BEGIN_CLUES');
 }
 
 /** The clock as it is, for a screen that changes mid-phase (a swap, a guess, the AI's clue arriving). */
@@ -280,12 +347,22 @@ function common(state: GameState) {
   };
 }
 
-/** The AI's clue as it may be shown now: the words it meant stay hidden until they're turned over. */
-function aiView(state: GameState, rec: ClueTurn, all = false) {
+/** The AI's clue as it may be shown now: during play only whether it has one; the clue itself at the end. */
+function aiView(rec: ClueTurn, all = false) {
   if (rec.ai.status === 'pending') return { pending: true };
   if (rec.ai.status !== 'done' || !rec.ai.clue) return null;
-  const revealed = new Set(data(state).board.filter((c) => c.revealed).map((c) => c.word));
-  return { clue: rec.ai.clue.clue, count: rec.ai.clue.count, words: rec.ai.clue.words.map((w) => (all || revealed.has(w) ? w : null)) };
+  if (!all) return { ready: true };
+  return { clue: rec.ai.clue.clue, count: rec.ai.clue.count, words: rec.ai.clue.words };
+}
+
+/** What a turn's human clue scored: words found for it, up to its number. */
+export const humanScore = (rec: Pick<ClueTurn, 'correct' | 'count'>) => Math.min(rec.correct, rec.count);
+/** What the AI's clue for the same board would have scored: the team's words it meant. */
+export const aiScore = (rec: Pick<ClueTurn, 'ai'>) => (rec.ai.status === 'done' && rec.ai.clue ? rec.ai.clue.words.length : 0);
+/** Who took a turn in Humans vs Machine (null when there was no clue or no AI clue). */
+export function versus(rec: Pick<ClueTurn, 'clue' | 'correct' | 'count' | 'ai'>): 'human' | 'ai' | null {
+  if (!rec.clue || rec.ai.status !== 'done' || !rec.ai.clue) return null;
+  return humanScore(rec) > 0 && humanScore(rec) >= aiScore(rec) ? 'human' : 'ai';
 }
 
 function turnView(state: GameState, rec: ClueTurn, all = false) {
@@ -299,7 +376,8 @@ function turnView(state: GameState, rec: ClueTurn, all = false) {
     picks: rec.picks,
     correct: rec.correct,
     outcome: rec.outcome,
-    ai: aiView(state, rec, all),
+    ai: aiView(rec, all),
+    ...(all ? { vs: versus(rec), humanScore: humanScore(rec), aiScore: aiScore(rec) } : {}),
   };
 }
 
@@ -308,8 +386,10 @@ function phoneData(state: GameState, pid: string, phase: string, extra: Record<s
   const d = data(state);
   const team = teamOf(state, pid);
   const isGiver = team !== null && d.givers[team] === pid;
-  const showKey = isGiver || state.phase === 'GAME_OVER';
-  return { phase, team, isGiver, key: showKey ? d.board.map((c) => c.owner) : null, ...extra };
+  // Not while crews are still being picked: a giver the host swaps out must not have seen it.
+  const showKey = (isGiver && state.phase !== 'TEAMS') || state.phase === 'GAME_OVER';
+  const sawKey = (d.formerGivers || []).includes(pid);
+  return { phase, team, isGiver, sawKey, key: showKey ? d.board.map((c) => c.owner) : null, ...extra };
 }
 
 function showTeams(state: GameState, t: Timer) {
@@ -321,12 +401,13 @@ function showTeams(state: GameState, t: Timer) {
 function startTurn(state: GameState) {
   const d = data(state);
   const team = d.turnTeam;
-  // A clue-giver whose phone has gone away hands the job to a teammate who's here.
-  if (!isPresent(state.players[d.givers[team]])) {
-    const stand = seated(state, d.teams[team]).find((pid) => isPresent(state.players[pid]));
-    if (stand) d.givers[team] = stand;
-  }
+  if (!seated(state, d.teams[team]).length) return gameOver(state, other(team), `${teamLabel(team)} left the game`);
   d.votes = {};
+  // A team that can't play this turn (no giver, or nobody left to guess) passes at once rather than wait out the clocks.
+  if (!ensureGiver(state, team) || !activeGuessers(state).length) {
+    d.history.push(newTurn(state, null, 0));
+    return endTurn(state, `${teamLabel(team)} have nobody left to guess`);
+  }
   d.guessesLeft = 0;
   state.phase = 'CLUE';
   const giverId = d.givers[team];
@@ -345,6 +426,7 @@ function acceptClue(state: GameState, clue: string, count: number) {
   d.history.push(rec);
   d.guessesLeft = count + 1;
   d.votes = {};
+  if (!activeGuessers(state).length) return endTurn(state, 'Nobody left to guess');
   if (state.aiOwner) {
     rec.ai = { status: 'pending' };
     // Not awaited: the turn goes on, and the AI's clue lands whenever it's ready.
@@ -388,6 +470,7 @@ function showGuessing(state: GameState, t: Timer) {
     guessesLeft: d.guessesLeft,
     picks: rec.picks,
     proposals,
+    guessers,
     needed: Math.floor(waitingFor(state, guessers).length / 2) + 1,
     message: `${teamLabel(d.turnTeam)}: ${rec.clue} ${rec.count}`,
     ...t,
@@ -462,8 +545,8 @@ function showTurnResult(state: GameState, t: Timer) {
   for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, 'TURN_RESULT');
 }
 
-/** A clue that found at least as many words as the AI's would have. */
-const beatAi = (rec: ClueTurn) => rec.ai.status === 'done' && !!rec.ai.clue && rec.correct > 0 && rec.correct >= rec.ai.clue.count;
+/** A clue that scored at least as many as the AI's would have (see the rule at the top). */
+const beatAi = (rec: ClueTurn) => versus(rec) === 'human';
 
 function gameOver(state: GameState, winner: Team, reason: string) {
   const d = data(state);
@@ -484,6 +567,10 @@ function showGameOver(state: GameState, t: Timer) {
     winner: d.winner,
     reason: d.reason,
     history: d.history.map((rec) => turnView(state, rec, true)),
+    versus: {
+      humans: d.history.filter((rec) => versus(rec) === 'human').length,
+      machine: d.history.filter((rec) => versus(rec) === 'ai').length,
+    },
     message: d.reason,
     ...t,
   };

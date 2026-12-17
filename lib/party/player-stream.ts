@@ -99,12 +99,12 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'ready-set-bet':
       if (phase === 'RACING' || phase === 'RACE_RESULTS') {
-        out.positions = hd.positions;
-        out.trackLength = hd.trackLength;
-        out.lastRoll = hd.lastRoll;
-        out.commentary = hd.commentary;
-        out.finishers = hd.finishers;
-        out.bettingClosed = hd.bettingClosed;
+        for (const k of [
+          'positions', 'trackLength', 'redLine', 'lastRoll', 'lastRollHorse', 'bonus', 'commentary', 'finishers',
+          'bettingClosed', 'odds', 'priceStep', 'stepName', 'nextStepAt', 'raceNumber', 'totalRaces', 'propResult',
+        ]) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
       }
       break;
     case 'spyfall':
@@ -156,6 +156,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         'words', 'switch', 'matchNumber', 'totalMatches', 'debateRound',
         'speakerSide', 'speakerId', 'heckles', 'typed', 'winnerSide',
         'mode', 'tally', 'micDrop', 'points', 'debaters', 'crowd', 'voters',
+        'house', 'halved', 'choices', 'switchVoteCount', 'options', 'converts', 'crowdBonus',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }
@@ -165,6 +166,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       for (const k of [
         'teams', 'givers', 'startTeam', 'turnTeam', 'turn', 'remaining', 'board', 'giverId', 'giverName',
         'clue', 'count', 'guessesLeft', 'picks', 'proposals', 'needed', 'result', 'winner', 'reason', 'history',
+        'guessers', 'versus',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

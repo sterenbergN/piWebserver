@@ -2532,3 +2532,42 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .cc-summary.compact .cc-summary-head { font-size: 0.95rem; }
 .cc-ai.compact { font-size: 0.9rem; }
 .cc-history.compact table { font-size: 0.82rem; }
+
+/* ===== Ready Set Bet (wave 1) ===== */
+.rsb-step { display: inline-block; margin-top: 0.4rem; padding: 0.3rem 0.85rem; border: 2px solid; border-radius: 999px; font-weight: 900; font-size: clamp(0.95rem, 2vh, 1.25rem); background: rgba(0,0,0,0.35); }
+.host-track.rsb-with-odds { max-width: 820px; }
+.rsb-lane-odds { position: absolute; left: calc(100% + 1.2rem); top: 50%; transform: translateY(-50%); display: flex; gap: 0.7rem; white-space: nowrap; font-weight: 800; font-size: clamp(0.8rem, 1.7vh, 1.05rem); color: #fff; }
+.rsb-lane-odds span:nth-child(1) { color: var(--party-green); }
+.rsb-lane-odds span:nth-child(2) { color: var(--party-cyan); }
+.rsb-lane-odds span:nth-child(3) { color: var(--party-purple-lt); }
+.player-bet-btn.rsb-tap { min-height: 44px; font-size: 0.8rem; letter-spacing: 0.02em; }
+.player-prop-btn.rsb-tap { min-height: 48px; }
+.rsb-your-bets { background: rgba(0,0,0,0.3); border: 1px solid var(--party-border); border-radius: 12px; padding: 0.5rem 0.75rem; margin: 0.5rem 0 0.75rem; text-align: left; }
+.rsb-your-bets-title { font-family: var(--party-font-display); font-weight: 900; font-size: 0.9rem; color: var(--party-yellow); margin-bottom: 0.3rem; }
+.rsb-bets { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.25rem; }
+.rsb-bets li { display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.95rem; font-weight: 700; }
+.rsb-bets li.won { color: var(--party-green); }
+.rsb-bets li.lost { color: var(--party-red); opacity: 0.85; }
+.rsb-bets-empty { color: var(--party-text-muted); font-size: 0.9rem; }
+
+/* ===== Debate Duel (wave 1) ===== */
+/* A floor that reads across a room: 48px avatars, one spot per person (floorSpot in debate-words.ts). */
+.debate-floor { height: clamp(220px, 26vh, 260px); }
+.debate-floor-person { width: 9%; min-width: 56px; }
+.debate-floor-avatar { width: 48px; height: 48px; font-size: 1.6rem; }
+.debate-floor-name { font-size: 0.85rem; }
+@media (max-width: 720px) { .debate-floor { height: 200px; } .debate-floor-avatar { width: 36px; height: 36px; font-size: 1.15rem; } .debate-floor-name { font-size: 0.7rem; } }
+.debate-switch-choices { display: flex; flex-direction: column; gap: 0.8rem; max-width: 1000px; margin: 1rem auto; }
+.debate-switch-choice { display: flex; align-items: center; gap: 1rem; padding: 0.9rem 1.2rem; border-radius: var(--party-radius-lg); background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.15); font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.3rem, 2.6vw, 2.2rem); text-align: left; }
+.debate-switch-letter { flex: none; width: 2.2em; height: 2.2em; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--party-purple-lt); color: #160b24; font-size: 0.8em; }
+.debate-converts { margin-top: 0.5rem; font-weight: 800; color: var(--party-green); font-size: 1rem; }
+.debate-halved { margin-top: 0.35rem; font-size: 0.85rem; font-weight: 700; color: var(--party-text-muted); }
+.debate-crowd-bonus { margin: 1.2rem auto 0; display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-weight: 900; font-size: clamp(1.1rem, 2vw, 1.5rem); color: var(--party-yellow); }
+
+/* ===== Clue Crew (wave 1) ===== */
+/* Phone cards stay readable (0.8rem+); long words wrap onto a second line instead of shrinking. */
+.cc-board.compact .cc-card,
+.cc-board.compact .cc-card.long,
+.cc-board.compact .cc-card.xl { font-size: 0.8rem; min-height: 56px; padding: 4px 3px; line-height: 1.12; }
+.cc-board.compact .cc-word { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; hyphens: auto; }
+@media (min-width: 420px) { .cc-board.compact .cc-card, .cc-board.compact .cc-card.long, .cc-board.compact .cc-card.xl { font-size: 0.88rem; } }

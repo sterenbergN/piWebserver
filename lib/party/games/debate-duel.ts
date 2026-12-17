@@ -2,17 +2,25 @@ import { GameState } from '../types';
 import { waitingFor } from '../presence';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
-import { cleanSwitchWord, isSwitchable, switchWord, toWords, wordCore } from '../debate-words';
+import { drawFresh } from '../prompts';
+import { DEFAULT_DEBATE_HOT_TAKES } from '../default-game-content';
+import { CONVERT_POINTS, WINNING_SIDE_POINTS, cleanSwitchWord, isSwitchable, switchWord, toWords, wordCore } from '../debate-words';
 
-// Debate Duel: a spoken debate game built entirely from the room's own hot
-// takes. Everyone writes a goofy opinion; pairs then argue one for and against
-// out loud while everyone else picks a side on their phone (and moves across
-// the TV with it). After the first round of speeches, anyone can edit a word
-// of the topic, and the debaters go again on whatever it turned into. Anyone
-// not debating can heckle. The sides people end up on are the verdict; with
-// just two players, the debaters rate each other instead.
+// Debate Duel: a spoken debate game built from the room's own hot takes. Everyone
+// writes a goofy opinion; pairs then argue one for and against out loud while
+// everyone else picks a side on their phone (and moves across the TV with it).
+// After the first round of speeches, anyone can edit a word of the topic; the room
+// votes for its favourite edit, and the debaters go again on whatever it turned
+// into. Anyone not debating can heckle. The sides people end up on are the verdict.
+//
+// Scoring: debaters get points for everyone on their side at the end and for each
+// person who crossed to their side during one of their speeches (a convert);
+// spectators get points for backing the winner. With an odd number of players one
+// player debates twice, and their second debate counts half. If nobody is left to
+// watch (two players), the debaters rate the debate together and share the points,
+// so rating low never helps.
 
-export { cleanSwitchWord, isSwitchable, switchWord, toWords };
+export { CONVERT_POINTS, WINNING_SIDE_POINTS, cleanSwitchWord, isSwitchable, switchWord, toWords };
 
 export const TOPIC_SECONDS = 60;
 export const INTRO_SECONDS = 7;
@@ -20,17 +28,21 @@ export const HANDOFF_SECONDS = 5;
 /** Speech length in the first round, then after the switch. */
 export const PITCH_SECONDS = [30, 20] as const;
 export const SWITCH_SECONDS = 25;
+export const SWITCH_VOTE_SECONDS = 10;
 export const SWITCH_REVEAL_SECONDS = 6;
 export const VERDICT_SECONDS = 15;
-export const RESULTS_SECONDS = 9;
+export const RESULTS_SECONDS = 10;
 
 export const VOTE_POINTS = 500;
 /** Everyone (at least two people) ended up on one side. */
 export const MIC_DROP_BONUS = 500;
-export const STAR_POINTS = 200;
+/** Per star, to both debaters, when they rate the debate together. */
+export const SHARED_STAR_POINTS = 100;
 export const AUDIENCE_FAVORITE_BONUS = 250;
-/** The edit the room went with. */
+/** The edit the room voted for. */
 export const SWITCH_POINTS = 150;
+/** How many edits the room votes between. */
+export const SWITCH_CHOICES = 3;
 
 const MAX_TOPIC = 100;
 const MAX_HECKLE = 60;
@@ -45,18 +57,22 @@ export type Stage = 0 | 1 | 2 | 3;
 
 interface SwitchInfo { index: number; from: string; to: string; by: string }
 type Proposal = { index: number; word: string } | 'pass';
+interface SwitchChoice { by: string; index: number; word: string; words: string[] }
 
 interface Matchup {
   /** The topic as written. */
   original: string[];
   /** The topic now (after the switch, if there was one). */
   words: string[];
+  /** Who wrote it; null for a house hot take. */
   author: string | null;
   /** [Pro, Con] */
   debaters: [string, string];
   switch: SwitchInfo | null;
   /** Lines typed by debaters who couldn't talk, per speech. */
   typed: string[][];
+  /** People who crossed to each side during that side's speeches. */
+  converts: [string[], string[]];
 }
 
 interface Heckle { id: number; name: string; text: string }
@@ -77,7 +93,10 @@ export function cleanTopic(raw: unknown): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Pair everyone off; with an odd count the last player takes on someone who's already been paired. */
+/**
+ * Pair everyone off; with an odd count the last player takes on someone who's already been
+ * paired. That debate comes last, and it counts half for the player debating twice.
+ */
 export function pairPlayers(ids: string[]): [string, string][] {
   const order = shuffle(ids);
   const pairs: [string, string][] = [];
@@ -91,11 +110,13 @@ export function pairPlayers(ids: string[]): [string, string][] {
   return pairs.map(([a, b]) => (Math.random() < 0.5 ? [a, b] : [b, a]));
 }
 
+export type Topic = { author: string | null; text: string };
+
 /**
- * Give each debate one of the room's topics, preferring one neither debater
- * wrote and using every topic once before any repeats.
+ * Give each debate one of the topics, preferring one neither debater wrote. Each topic is used
+ * once; pass at least as many topics as debates (buildMatchups tops up with house takes).
  */
-export function assignTopics(pairs: [string, string][], topics: { author: string; text: string }[]): { author: string; text: string }[] {
+export function assignTopics(pairs: [string, string][], topics: Topic[]): Topic[] {
   const unused = shuffle(topics);
   return pairs.map(([a, b]) => {
     if (!unused.length) unused.push(...shuffle(topics));
@@ -105,12 +126,26 @@ export function assignTopics(pairs: [string, string][], topics: { author: string
   });
 }
 
+/** House hot takes to make up a round's topics, never one the room already has this round. */
+export function houseTopics(state: GameState, have: string[], count: number): Topic[] {
+  if (count <= 0) return [];
+  const taken = new Set(have.map((t) => t.toLowerCase()));
+  const pool = DEFAULT_DEBATE_HOT_TAKES.filter((t) => !taken.has(t.toLowerCase()));
+  return drawFresh(state, 'debateHotTakes', pool, count, true).map((text) => ({ author: null, text }));
+}
+
 const pollKey = (state: GameState) => `debate-${state.gameData.currentRound}-${state.gameData.current}`;
 const matchup = (state: GameState): Matchup => state.gameData.matchups[state.gameData.current];
-const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
+const isSeated = (state: GameState, pid: string) => Boolean(state.players[pid] && !state.players[pid].left);
+const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => isSeated(state, pid));
 /** Everyone in the room who isn't in the current debate. */
 const spectators = (state: GameState) => seatedIds(state).filter((pid) => !matchup(state).debaters.includes(pid));
 const crowd = (state: GameState): Record<string, Side> => (state.gameData.sides[state.gameData.current] ||= {});
+
+/** Whether this debater already debated earlier this round (their second debate counts half). */
+export function isRepeatDebate(state: GameState, index: number, pid: string): boolean {
+  return (state.gameData.matchups as Matchup[]).slice(0, index).some((m) => m.debaters.includes(pid));
+}
 
 export const debateDuelLogic = {
   onStart: async (state: GameState, isNextRound = false) => {
@@ -128,6 +163,9 @@ export const debateDuelLogic = {
       locked: {},
       ratings: {},
       proposals: {},
+      switchVotes: {},
+      switchChoices: [],
+      speechCrowd: {},
       lastHeckle: {},
       heckleSeq: state.gameData?.heckleSeq || 0,
     };
@@ -137,20 +175,19 @@ export const debateDuelLogic = {
   processAction: async (state: GameState, playerId: string, action: any) => {
     switch (action.type) {
       case 'SUBMIT_TOPIC': {
-        if (state.phase !== 'TOPIC' || !state.players[playerId]) return;
+        if (state.phase !== 'TOPIC' || !isSeated(state, playerId)) return;
         const text = cleanTopic(action.text);
         if (!text) return;
         state.gameData.topics[playerId] = text;
         if (state.playerData[playerId]) state.playerData[playerId].topic = text;
-        if (waitingFor(state, state.playerOrder).every((pid) => state.gameData.topics[pid])) buildMatchups(state);
+        if (allTopicsIn(state)) buildMatchups(state);
         break;
       }
 
       case 'FORCE_MATCHUPS':
+        // Debates the room didn't write a take for get a house hot take.
         if (playerId !== state.hostId || state.phase !== 'TOPIC') return;
-        // Every debate needs a topic from the room; with none yet, give everyone more time.
-        if (Object.keys(state.gameData.topics).length) buildMatchups(state);
-        else startTopics(state, true);
+        buildMatchups(state);
         break;
 
       case 'START_PITCH':
@@ -179,13 +216,13 @@ export const debateDuelLogic = {
         break;
 
       case 'SUBMIT_HECKLE':
-        if (!state.players[playerId]) return;
+        if (!isSeated(state, playerId)) return;
         if (addHeckle(state, playerId, state.players[playerId].name, action.text)) bumpStat(state, 'heckles', playerId);
         break;
 
       case 'SUBMIT_SIDE': {
         // Spectators move between Pro and Con whenever they like, until they lock in.
-        if (!['UP_NEXT', 'PITCH', 'SWITCH', 'SWITCH_REVEAL', 'VERDICT'].includes(state.phase)) return;
+        if (!['UP_NEXT', 'PITCH', 'SWITCH', 'SWITCH_VOTE', 'SWITCH_REVEAL', 'VERDICT'].includes(state.phase)) return;
         if (state.hostData.mode === 'rate' || !spectators(state).includes(playerId)) return;
         if (state.gameData.locked[playerId]) return;
         const side = action.side;
@@ -196,26 +233,49 @@ export const debateDuelLogic = {
       }
 
       case 'SUBMIT_SWITCH': {
-        if (state.phase !== 'SWITCH' || !state.players[playerId]) return;
+        if (state.phase !== 'SWITCH' || !isSeated(state, playerId)) return;
         const words = matchup(state).words;
+        let proposal: Proposal;
         if (action.pass === true) {
-          state.gameData.proposals[playerId] = 'pass';
+          proposal = 'pass';
         } else {
           const index = Number(action.index);
           const word = cleanSwitchWord(action.word);
           if (!Number.isInteger(index) || !words[index] || !isSwitchable(words[index]) || !word) return;
           if (word.toLowerCase() === wordCore(words[index]).toLowerCase()) return;
-          state.gameData.proposals[playerId] = { index, word };
+          proposal = { index, word };
         }
-        if (state.playerData[playerId]) state.playerData[playerId].proposed = true;
+        // Sending again replaces your edit, until the switch is decided.
+        state.gameData.proposals[playerId] = proposal;
+        if (state.playerData[playerId]) {
+          state.playerData[playerId].proposed = true;
+          state.playerData[playerId].proposal = proposal === 'pass' ? 'pass' : { ...proposal, text: switchWord(words, proposal.index, proposal.word).join(' ') };
+        }
         state.hostData.proposed = Object.keys(state.gameData.proposals).length;
-        if (waitingFor(state, seatedIds(state)).every((pid) => state.gameData.proposals[pid])) resolveSwitch(state);
+        if (allSwitchesIn(state)) resolveSwitch(state);
         break;
       }
 
       case 'FORCE_SWITCH':
         if (playerId !== state.hostId || state.phase !== 'SWITCH') return;
         resolveSwitch(state);
+        break;
+
+      case 'SUBMIT_SWITCH_VOTE': {
+        if (state.phase !== 'SWITCH_VOTE' || !isSeated(state, playerId)) return;
+        const choice = Number(action.choice);
+        const choices: SwitchChoice[] = state.gameData.switchChoices;
+        if (!Number.isInteger(choice) || !choices[choice] || choices[choice].by === playerId) return;
+        state.gameData.switchVotes[playerId] = choice;
+        if (state.playerData[playerId]) state.playerData[playerId].voted = choice;
+        state.hostData.switchVoteCount = Object.keys(state.gameData.switchVotes).length;
+        if (allSwitchVotesIn(state)) applySwitchVote(state);
+        break;
+      }
+
+      case 'FORCE_SWITCH_VOTE':
+        if (playerId !== state.hostId || state.phase !== 'SWITCH_VOTE') return;
+        applySwitchVote(state);
         break;
 
       case 'NEXT_SPEECH':
@@ -232,7 +292,7 @@ export const debateDuelLogic = {
         state.gameData.locked[playerId] = true;
         state.hostData.crowd = { ...crowd(state) };
         if (state.playerData[playerId]) state.playerData[playerId].chosen = side;
-        if (waitingFor(state, spectators(state)).every((pid) => state.gameData.locked[pid])) tally(state);
+        if (allVerdictsIn(state)) tally(state);
         break;
       }
 
@@ -241,10 +301,9 @@ export const debateDuelLogic = {
         const m = matchup(state);
         const stars = Math.round(Number(action.stars));
         if (!m.debaters.includes(playerId) || !(stars >= 1 && stars <= 5)) return;
-        // You rate the other debater.
         (state.gameData.ratings[state.gameData.current] ||= {})[playerId] = stars;
         if (state.playerData[playerId]) state.playerData[playerId].chosen = stars;
-        if (waitingFor(state, m.debaters).every((pid) => state.gameData.ratings[state.gameData.current]?.[pid] !== undefined)) tally(state);
+        if (allVerdictsIn(state)) tally(state);
         break;
       }
 
@@ -255,20 +314,55 @@ export const debateDuelLogic = {
 
       case 'NEXT_MATCHUP':
         if (playerId !== state.hostId || state.phase !== 'VERDICT_RESULTS') return;
-        state.gameData.current++;
-        state.gameData.locked = {};
-        state.gameData.proposals = {};
-        if (state.gameData.current < state.gameData.matchups.length) {
-          upNext(state, 0);
-        } else if (state.gameData.currentRound < state.gameData.targetRounds - 1) {
-          await debateDuelLogic.onStart(state, true);
-        } else {
-          state.phase = 'FINAL_RESULTS';
-          state.hostData = { message: 'The debates are over!' };
-          for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
-        }
+        await nextMatchup(state);
         break;
     }
+  },
+
+  /** A player left: nobody waits on them, and they're never left scheduled to debate. */
+  onPlayerLeft: async (state: GameState, playerId: string) => {
+    if (state.phase === 'TOPIC') {
+      delete state.gameData.topics[playerId];
+      if (seatedIds(state).length && allTopicsIn(state)) buildMatchups(state);
+      return;
+    }
+    const matchups: Matchup[] = state.gameData.matchups || [];
+    if (!matchups.length || state.phase === 'FINAL_RESULTS') return;
+    const current: number = state.gameData.current;
+    // Later debates: someone else steps in, or the debate is dropped.
+    for (let i = matchups.length - 1; i > current; i--) {
+      if (matchups[i].debaters.includes(playerId)) fixMatchup(state, i);
+    }
+    if (state.phase === 'VERDICT_RESULTS') return;
+
+    const m = matchup(state);
+    if (!m.debaters.includes(playerId)) {
+      // A spectator: their place on the floor goes, and the phase stops waiting for them.
+      delete crowd(state)[playerId];
+      state.hostData.crowd = { ...crowd(state) };
+      if (state.phase === 'SWITCH' && allSwitchesIn(state)) resolveSwitch(state);
+      else if (state.phase === 'SWITCH_VOTE' && allSwitchVotesIn(state)) applySwitchVote(state);
+      else if (state.phase === 'VERDICT' && allVerdictsIn(state)) tally(state);
+      return;
+    }
+
+    // A debater in the current debate.
+    if (state.phase === 'UP_NEXT' && state.hostData.stage === 0) {
+      // Nothing's been said yet: someone steps in (or the debate is skipped).
+      if (fixMatchup(state, current)) upNext(state, 0);
+      else await startMatchupOrFinish(state);
+      return;
+    }
+    if (!m.debaters.some((pid) => isSeated(state, pid))) {
+      // Both debaters are gone: on to the next debate.
+      await nextMatchup(state);
+      return;
+    }
+    if (state.phase === 'PITCH' && state.hostData.speakerId === playerId) endPitch(state);
+    else if (state.phase === 'UP_NEXT' && state.hostData.speakerId === playerId) afterSpeech(state, state.hostData.stage);
+    else if (state.phase === 'SWITCH' && allSwitchesIn(state)) resolveSwitch(state);
+    else if (state.phase === 'SWITCH_VOTE' && allSwitchVotesIn(state)) applySwitchVote(state);
+    else if (state.phase === 'VERDICT' && allVerdictsIn(state)) tally(state);
   },
 };
 
@@ -287,13 +381,28 @@ export function addHeckle(state: GameState, senderId: string, name: string, raw:
   return true;
 }
 
-function startTopics(state: GameState, again = false) {
+// ── Who the phase is waiting on ───────────────────────────────────────────────
+
+const allTopicsIn = (state: GameState) => waitingFor(state, seatedIds(state)).every((pid) => state.gameData.topics[pid]);
+const allSwitchesIn = (state: GameState) => waitingFor(state, seatedIds(state)).every((pid) => state.gameData.proposals[pid]);
+/** Everyone who can vote on the switch: anyone with a choice that isn't their own edit. */
+const switchVoters = (state: GameState) => seatedIds(state).filter((pid) => (state.gameData.switchChoices as SwitchChoice[]).some((c) => c.by !== pid));
+const allSwitchVotesIn = (state: GameState) => waitingFor(state, switchVoters(state)).every((pid) => state.gameData.switchVotes[pid] !== undefined);
+function allVerdictsIn(state: GameState): boolean {
+  if (state.hostData.mode === 'vote') return waitingFor(state, spectators(state)).every((pid) => state.gameData.locked[pid]);
+  const m = matchup(state);
+  const live = m.debaters.filter((pid) => isSeated(state, pid));
+  return waitingFor(state, live).every((pid) => state.gameData.ratings[state.gameData.current]?.[pid] !== undefined);
+}
+
+// ── Phases ─────────────────────────────────────────────────────────────────────
+
+function startTopics(state: GameState) {
   const now = Date.now();
   state.phase = 'TOPIC';
   state.hostData = {
     round: state.gameData.currentRound + 1,
     totalRounds: state.gameData.targetRounds,
-    again,
     timerStart: now,
     timerDuration: TOPIC_SECONDS,
     autoAdvanceAt: now + TOPIC_SECONDS * 1000,
@@ -306,14 +415,65 @@ function startTopics(state: GameState, again = false) {
 
 function buildMatchups(state: GameState) {
   const pairs = pairPlayers(seatedIds(state));
-  const written = Object.entries(state.gameData.topics as Record<string, string>).map(([author, text]) => ({ author, text }));
-  const topics = assignTopics(pairs, written);
+  const written: Topic[] = Object.entries(state.gameData.topics as Record<string, string>)
+    .filter(([author]) => isSeated(state, author))
+    .map(([author, text]) => ({ author, text }));
+  // One topic per debate, none twice in a round: short of takes, the house writes the rest.
+  const distinct = written.filter((t, i) => written.findIndex((u) => u.text.toLowerCase() === t.text.toLowerCase()) === i);
+  const topics = [...distinct, ...houseTopics(state, distinct.map((t) => t.text), pairs.length - distinct.length)];
+  const assigned = assignTopics(pairs, topics);
   state.gameData.matchups = pairs.map((debaters, i): Matchup => {
-    const words = toWords(topics[i].text);
-    return { original: words, words, author: topics[i].author, debaters, switch: null, typed: [[], [], [], []] };
+    const words = toWords(assigned[i].text);
+    return { original: words, words, author: assigned[i].author, debaters, switch: null, typed: [[], [], [], []], converts: [[], []] };
   });
   state.gameData.current = 0;
   upNext(state, 0);
+}
+
+/**
+ * Replace debaters who left matchup `index` with someone seated who isn't in it (whoever has
+ * the fewest debates this round). With nobody to step in the debate is dropped. Returns
+ * whether the matchup is still on.
+ */
+function fixMatchup(state: GameState, index: number): boolean {
+  const matchups: Matchup[] = state.gameData.matchups;
+  const m = matchups[index];
+  for (let side = 0; side < 2; side++) {
+    if (isSeated(state, m.debaters[side])) continue;
+    const debates = (pid: string) => matchups.filter((x) => x.debaters.includes(pid)).length;
+    const pool = shuffle(seatedIds(state).filter((pid) => !m.debaters.includes(pid)));
+    const stand = pool.sort((a, b) => debates(a) - debates(b))[0];
+    if (!stand) {
+      matchups.splice(index, 1);
+      return false;
+    }
+    m.debaters[side] = stand;
+    if (index === state.gameData.current) delete crowd(state)[stand];
+  }
+  return true;
+}
+
+/** Start the current debate (after fixing anyone who's left), or finish the round. */
+async function startMatchupOrFinish(state: GameState) {
+  while (state.gameData.current < state.gameData.matchups.length && !fixMatchup(state, state.gameData.current)) {
+    // fixMatchup dropped it; the next one moved into its place.
+  }
+  state.gameData.locked = {};
+  state.gameData.proposals = {};
+  if (state.gameData.current < state.gameData.matchups.length) {
+    upNext(state, 0);
+  } else if (state.gameData.currentRound < state.gameData.targetRounds - 1) {
+    await debateDuelLogic.onStart(state, true);
+  } else {
+    state.phase = 'FINAL_RESULTS';
+    state.hostData = { message: 'The debates are over!' };
+    for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
+  }
+}
+
+async function nextMatchup(state: GameState) {
+  state.gameData.current++;
+  await startMatchupOrFinish(state);
 }
 
 function baseHostData(state: GameState) {
@@ -325,10 +485,12 @@ function baseHostData(state: GameState) {
     totalMatches: state.gameData.matchups.length,
     debaters: m.debaters,
     author: m.author,
+    house: m.author === null,
     original: m.original,
     words: m.words,
     switch: m.switch ? { ...m.switch, byName: state.players[m.switch.by]?.name || null } : null,
     crowd: { ...crowd(state) },
+    halved: m.debaters.map((pid) => isRepeatDebate(state, state.gameData.current, pid)),
   };
 }
 
@@ -338,10 +500,14 @@ function seatData(state: GameState, phase: string, pid: string) {
   return { phase, mySide: mySide >= 0 ? mySide : null };
 }
 
-/** The moment before a speech: who's up, which side, and the topic. */
+/** The moment before a speech: who's up, which side, and the topic. A debater who left is skipped. */
 function upNext(state: GameState, stage: Stage) {
-  const now = Date.now();
   const side = (stage % 2) as Side;
+  if (!isSeated(state, matchup(state).debaters[side])) {
+    afterSpeech(state, stage);
+    return;
+  }
+  const now = Date.now();
   const seconds = stage === 0 ? INTRO_SECONDS : HANDOFF_SECONDS;
   state.phase = 'UP_NEXT';
   state.hostData = {
@@ -379,11 +545,24 @@ function startPitch(state: GameState) {
     autoAdvanceAction: 'END_PITCH',
   };
   state.gameData.lastHeckle = {};
+  // Where the floor stood when the speech began, to count who it won over.
+  state.gameData.speechCrowd = { ...crowd(state) };
   for (const pid of state.playerOrder) state.playerData[pid] = seatData(state, 'PITCH', pid);
 }
 
 function endPitch(state: GameState) {
   const stage = state.hostData.stage as Stage;
+  const side = (stage % 2) as Side;
+  const before: Record<string, Side> = state.gameData.speechCrowd || {};
+  const m = matchup(state);
+  for (const [pid, now] of Object.entries(crowd(state))) {
+    if (now === side && before[pid] !== side && spectators(state).includes(pid)) m.converts[side].push(pid);
+  }
+  afterSpeech(state, stage);
+}
+
+/** What comes after a speech (or a skipped one). */
+function afterSpeech(state: GameState, stage: Stage) {
   if (stage === 0 || stage === 2) upNext(state, (stage + 1) as Stage);
   else if (stage === 1) startSwitch(state);
   else startVerdict(state);
@@ -393,6 +572,8 @@ function endPitch(state: GameState) {
 function startSwitch(state: GameState) {
   const now = Date.now();
   state.gameData.proposals = {};
+  state.gameData.switchVotes = {};
+  state.gameData.switchChoices = [];
   state.phase = 'SWITCH';
   state.hostData = {
     ...baseHostData(state),
@@ -403,17 +584,64 @@ function startSwitch(state: GameState) {
     autoAdvanceAt: now + SWITCH_SECONDS * 1000,
     autoAdvanceAction: 'FORCE_SWITCH',
   };
-  for (const pid of state.playerOrder) state.playerData[pid] = { ...seatData(state, 'SWITCH', pid), proposed: false };
+  for (const pid of state.playerOrder) state.playerData[pid] = { ...seatData(state, 'SWITCH', pid), proposed: false, proposal: null };
 }
 
-/** Pick one of the room's edits at random and apply it. Nobody editing leaves the topic as it was. */
+/**
+ * The edits are in. None leaves the topic as it was; one is used as it is; with more, the room
+ * votes between up to three of them on the TV.
+ */
 function resolveSwitch(state: GameState) {
+  const m = matchup(state);
+  const seen = new Set<string>();
+  const edits: SwitchChoice[] = [];
+  for (const [by, p] of shuffle(Object.entries(state.gameData.proposals as Record<string, Proposal>))) {
+    if (p === 'pass' || !isSeated(state, by)) continue;
+    const words = switchWord(m.words, p.index, p.word);
+    const key = words.join(' ').toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    edits.push({ by, index: p.index, word: p.word, words });
+  }
+  if (edits.length <= 1) {
+    revealSwitch(state, edits[0] ?? null, edits);
+    return;
+  }
+  const now = Date.now();
+  const choices = edits.slice(0, SWITCH_CHOICES);
+  state.gameData.switchChoices = choices;
+  state.gameData.switchVotes = {};
+  state.phase = 'SWITCH_VOTE';
+  state.hostData = {
+    ...baseHostData(state),
+    // No names yet: the room votes for the edit, not the friend.
+    choices: choices.map((c) => ({ text: c.words.join(' '), index: c.index, word: c.word })),
+    switchVoteCount: 0,
+    matchId: `${state.gameData.currentRound}.${state.gameData.current}.switchvote`,
+    timerStart: now,
+    timerDuration: SWITCH_VOTE_SECONDS,
+    autoAdvanceAt: now + SWITCH_VOTE_SECONDS * 1000,
+    autoAdvanceAction: 'FORCE_SWITCH_VOTE',
+  };
+  for (const pid of state.playerOrder) {
+    const own = choices.findIndex((c) => c.by === pid);
+    state.playerData[pid] = { ...seatData(state, 'SWITCH_VOTE', pid), canVote: switchVoters(state).includes(pid), own: own >= 0 ? own : null, voted: null };
+  }
+}
+
+/** The room's favourite edit wins; a tie (or no votes) is settled at random among the leaders. */
+function applySwitchVote(state: GameState) {
+  const choices: SwitchChoice[] = state.gameData.switchChoices;
+  const cast = Object.entries(state.gameData.switchVotes as Record<string, number>).filter(([pid]) => isSeated(state, pid)).map(([, v]) => v);
+  const votes = choices.map((_, i) => cast.filter((v) => v === i).length);
+  const top = Math.max(...votes);
+  const leaders = choices.filter((_, i) => votes[i] === top);
+  revealSwitch(state, leaders[Math.floor(Math.random() * leaders.length)], choices, votes);
+}
+
+function revealSwitch(state: GameState, chosen: SwitchChoice | null, options: SwitchChoice[], votes?: number[]) {
   const now = Date.now();
   const m = matchup(state);
-  const edits = Object.entries(state.gameData.proposals as Record<string, Proposal>)
-    .filter((e): e is [string, { index: number; word: string }] => e[1] !== 'pass');
-  const options = edits.map(([by, p]) => ({ by, byName: state.players[by]?.name || '?', index: p.index, word: p.word, words: switchWord(m.words, p.index, p.word) }));
-  const chosen = options.length ? options[Math.floor(Math.random() * options.length)] : null;
   if (chosen) {
     m.switch = { index: chosen.index, from: wordCore(m.words[chosen.index]), to: chosen.word, by: chosen.by };
     m.words = chosen.words;
@@ -423,8 +651,8 @@ function resolveSwitch(state: GameState) {
   state.phase = 'SWITCH_REVEAL';
   state.hostData = {
     ...baseHostData(state),
-    // Everyone's edit, so the TV can show what might have been.
-    options: options.map((o) => ({ byName: o.byName, text: o.words.join(' '), chosen: o === chosen })),
+    // Every edit in the running, now with who wrote it.
+    options: options.map((o, i) => ({ byName: state.players[o.by]?.name || '?', text: o.words.join(' '), chosen: o === chosen, votes: votes ? votes[i] : null })),
     matchId: `${state.gameData.currentRound}.${state.gameData.current}.reveal`,
     timerStart: now,
     timerDuration: SWITCH_REVEAL_SECONDS,
@@ -442,7 +670,6 @@ function startVerdict(state: GameState) {
   state.hostData = {
     ...baseHostData(state),
     mode,
-    typed: m.typed,
     matchId: `${state.gameData.currentRound}.${state.gameData.current}.verdict`,
     timerStart: now,
     timerDuration: VERDICT_SECONDS,
@@ -475,37 +702,48 @@ function tally(state: GameState) {
   const counts: [number, number] = [0, 0];
   const voters: [string[], string[]] = [[], []];
   let micDrop: Side | null = null;
+  let winnerSide: Side | null = null;
+  let crowdBonus: { side: Side; ids: string[]; points: number } | null = null;
 
   if (mode === 'vote') {
     // Wherever each spectator ended up standing is their vote.
     for (const [pid, side] of Object.entries(crowd(state)) as [string, Side][]) {
-      if (m.debaters.includes(pid) || !state.players[pid]) continue;
+      if (m.debaters.includes(pid) || !isSeated(state, pid)) continue;
       counts[side]++;
       voters[side].push(pid);
     }
     points[0] = counts[0] * VOTE_POINTS;
     points[1] = counts[1] * VOTE_POINTS;
     const total = counts[0] + counts[1];
-    const leader: Side | null = counts[0] === counts[1] ? null : counts[0] > counts[1] ? 0 : 1;
-    if (leader !== null && total >= 2 && counts[leader] === total) {
-      micDrop = leader;
-      points[leader] += MIC_DROP_BONUS;
+    winnerSide = counts[0] === counts[1] ? null : counts[0] > counts[1] ? 0 : 1;
+    if (winnerSide !== null && total >= 2 && counts[winnerSide] === total) {
+      micDrop = winnerSide;
+      points[winnerSide] += MIC_DROP_BONUS;
+    }
+    if (winnerSide !== null) {
+      crowdBonus = { side: winnerSide, ids: voters[winnerSide], points: WINNING_SIDE_POINTS };
+      for (const pid of voters[winnerSide]) state.players[pid].score += WINNING_SIDE_POINTS;
     }
   } else {
-    // Each debater's rating is of the other's debating.
+    // Nobody to watch: the debaters rate the debate together and both get every star, so a low rating only costs you.
     const ratings: Record<string, number> = state.gameData.ratings[idx] || {};
-    m.debaters.forEach((pid, side) => {
-      const stars = ratings[pid] || 0;
-      const rated = (1 - side) as Side;
-      counts[rated] = stars;
-      points[rated] = stars * STAR_POINTS;
-    });
+    m.debaters.forEach((pid, side) => { counts[side] = ratings[pid] || 0; });
+    const shared = (counts[0] + counts[1]) * SHARED_STAR_POINTS;
+    points[0] = shared;
+    points[1] = shared;
   }
-  const winnerSide: Side | null = counts[0] === counts[1] ? null : counts[0] > counts[1] ? 0 : 1;
+  const converts: [number, number] = [m.converts[0].length, m.converts[1].length];
+  points[0] += converts[0] * CONVERT_POINTS;
+  points[1] += converts[1] * CONVERT_POINTS;
 
   const audience = closeAudienceVote(state, pollKey(state));
   const audienceFavorite: Side | null = audience.winner === '0' ? 0 : audience.winner === '1' ? 1 : null;
   if (audienceFavorite !== null) points[audienceFavorite] += AUDIENCE_FAVORITE_BONUS;
+  if (mode === 'rate' && audienceFavorite !== null) winnerSide = audienceFavorite;
+
+  // A second debate in the same round (odd player counts) counts half.
+  const halved = m.debaters.map((pid) => isRepeatDebate(state, idx, pid));
+  halved.forEach((half, side) => { if (half) points[side] = Math.round(points[side] / 2); });
 
   m.debaters.forEach((pid, side) => {
     if (state.players[pid]) state.players[pid].score += points[side];
@@ -524,6 +762,9 @@ function tally(state: GameState) {
     points,
     winnerSide,
     micDrop,
+    converts,
+    convertIds: m.converts,
+    crowdBonus,
     audienceTally: audience.total > 0 ? [audience.tally['0'] || 0, audience.tally['1'] || 0] : null,
     audienceFavorite,
     matchId: `${state.gameData.currentRound}.${idx}.results`,
