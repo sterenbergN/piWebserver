@@ -219,6 +219,9 @@ test('unplayed games are suggested first', () => {
 
 test('phones vote for the next game; the TV sees tallies only; the host starts the winner', async () => {
   const { roomCode, hostId, keys } = await finished('quip-clash', ['Ann', 'Bo', 'Cy', 'Di']);
+  // The suggestions are random (tested above); pinned here, because when Kart Clash won this vote it
+  // went to its track vote, which skips the rules by design, and the test failed about 1 run in 10.
+  await engine.updateRoom(roomCode, (r) => { r.gameData.nextGameOptions = ['herd-mentality', 'bluff-clash', 'emoji-telephone']; });
   let s = await read(roomCode);
   const [first, second] = s.gameData.nextGameOptions as GameType[];
   assert.equal((await engine.processAction(roomCode, hostId, { type: 'START_NEXT_GAME' })).error, 'Nobody has voted yet');
