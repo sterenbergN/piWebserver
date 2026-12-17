@@ -19,7 +19,19 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
 
   switch (state.gameType) {
     case 'quip-clash':
-      if (phase === 'VOTING') {
+      out.finalRound = Boolean(hd.finalRound);
+      out.multiplier = typeof hd.multiplier === 'number' ? hd.multiplier : 1;
+      if (phase === 'FINAL_VOTING') {
+        // Answers by opaque id only: authors stay hidden until the reveal.
+        out.prompt = hd.prompt;
+        out.votesEach = hd.votesEach;
+        out.answers = Array.isArray(hd.answers) ? hd.answers.map((a: any) => ({ id: a.id, answer: a.answer })) : undefined;
+      } else if (phase === 'FINAL_ROUND_RESULTS') {
+        out.prompt = hd.prompt;
+        out.results = hd.results;
+        out.winners = hd.winners;
+        out.revealTimeline = hd.revealTimeline;
+      } else if (phase === 'VOTING') {
         out.prompt = hd.prompt;
         out.promptNumber = hd.promptNumber;
         out.totalPrompts = hd.totalPrompts;
@@ -32,6 +44,9 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.answers = hd.answers;
         out.quipLash = hd.quipLash;
         out.forfeit = hd.forfeit ?? null;
+        out.points = hd.points;
+        out.voters = hd.voters;
+        out.revealTimeline = hd.revealTimeline;
       }
       break;
     case 'the-faker':

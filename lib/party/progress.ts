@@ -6,7 +6,9 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
   const pd = state.playerData?.[pid];
   switch (state.gameType) {
     case 'quip-clash': {
-      if (state.phase === 'PROMPTING') return Boolean(pd?.answers?.[0] && pd?.answers?.[1]);
+      // Two answers, or one in the Final Round.
+      if (state.phase === 'PROMPTING') return Array.isArray(pd?.answers) && pd.answers.length > 0 && pd.answers.every(Boolean);
+      if (state.phase === 'FINAL_VOTING') return Boolean(state.gameData?.finalVotes?.[pid]);
       if (state.phase === 'VOTING') {
         const idx = state.gameData?.currentPromptIndex ?? 0;
         const owners: string[] = state.gameData?.promptOwners?.[idx] || [];
