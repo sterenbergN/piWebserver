@@ -115,10 +115,13 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.winnerAuthor = hd.winnerAuthor;
         out.loserAuthor = hd.loserAuthor;
         out.votes = hd.votes;
+        out.isFinal = Boolean(hd.isFinal);
+        out.revealTimeline = hd.revealTimeline;
       } else if (phase === 'CHAMPION') {
         out.champion = hd.champion;
         out.championAuthor = hd.championAuthor;
         out.predictors = hd.predictors;
+        out.revealTimeline = hd.revealTimeline;
       }
       break;
     case 'ready-set-bet':

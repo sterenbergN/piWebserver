@@ -1,16 +1,16 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { VoterFaces } from '@/components/party/HostShow';
 import { safetyQuip } from '@/components/party/PhoneExtras';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { Reveal } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
+import { FaceRow, PointsPop, StatusDots, VoteBar, Who, pluralize, useResultReveal } from './comedyShow';
 
 // Bracket Battles' screens: on the TV the prompt, the bracket, each matchup and the champion;
 // on the phone the answer box, the champion prediction, the votes and the waiting screens.
 // The game itself is lib/party/games/bracket-battles.ts. Answers are known by entry key and
 // votes by side ('a'/'b'): authors only appear once a match is decided.
-
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 function BracketTree({ bracket, size }: { bracket: any[]; size: number }) {
   const rounds: { label: string; matches: any[] }[] = [];
@@ -48,12 +48,12 @@ function BracketTree({ bracket, size }: { bracket: any[]; size: number }) {
   );
 }
 
-function TimerBar({ secondsLeft, pct, color }: { secondsLeft: number | null; pct: number; color: string }) {
+function TimerBar({ secondsLeft, pct, color, small }: { secondsLeft: number | null; pct: number; color: string; small?: boolean }) {
   if (secondsLeft === null) return null;
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '600px', margin: '0 auto 1.5rem' }}>
-      <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: color }} /></div>
-      <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}</div>
+    <div className="comedy-timer" style={{ maxWidth: small ? 300 : 600 }}>
+      <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0, height: small ? 6 : undefined }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: color }} /></div>
+      <div className="comedy-timer-num" style={small ? { fontSize: '1.2rem' } : undefined}>{Math.ceil(secondsLeft)}</div>
     </div>
   );
 }
@@ -65,21 +65,11 @@ export function BracketBattlesHost({ state, secondsLeft, pct }: { state: any; se
   return (
     <>
       {state.phase === 'PROMPTING' && (
-        <div className="host-prompting phase-enter" style={{ textAlign: 'center' }}>
-          <div className="host-phase-title">🏆 Bracket Battles</div>
+        <div className="host-prompting phase-enter comedy-stack" style={{ textAlign: 'center' }}>
+          <div className="host-phase-title"><EmojiText text="🏆 Bracket Battles" /></div>
           <p className="host-prompting-sub">{hd.subMessage || 'Check your phone and write your answer!'}</p>
           <TimerBar secondsLeft={secondsLeft} pct={pct} color="var(--party-cyan)" />
-          <div className="host-player-status-grid">
-            {seated.map((p: any) => {
-              const done = state.done?.[p.id];
-              return (
-                <div key={p.id} className="host-player-status">
-                  <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                  <span>{p.name}</span>
-                </div>
-              );
-            })}
-          </div>
+          <StatusDots seated={seated} done={state.done} />
         </div>
       )}
 
@@ -92,86 +82,114 @@ export function BracketBattlesHost({ state, secondsLeft, pct }: { state: any; se
         </div>
       )}
 
-      {(state.phase === 'MATCHUP' || state.phase === 'MATCH_RESULT' || state.phase === 'TIEBREAKER') && (
-        <div className="phase-enter" style={{ textAlign: 'center', width: '100%', maxWidth: '900px' }}>
-          <div className="host-phase-title" style={{ fontSize: '2rem' }}>
-            <EmojiText text={state.phase === 'MATCHUP' ? hd.message : hd.roundLabel || hd.message} />
-          </div>
-          {hd.prompt && <div className="text-muted" style={{ fontSize: '1.4rem', marginBottom: '1.5rem', fontStyle: 'italic' }}>&ldquo;{hd.prompt}&rdquo;</div>}
+      {(state.phase === 'MATCHUP' || state.phase === 'TIEBREAKER') && (
+        <div className={`phase-enter comedy-stack${hd.isFinal ? ' bracket-final' : ''}`} style={{ textAlign: 'center', width: '100%', maxWidth: '1000px' }}>
+          {hd.isFinal && state.phase === 'MATCHUP' ? (
+            <>
+              <div className="bracket-final-banner"><EmojiText text="🏆 THE FINAL 🏆" /></div>
+              <div className="comedy-kicker">Winner takes the crown · worth {(hd.points || 1250).toLocaleString()} points</div>
+            </>
+          ) : (
+            <div className="host-phase-title comedy-title-sm">
+              <EmojiText text={state.phase === 'MATCHUP' ? hd.message : hd.roundLabel || hd.message} />
+            </div>
+          )}
+          {hd.prompt && <div className="text-muted bracket-prompt">&ldquo;{hd.prompt}&rdquo;</div>}
           {state.phase === 'TIEBREAKER' && (
             <>
-              <div className="text-red font-black" style={{ fontSize: '3rem', animation: 'pulseRed 1s infinite' }}>TIEBREAKER: BUTTON MASH!</div>
+              <div className="text-red font-black" style={{ fontSize: 'clamp(2rem, 6vh, 3rem)', animation: 'pulseRed 1s infinite' }}>TIEBREAKER: BUTTON MASH!</div>
               <p className="text-muted">{hd.subMessage}</p>
             </>
           )}
-
-          <TimerBar secondsLeft={secondsLeft} pct={pct} color={state.phase === 'TIEBREAKER' ? 'var(--party-red)' : 'var(--party-cyan)'} />
-
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '2rem', marginTop: '1.5rem' }}>
-            {(hd.answers || []).map((ans: any) => {
-              const result = state.phase === 'MATCH_RESULT';
-              const isWinner = result && hd.winner?.key === ans.key;
-              const isLoser = result && hd.loser?.key === ans.key;
-              const votes = result ? hd.votes?.[ans.key] ?? 0 : null;
-              const author = isWinner ? hd.winnerAuthor : isLoser ? hd.loserAuthor : null;
-              return (
-                <div key={ans.slot} className="party-card" style={{
-                  border: `4px solid ${isWinner ? 'var(--party-green)' : isLoser ? 'var(--party-border)' : 'var(--party-cyan)'}`,
-                  opacity: isLoser ? 0.45 : 1, transform: isWinner ? 'scale(1.05)' : 'none', transition: 'all 0.3s',
-                }}>
-                  {!hd.prompt && ans.prompt && (
-                    <div style={{ fontSize: '0.95rem', color: 'var(--party-text-muted)', fontStyle: 'italic', marginBottom: '0.6rem' }}>&ldquo;{ans.prompt}&rdquo;</div>
-                  )}
-                  <div style={{ fontSize: '2rem', fontWeight: 900, marginBottom: '1rem' }}>{ans.answer}</div>
-                  {result && (
-                    <>
-                      <div style={{ fontSize: '1.5rem', color: isWinner ? 'var(--party-green)' : 'var(--party-text-muted)' }}>{plural(votes ?? 0, 'vote')}</div>
-                      {author && (
-                        <div style={{ marginTop: '0.4rem', fontWeight: 800, color: state.players[author]?.avatarColor }}>
-                          {state.players[author]?.avatar} {playerName(author)}
-                        </div>
-                      )}
-                      <VoterFaces ids={hd.voters?.[ans.key]} players={state.players} />
-                      {hd.audienceTally && (
-                        <div style={{ fontSize: '0.85rem', color: 'var(--party-cyan)', fontWeight: 800, marginTop: '0.5rem' }}>
-                          👀 {hd.audienceTally[ans.key] || 0} audience
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
+          <TimerBar secondsLeft={secondsLeft} pct={pct} color={state.phase === 'TIEBREAKER' ? 'var(--party-red)' : hd.isFinal ? 'var(--party-yellow)' : 'var(--party-cyan)'} />
+          <div className="bracket-versus">
+            {(hd.answers || []).map((ans: any, i: number) => (
+              <div key={ans.slot} className="party-card bracket-card" style={{ animationDelay: `${i * 200}ms` }}>
+                {!hd.prompt && ans.prompt && <div className="bracket-card-prompt">&ldquo;{ans.prompt}&rdquo;</div>}
+                <div className="bracket-card-answer">{ans.answer}</div>
+              </div>
+            ))}
+            <div className="bracket-vs" aria-hidden>VS</div>
           </div>
-          {state.phase === 'MATCH_RESULT' && hd.winnerAuthor && (
-            <div style={{ marginTop: '2rem', fontSize: '1.5rem', color: 'var(--party-green)' }}>
-              {playerName(hd.winnerAuthor)} goes through (+{hd.points} pts)
-              {hd.decidedBy === 'audience' && ' · the audience broke the tie'}
-              {hd.decidedBy === 'mash' && ' · won the button mash'}
-              {hd.decidedBy === 'coin' && ' · won the coin flip'}
-            </div>
-          )}
         </div>
       )}
 
-      {state.phase === 'CHAMPION' && hd.champion && (
-        <div className="phase-enter" style={{ textAlign: 'center', width: '100%', maxWidth: '900px' }}>
-          <div style={{ fontSize: '5rem' }}>🏆</div>
-          <div className="host-phase-title">Tournament Champion!</div>
-          {hd.champion.prompt && <div className="text-muted" style={{ fontSize: '1.3rem', fontStyle: 'italic' }}>&ldquo;{hd.champion.prompt}&rdquo;</div>}
-          <div style={{ fontSize: 'clamp(2.5rem, 5vw, 4rem)', fontWeight: 900, margin: '1rem 0', color: 'var(--party-yellow)' }}>{hd.champion.answer}</div>
-          <div style={{ fontSize: '2rem', fontWeight: 900, color: state.players[hd.championAuthor]?.avatarColor }}>
-            {state.players[hd.championAuthor]?.avatar} {playerName(hd.championAuthor)}
-          </div>
-          <div style={{ marginTop: '1.5rem', fontSize: '1.3rem' }}>
-            {hd.predictors?.length
-              ? <>🔮 Called it (+{hd.oraclePoints}): {hd.predictors.map((pid: string) => playerName(pid)).join(', ')}</>
-              : '🔮 Nobody saw this one coming!'}
-          </div>
-          <VoterFaces ids={hd.predictors} players={state.players} />
-        </div>
-      )}
+      {state.phase === 'MATCH_RESULT' && <BracketMatchResult state={state} secondsLeft={secondsLeft} pct={pct} />}
+
+      {state.phase === 'CHAMPION' && hd.champion && <BracketChampion state={state} playerName={playerName} />}
     </>
+  );
+}
+
+/** A decided match, in beats: voters' faces → the vote bars → the authors → the points. */
+function BracketMatchResult({ state, secondsLeft, pct }: { state: any; secondsLeft: number | null; pct: number }) {
+  const hd = state.hostData;
+  const step = useResultReveal(`bracket-${hd.matchId}`, hd.revealTimeline, 3);
+  const total = (hd.answers || []).reduce((sum: number, a: any) => sum + (hd.votes?.[a.key] ?? 0), 0);
+  const winnerName = state.players[hd.winnerAuthor]?.name || 'Someone';
+  return (
+    <div className={`phase-enter comedy-stack${hd.isFinal ? ' bracket-final' : ''}`} style={{ textAlign: 'center', width: '100%', maxWidth: '1000px' }}>
+      <div className="host-phase-title comedy-title-sm"><EmojiText text={hd.roundLabel || hd.message} /></div>
+      {hd.prompt && <div className="text-muted bracket-prompt">&ldquo;{hd.prompt}&rdquo;</div>}
+      <TimerBar secondsLeft={secondsLeft} pct={pct} color="var(--party-cyan)" small />
+      <div className="bracket-versus result">
+        {(hd.answers || []).map((ans: any) => {
+          const isWinner = hd.winner?.key === ans.key;
+          const author = isWinner ? hd.winnerAuthor : hd.loserAuthor;
+          const votes = hd.votes?.[ans.key] ?? 0;
+          return (
+            <div key={ans.slot} className={`party-card bracket-card${step >= 2 ? (isWinner ? ' won' : ' lost') : ''}`}>
+              {!hd.prompt && ans.prompt && <div className="bracket-card-prompt">&ldquo;{ans.prompt}&rdquo;</div>}
+              <div className="bracket-card-answer">{ans.answer}</div>
+              <FaceRow ids={hd.voters?.[ans.key]} players={state.players} step={step} at={0} />
+              <VoteBar share={total ? votes / total : 0} step={step} at={1} label={pluralize(votes, 'vote')}
+                color={isWinner ? 'var(--party-green)' : 'var(--party-purple-lt)'} />
+              <div className="comedy-match-foot">
+                <Reveal step={step} at={2} effect="slam" inline><Who id={author} players={state.players} className="comedy-author" /></Reveal>
+                <PointsPop points={hd.earned?.[author] ?? 0} step={step} at={3} />
+              </div>
+              {hd.audienceTally && (
+                <Reveal step={step} at={3} effect="fade" className="comedy-audience">👀 {hd.audienceTally[ans.key] || 0} audience</Reveal>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <Reveal step={step} at={2} effect="slam" className="bracket-advance">
+        {hd.isFinal ? `🏆 ${winnerName} wins the final!` : `${winnerName} goes through!`}
+        <Reveal step={step} at={3} effect="fade" inline className="bracket-advance-note">
+          {hd.decidedBy === 'audience' && ' · the audience broke the tie'}
+          {hd.decidedBy === 'mash' && ' · won the button mash'}
+          {hd.decidedBy === 'coin' && ' · won the coin flip'}
+        </Reveal>
+      </Reveal>
+    </div>
+  );
+}
+
+/** The finale, built up: a drumroll, the champion answer, its author, who called it, the oracle points. */
+function BracketChampion({ state, playerName }: { state: any; playerName: (pid?: string) => string }) {
+  const hd = state.hostData;
+  const step = useResultReveal(`bracket-champion-${hd.champion?.key}`, hd.revealTimeline, 4);
+  return (
+    <div className={`phase-enter comedy-stack bracket-champion${step >= 1 ? ' crowned' : ''}`} style={{ textAlign: 'center', width: '100%', maxWidth: '1000px' }}>
+      <div className="bracket-trophy" aria-hidden>🏆</div>
+      <div className={`bracket-drumroll${step >= 1 ? ' done' : ''}`}>{step >= 1 ? 'Tournament Champion!' : 'And your champion is…'}</div>
+      {hd.champion.prompt && <div className="text-muted bracket-prompt">&ldquo;{hd.champion.prompt}&rdquo;</div>}
+      <Reveal step={step} at={1} effect="slam" className="bracket-champion-answer">{hd.champion.answer}</Reveal>
+      <Reveal step={step} at={2} effect="slam" className="bracket-champion-author">
+        <Who id={hd.championAuthor} players={state.players} />
+      </Reveal>
+      <Reveal step={step} at={3} effect="fade" className="bracket-called">
+        {hd.predictors?.length
+          ? <>🔮 Called it: {hd.predictors.map((pid: string) => playerName(pid)).join(', ')}</>
+          : '🔮 Nobody saw this one coming!'}
+      </Reveal>
+      {hd.predictors?.length > 0 && <FaceRow ids={hd.predictors} players={state.players} step={step} at={3} />}
+      {hd.predictors?.length > 0 && (
+        <Reveal step={step} at={4} effect="pop" inline className="comedy-points">+{(hd.oraclePoints || 750).toLocaleString()} each</Reveal>
+      )}
+    </div>
   );
 }
 
@@ -220,6 +238,7 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
     if (!(await sendAction(action))) setVoted(false);
   };
   const playerName = (pid?: string) => (pid && state.players[pid]?.name) || 'Someone';
+  const waitProps = { waitingOn: state.waitingOn, players: state.players, meId: state.me?.id as string | undefined };
 
   return (
     <>
@@ -227,7 +246,7 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1, justifyContent: 'center' }}>
           <div style={{ textAlign: 'center', fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1rem', color: 'var(--party-cyan)', marginBottom: '1rem', textTransform: 'uppercase', letterSpacing: '0.1em' }}>🏆 Bracket Battles</div>
           <div className="player-prompt-box">&ldquo;{pd.prompt}&rdquo;</div>
-          {voted ? <div className="player-waiting"><div className="player-waiting-title">Submitted!</div><div className="player-waiting-sub">Wait for the bracket...</div></div> : (
+          {voted ? <PhoneWaiting {...waitProps} title="Answer locked in ✓" detail={inputValue} tip="Next: predict which answer wins the whole bracket." /> : (
             <form style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }} onSubmit={e => { e.preventDefault(); if (inputValue.trim()) submitOnce({ type: 'SUBMIT_ANSWER', answer: inputValue.trim() }); }}>
               <input type="text" value={inputValue} onChange={e => setInputValue(e.target.value)} className="party-input" placeholder="Type your answer..." maxLength={40} autoFocus enterKeyHint="send"
                 style={{ textAlign: 'center', fontSize: '1.1rem', padding: '1rem' }} />
@@ -242,7 +261,7 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
           <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1rem', color: 'var(--party-cyan)', marginBottom: '0.5rem' }}>🏆 Predict the Champion</div>
           <div style={{ textAlign: 'center', color: 'var(--party-text-muted)', fontSize: '0.85rem', marginBottom: '1rem' }}>Which answer will win the whole bracket?</div>
-          {voted ? <div className="player-waiting"><div className="player-waiting-title">Predicted!</div></div> : (
+          {voted ? <PhoneWaiting {...waitProps} title="Prediction locked in ✓" tip="Call the champion right for +750." /> : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', overflowY: 'auto' }}>
               {pd.entries?.map((e: any) => (
                 <button key={e.key} className="player-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_PREDICTION', key: e.key })}>
@@ -255,24 +274,22 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
         </div>
       )}
       {pd?.phase === 'WAITING' && (
-        <div className="player-waiting" style={{ gap: '0.85rem' }}>
-          <div style={{ fontSize: '2.5rem' }}>{pd.onScreen ? '📺' : '⏳'}</div>
-          <div className="player-waiting-title">{pd.onScreen ? 'You’re on screen now!' : 'Hang tight…'}</div>
-          {pd.message && <div className="player-waiting-sub" style={{ textAlign: 'center' }}>{pd.message}</div>}
-          {pd.myAnswer && (
-            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--party-text-muted)', textTransform: 'uppercase' }}>Your answer</div>
-              {pd.myPrompt && <div style={{ fontSize: '0.85rem', fontStyle: 'italic', color: 'var(--party-text-muted)', margin: '0.25rem 0' }}>&ldquo;{pd.myPrompt}&rdquo;</div>}
-              <div style={{ fontSize: '1.2rem', fontWeight: 900 }}>{pd.myAnswer}</div>
-            </div>
-          )}
-          {pd.predicted && (
-            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center', border: '2px solid var(--party-cyan)' }}>
-              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--party-cyan)', textTransform: 'uppercase' }}>🔮 Your champion pick</div>
-              <div style={{ fontSize: '1.1rem', fontWeight: 900 }}>{pd.predicted.answer}</div>
-            </div>
-          )}
-        </div>
+        <PhoneWaiting
+          {...waitProps}
+          title={pd.onScreen ? 'You’re on screen! 📺' : state.phase === 'TIEBREAKER' ? 'Tiebreaker! 🔨' : pd.predicted ? 'Prediction locked in ✓' : pd.myAnswer ? 'Answer locked in ✓' : 'Hang tight…'}
+          detail={(pd.myAnswer || pd.predicted) ? (
+            <>
+              {pd.myAnswer && (
+                <div className="comedy-wait-pair">
+                  {pd.myPrompt && <span className="comedy-wait-prompt">“{pd.myPrompt}”</span>}
+                  <span>Yours: {pd.myAnswer}</span>
+                </div>
+              )}
+              {pd.predicted && <div className="comedy-wait-pair"><span className="comedy-wait-prompt">🔮 Your champion pick</span><span>{pd.predicted.answer}</span></div>}
+            </>
+          ) : undefined}
+          tip={pd.onScreen ? 'Let the crowd decide. No campaigning!' : pd.message}
+        />
       )}
       {pd?.phase === 'MATCHUP' && (
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
@@ -281,7 +298,9 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
           </div>
           {pd.prompt && <div className="player-prompt-text" style={{ textAlign: 'center', marginBottom: '1.5rem', fontSize: '1.1rem' }}>&ldquo;{pd.prompt}&rdquo;</div>}
           {/* The server remembers the vote, so a refreshed phone still shows it as cast. */}
-          {voted || pd.voted ? <div className="player-waiting"><div className="player-waiting-title">Voted!</div></div> : (
+          {voted || pd.voted ? (
+            <PhoneWaiting {...waitProps} title="Vote locked in ✓" detail={pd.answers?.find((a: any) => a.slot === pd.voted)?.answer} tip={pd.isFinal ? 'This is the final: the winner is crowned champion.' : 'Every vote is worth +100 to its answer’s author.'} />
+          ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, justifyContent: 'center' }}>
               {pd.answers?.map((a: any) => (
                 <button key={a.slot} className="player-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_VOTE', slot: a.slot })}>
@@ -306,12 +325,20 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
       )}
       {pd?.phase === 'MATCH_RESULT' && (
         <div className="player-waiting" style={{ gap: '0.75rem' }}>
-          <div style={{ fontSize: '2.5rem' }}>🏆</div>
-          <div className="player-waiting-title">Matchup Winner!</div>
+          {pd.myRole && (
+            <div className={`comedy-own${pd.myRole === 'winner' || pd.myPick === 'won' ? ' good' : ''}`} role="status">
+              {pd.myRole === 'winner'
+                ? (pd.isFinal ? `🏆 You won the final! +${(pd.myPoints || 0).toLocaleString()}` : `Your answer goes through! +${(pd.myPoints || 0).toLocaleString()}`)
+                : pd.myRole === 'loser'
+                ? `Knocked out${pd.myPoints ? `, but +${pd.myPoints.toLocaleString()} for your votes` : ''}`
+                : pd.myPick === 'won' ? 'Your pick went through ✓' : 'Your pick is out ✗'}
+            </div>
+          )}
+          <div className="player-waiting-title">{pd.isFinal ? 'Final winner!' : 'Matchup winner!'}</div>
           {hd.winner && (
             <div className="party-card" style={{ width: '100%', padding: '1.25rem', textAlign: 'center', border: '2px solid var(--party-green)' }}>
               <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--party-green)' }}>&ldquo;{hd.winner.answer}&rdquo;</div>
-              {hd.votes && <div style={{ fontSize: '0.9rem', color: 'var(--party-text-muted)', marginTop: '0.35rem' }}>{plural(hd.votes[hd.winner.key] || 0, 'vote')}</div>}
+              {hd.votes && <div style={{ fontSize: '0.9rem', color: 'var(--party-text-muted)', marginTop: '0.35rem' }}>{pluralize(hd.votes[hd.winner.key] || 0, 'vote')}</div>}
               {hd.winnerAuthor && state.players[hd.winnerAuthor] && (
                 <div style={{ marginTop: '0.5rem', fontWeight: 800, color: state.players[hd.winnerAuthor]?.avatarColor }}>
                   By {state.players[hd.winnerAuthor]?.avatar} {playerName(hd.winnerAuthor)}
