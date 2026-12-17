@@ -59,15 +59,36 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.correctAnswer = hd.correctAnswer;
         out.killingFloorPlayers = hd.killingFloorPlayers;
       } else if (phase === 'KILLING_FLOOR') {
+        out.miniGame = hd.miniGame;
         out.miniGameName = hd.miniGameName;
         out.killingFloorPlayers = hd.killingFloorPlayers;
-        if (Array.isArray(hd.killingFloorPlayers) && hd.killingFloorPlayers.includes(playerId)) {
+        out.solo = hd.solo;
+        // Chainsaw Dodge: when WAIT turns to TAP. It lives here, not in each phone's data,
+        // because a pause shifts it here (hostData.shiftOnResume).
+        if (typeof hd.revealAt === 'number') out.revealAt = hd.revealAt;
+        if (hd.seanceStage) out.seanceStage = hd.seanceStage;
+        // The Séance's symbols exist only while they're showing (they're removed on the hide).
+        if (Array.isArray(hd.killingFloorPlayers) && hd.killingFloorPlayers.includes(playerId) && Array.isArray(hd.grid)) {
           out.grid = hd.grid;
         }
       } else if (phase === 'KILLING_FLOOR_RESULTS') {
+        out.miniGame = hd.miniGame;
         out.miniGameName = hd.miniGameName;
         out.killingFloorPlayers = hd.killingFloorPlayers;
         out.dead = hd.dead;
+        out.answer = hd.answer;
+        out.reserve = hd.reserve;
+      } else if (phase === 'FINAL_ESCAPE' || phase === 'ESCAPE_RESULTS') {
+        for (const k of ['escapeRacers', 'escapeProgress', 'escapeStepsNeeded', 'escapeNumber']) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
+        if (phase === 'ESCAPE_RESULTS') {
+          for (const k of ['question', 'choices', 'correctAnswer', 'escapeMoves', 'winnerId', 'winnerName', 'winBonus']) {
+            if (hd[k] !== undefined) out[k] = hd[k];
+          }
+        }
+      } else if (phase === 'FINAL_RESULTS') {
+        if (hd.winnerId !== undefined) out.winnerId = hd.winnerId;
       }
       break;
     case 'bracket-battles':
@@ -112,7 +133,13 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'wavelength':
       if (hd.psychicId) out.psychicId = hd.psychicId;
-      if (phase === 'ROUND_RESULTS') out.results = hd.results;
+      if (phase === 'ROUND_RESULTS') {
+        out.results = hd.results;
+        if (hd.voided) {
+          out.voided = true;
+          out.voidReason = hd.voidReason;
+        }
+      }
       break;
     case 'bluff-clash':
       if (phase === 'ROUND_RESULTS') {

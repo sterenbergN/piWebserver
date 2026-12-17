@@ -23,31 +23,105 @@ export const CRACKED_POINTS = 250;
 /** How much of the phrase counts as cracking the clue. */
 const CRACKED_AT = 0.5;
 
-/** Strip ASCII letters and numbers so the clue is purely emojis & symbols. */
+/** A grapheme that is an emoji (or flag, or keycap like 1️⃣), kept whole. */
+const PICTOGRAPHIC = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
+/** Letters and digits in any script (full-width, maths bold, Cyrillic, kana, accented) and their marks. */
+const LETTERS_AND_NUMBERS = /[\p{L}\p{N}\p{M}]/gu;
+
+/** Keep only emoji and symbols: no letters or numbers in any script, and never half an emoji. */
 export function sanitizeEmojiClue(input: string): string {
-  const stripped = input.replace(/[a-zA-Z0-9]/g, '').replace(/\s+/g, ' ').trim();
+  const graphemes = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(input), (g) => g.segment);
+  const stripped = graphemes
+    .map((g) => (PICTOGRAPHIC.test(g) ? g : g.replace(LETTERS_AND_NUMBERS, '')))
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim();
   // Cap by grapheme so a multi-codepoint emoji (flags, skin tones, ZWJ) is never cut in half.
-  const graphemes = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(stripped), (g) => g.segment);
-  return graphemes.slice(0, MAX_CLUE_GRAPHEMES).join('').trim();
+  const kept = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(stripped), (g) => g.segment);
+  return kept.slice(0, MAX_CLUE_GRAPHEMES).join('').trim();
 }
 
-const STOP_WORDS = new Set(['a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'and', 'or', 'for', 'with', 'is', 'are', 'my', 'your', 'his', 'her', 'their', 'it', 'its', 'be', 'by', 'from', 'up']);
-const wordsOf = (text: string) => text
-  .normalize('NFKD').replace(/[̀-ͯ]/g, '')
-  .toLowerCase().replace(/[’']/g, '').split(/[^a-z0-9]+/)
-  .filter(Boolean)
-  .map((w) => (w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w));
+const STOP_WORDS = new Set([
+  'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'and', 'or', 'for', 'with', 'is', 'are', 'was', 'were',
+  'my', 'your', 'his', 'her', 'their', 'our', 'it', 'its', 'be', 'by', 'from', 'up', 'as', 'into', 'who', 'that', 'this',
+]);
 
-/** How much of the phrase a guess got, 0 to 1: the share of the phrase's words (small words aside) it has. */
+/** Words of a phrase: accents and apostrophes dropped, digits split from letters ("3am" is "3 am"). */
+const tokensOf = (text: string) => text
+  .normalize('NFKD').replace(/\p{M}/gu, '')
+  .toLowerCase().replace(/[’']/g, '')
+  .replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2')
+  .split(/[^a-z0-9]+/)
+  .filter(Boolean);
+
+const undouble = (w: string) => (/([b-df-hj-km-np-rtv-y])\1$/.test(w) ? w.slice(0, -1) : w);
+
+/** A rough stem, so word forms match: runs/running → run, liked/liking/like → lik, parties → party. */
+export function stemWord(word: string): string {
+  if (word.length <= 3 || /^\d+$/.test(word)) return word;
+  let w = word;
+  if (w.endsWith('ies') && w.length > 4) w = `${w.slice(0, -3)}y`;
+  else if (w.endsWith('ing') && w.length >= 6) w = undouble(w.slice(0, -3));
+  else if (w.endsWith('eed')) { /* speed, need: not a past tense */ }
+  else if (w.endsWith('ed') && w.length >= 5) w = undouble(w.slice(0, -2));
+  else if (/(ss|x|z|ch|sh)es$/.test(w)) w = w.slice(0, -2);
+  else if (w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
+  if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
+  return w;
+}
+
+/** Whether two strings are at most one edit apart (insert, delete, swap a letter, or swap two neighbours). */
+function oneEditApart(a: string, b: string): boolean {
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  if (a.length === b.length) {
+    const diff: number[] = [];
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
+    if (diff.length === 1) return true;
+    return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
+  }
+  const [short, long] = a.length < b.length ? [a, b] : [b, a];
+  let i = 0;
+  while (i < short.length && short[i] === long[i]) i++;
+  return short.slice(i) === long.slice(i + 1);
+}
+
+type Word = { raw: string; stem: string };
+const contentWords = (text: string): { all: Word[]; key: Word[] } => {
+  const all = tokensOf(text).map((raw) => ({ raw, stem: stemWord(raw) }));
+  const key = all.filter((w) => !STOP_WORDS.has(w.raw));
+  return { all, key: key.length ? key : all };
+};
+
+/** The same word, another form of it, or (for words of 5+ letters) one typo away. */
+const sameWord = (a: Word, b: Word) => a.stem === b.stem
+  || (a.raw.length >= 5 && b.raw.length >= 5 && (oneEditApart(a.stem, b.stem) || oneEditApart(a.raw, b.raw)));
+
+/**
+ * How close a guess is to the phrase, 0 to 1: the F1 score of their words (small words aside),
+ * so leaving words out (recall) and adding wrong ones (precision) both cost.
+ */
 export function guessCloseness(guess: string, phrase: string): number {
-  const all = wordsOf(phrase);
-  const key = all.filter((w) => !STOP_WORDS.has(w));
-  const target = key.length ? key : all;
-  if (!target.length) return 0;
-  const guessed = wordsOf(guess);
-  if (guessed.join(' ') === all.join(' ')) return 1;
-  const said = new Set(guessed);
-  return target.filter((w) => said.has(w)).length / target.length;
+  const target = contentWords(phrase);
+  const said = contentWords(guess);
+  if (!target.key.length || !said.key.length) return 0;
+  if (said.all.map((w) => w.raw).join(' ') === target.all.map((w) => w.raw).join(' ')) return 1;
+  // Pair each guessed word with a phrase word at most once: exact forms first, then typos.
+  const free = target.key.map(() => true);
+  let matched = 0;
+  const unmatched: Word[] = [];
+  for (const w of said.key) {
+    const i = target.key.findIndex((t, k) => free[k] && t.stem === w.stem);
+    if (i >= 0) { free[i] = false; matched++; } else unmatched.push(w);
+  }
+  for (const w of unmatched) {
+    const i = target.key.findIndex((t, k) => free[k] && sameWord(t, w));
+    if (i >= 0) { free[i] = false; matched++; }
+  }
+  if (!matched) return 0;
+  const precision = matched / said.key.length;
+  const recall = matched / target.key.length;
+  return (2 * precision * recall) / (precision + recall);
 }
 
 export function guessPoints(closeness: number): number {
@@ -131,7 +205,26 @@ export const emojiTelephoneLogic = {
       }
     }
   },
+
+  /**
+   * Stop waiting on someone who left. A clue they already sent still goes up and gets guessed
+   * (startGuessing skips clues nobody wrote).
+   */
+  onPlayerLeft: (state: GameState, _playerId: string) => {
+    if (!state.gameData?.clues) return;
+    if (state.phase === 'TRANSLATE' && allCluesIn(state)) startGuessing(state);
+    else if (state.phase === 'GUESS') {
+      const clue = currentClue(state);
+      if (clue && waitingFor(state, guessersFor(state, clue)).every((pid) => clue.guesses[pid])) revealClue(state);
+    }
+  },
 };
+
+function allCluesIn(state: GameState) {
+  const clues = state.gameData.clues as Clue[];
+  const authors = seatedIds(state).filter((pid) => clues.some((c) => c.authorId === pid));
+  return waitingFor(state, authors).every((pid) => clues.find((c) => c.authorId === pid)?.emojis);
+}
 
 const currentClue = (state: GameState): Clue | undefined => state.gameData.clues[state.gameData.order[state.gameData.at]];
 const guessersFor = (state: GameState, clue: Clue) => seatedIds(state).filter((pid) => pid !== clue.authorId);

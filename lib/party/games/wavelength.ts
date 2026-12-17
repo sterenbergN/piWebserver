@@ -1,21 +1,46 @@
 import { GameState } from '../types';
-import { waitingFor } from '../presence';
+import { isPresent, waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
 
 const CLUE_TIME = 45;
 const DIAL_TIME = 35;
+const RESULTS_TIME = 10;
+const VOID_TIME = 6;
+/** Everyone is the Psychic once (or `settings.rounds` times), up to this many rounds. */
+export const MAX_ROUNDS = 12;
+/** The Psychic scores this share of their guessers' average. */
+export const PSYCHIC_SHARE = 0.6;
+export const CLUE_NUMBER_ERROR = 'No numbers or % in your clue. Describe it in words!';
+
+/** Clues can't give the target away as a number. */
+export const clueHasNumber = (clue: string) => /[\p{N}%٪％]/u.test(clue);
+
+/**
+ * How many rounds: each seated player is the Psychic `laps` times, where `laps` is the host's
+ * rounds setting if set, else once (twice with only two players, so a game isn't over in two).
+ */
+export function wavelengthRounds(players: number, settingRounds?: number): number {
+  const laps = settingRounds ?? (players < 3 ? 2 : 1);
+  return Math.max(1, Math.min(players * laps, MAX_ROUNDS));
+}
+
+const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
 
 export const wavelengthLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 2) return;
-    const totalRounds = Math.min(Math.max(state.playerOrder.length, 3), 5);
+    // The Psychic order is fixed at the start, so someone dropping out doesn't shift who's next.
+    const psychicOrder = seatedIds(state);
+    const totalRounds = wavelengthRounds(psychicOrder.length, state.settings?.rounds);
     // Phones and the TV read a spectrum as [left, right].
     const spectrums = (await drawGameContent('wavelengthSpectrums', totalRounds, state.settings?.packs, state)).map((sp) => [sp.left, sp.right]);
     state.gameData = {
       round: 0,
       totalRounds,
       spectrums,
+      psychicOrder,
+      nextPsychic: 0,
       psychicId: '',
       target: 50,
       clue: '',
@@ -31,6 +56,12 @@ export const wavelengthLogic = {
         if (playerId !== state.gameData.psychicId && playerId !== state.hostId) return;
         const clue = typeof action.clue === 'string' ? action.clue.trim() : '';
         if (!clue) return;
+        if (clueHasNumber(clue)) {
+          const pid = state.gameData.psychicId;
+          const prev = state.playerData[pid] || {};
+          state.playerData[pid] = { ...prev, clueError: CLUE_NUMBER_ERROR, clueRejected: (prev.clueRejected || 0) + 1 };
+          return;
+        }
         state.gameData.clue = clue;
         startDialingPhase(state);
         break;
@@ -38,8 +69,9 @@ export const wavelengthLogic = {
 
       case 'FORCE_DIALING': {
         if (state.phase !== 'CLUE_GIVING') return;
-        if (!state.gameData.clue) state.gameData.clue = '(Spoken out loud!)';
-        startDialingPhase(state);
+        // No clue by the timer: nobody dials blind, the round is skipped.
+        if (!state.gameData.clue) voidRound(state, `${state.players[state.gameData.psychicId]?.name || 'The Psychic'} didn’t give a clue`);
+        else startDialingPhase(state);
         break;
       }
 
@@ -50,11 +82,7 @@ export const wavelengthLogic = {
         if (!Number.isFinite(val)) return;
         state.gameData.dials[playerId] = val;
         state.playerData[playerId] = { ...state.playerData[playerId], lockedDial: val, submitted: true };
-
-        const targetGuessers = waitingFor(state, state.playerOrder.filter((pid) => pid !== state.gameData.psychicId));
-        if (targetGuessers.every((pid) => state.gameData.dials[pid] !== undefined)) {
-          resolveWavelengthRound(state);
-        }
+        if (allDialed(state)) resolveWavelengthRound(state);
         break;
       }
 
@@ -77,20 +105,51 @@ export const wavelengthLogic = {
       }
     }
   },
+
+  onPlayerLeft: (state: GameState, playerId: string) => {
+    if (!state.gameData) return;
+    if (state.phase === 'CLUE_GIVING' && playerId === state.gameData.psychicId) {
+      voidRound(state, `${state.players[playerId]?.name || 'The Psychic'} left`);
+    } else if (state.phase === 'DIALING' && allDialed(state)) {
+      resolveWavelengthRound(state);
+    }
+  },
 };
+
+function allDialed(state: GameState) {
+  const guessers = seatedIds(state).filter((pid) => pid !== state.gameData.psychicId);
+  return waitingFor(state, guessers).every((pid) => state.gameData.dials[pid] !== undefined);
+}
+
+/**
+ * The next Psychic in the order fixed at the start, skipping anyone who left or whose phone has
+ * dropped. If nobody in the order is here, anyone seated.
+ */
+function nextPsychic(state: GameState): string {
+  const order: string[] = state.gameData.psychicOrder?.length ? state.gameData.psychicOrder : seatedIds(state);
+  const start = state.gameData.nextPsychic ?? 0;
+  for (let i = 0; i < order.length; i++) {
+    const idx = (start + i) % order.length;
+    if (isPresent(state.players[order[idx]])) {
+      state.gameData.nextPsychic = idx + 1;
+      return order[idx];
+    }
+  }
+  const fallback = seatedIds(state)[0] || state.playerOrder[0];
+  state.gameData.nextPsychic = start + 1;
+  return fallback;
+}
+
+const spectrumOf = (state: GameState) => state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
 
 function startWavelengthRound(state: GameState) {
   state.gameData.round++;
   state.gameData.dials = {};
   state.gameData.clue = '';
-
-  const activeOrder = state.playerOrder.filter((pid) => !state.players[pid]?.left);
-  // Skip phones that have dropped so the round doesn't stall waiting on a clue.
-  const pool = waitingFor(state, activeOrder);
-  const psychicId = pool[(state.gameData.round - 1) % pool.length] || state.playerOrder[0];
+  const psychicId = nextPsychic(state);
   state.gameData.psychicId = psychicId;
 
-  const spectrum = state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
+  const spectrum = spectrumOf(state);
   const target = Math.floor(Math.random() * 85) + 8; // 8..92
   state.gameData.target = target;
 
@@ -124,7 +183,7 @@ function startWavelengthRound(state: GameState) {
 function startDialingPhase(state: GameState) {
   state.phase = 'DIALING';
   const { psychicId, target, clue } = state.gameData;
-  const spectrum = state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
+  const spectrum = spectrumOf(state);
 
   state.hostData = {
     round: state.gameData.round,
@@ -154,13 +213,43 @@ function startDialingPhase(state: GameState) {
   }
 }
 
+/** The round is skipped: no clue (timer or the Psychic left), so nobody dials or scores. */
+function voidRound(state: GameState, reason: string) {
+  const { psychicId } = state.gameData;
+  state.phase = 'ROUND_RESULTS';
+  state.hostData = {
+    round: state.gameData.round,
+    totalRounds: state.gameData.totalRounds,
+    psychicId,
+    psychicName: state.players[psychicId]?.name,
+    spectrum: spectrumOf(state),
+    voided: true,
+    voidReason: reason,
+    results: {},
+    psychicBonus: 0,
+    timerStart: Date.now(),
+    timerDuration: VOID_TIME,
+    autoAdvanceAt: Date.now() + VOID_TIME * 1000,
+    autoAdvanceAction: 'NEXT_WAVELENGTH_ROUND',
+  };
+  for (const pid of state.playerOrder) {
+    state.playerData[pid] = {
+      phase: 'ROUND_RESULTS',
+      isPsychic: pid === psychicId,
+      voided: true,
+      spectrum: spectrumOf(state),
+      myResult: null,
+      message: `${reason}, so this round is skipped.`,
+    };
+  }
+}
+
 function resolveWavelengthRound(state: GameState) {
   state.phase = 'ROUND_RESULTS';
   const { psychicId, target, clue, dials } = state.gameData;
-  const spectrum = state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
+  const spectrum = spectrumOf(state);
 
   const results: Record<string, { value: number; diff: number; points: number; label: string }> = {};
-  let psychicBonus = 0;
 
   for (const pid of state.playerOrder) {
     if (pid === psychicId || dials[pid] === undefined) continue;
@@ -171,21 +260,23 @@ function resolveWavelengthRound(state: GameState) {
     if (diff <= 4) {
       points = 800;
       label = '🎯 BULLSEYE!';
-      psychicBonus += 400;
       bumpStat(state, 'correct', pid);
     } else if (diff <= 10) {
       points = 550;
       label = '🔥 Close!';
-      psychicBonus += 250;
     } else if (diff <= 18) {
       points = 300;
       label = '👍 Warm';
-      psychicBonus += 125;
     }
     if (state.players[pid]) state.players[pid].score += points;
     results[pid] = { value, diff, points, label };
   }
 
+  // The Psychic scores a share of the guessers' AVERAGE, so a big room doesn't hand the
+  // Psychic more points than anyone can win by guessing.
+  const scored = Object.values(results);
+  const average = scored.length ? scored.reduce((sum, r) => sum + r.points, 0) / scored.length : 0;
+  const psychicBonus = Math.round((average * PSYCHIC_SHARE) / 10) * 10;
   if (state.players[psychicId]) state.players[psychicId].score += psychicBonus;
 
   state.hostData = {
@@ -199,8 +290,8 @@ function resolveWavelengthRound(state: GameState) {
     target,
     results,
     timerStart: Date.now(),
-    timerDuration: 10,
-    autoAdvanceAt: Date.now() + 10_000,
+    timerDuration: RESULTS_TIME,
+    autoAdvanceAt: Date.now() + RESULTS_TIME * 1000,
     autoAdvanceAction: 'NEXT_WAVELENGTH_ROUND',
   };
 
