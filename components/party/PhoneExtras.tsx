@@ -512,13 +512,117 @@ export function safetyQuip() {
   return SAFETY_QUIPS[Math.floor(Math.random() * SAFETY_QUIPS.length)];
 }
 
-/** Buzz the phone when it's this player's turn to do something. */
+// ─── Your-turn alerts ────────────────────────────────────────────────────────────
+// Android buzzes; iPhones have no vibration API at all, so every phone also flashes its
+// screen edge and plays a short tick. The tick needs Web Audio, which browsers only start
+// from a tap, so the first tap anywhere on the page unlocks it. The person can turn the
+// sound off (it's kept on this phone); the flash always shows.
+
+const ALERT_SOUND_KEY = 'partyPhoneAlerts';
+
+/** Whether this phone plays the your-turn tick (on unless turned off here). */
+export function alertSoundOn(): boolean {
+  try { return localStorage.getItem(ALERT_SOUND_KEY) !== 'off'; } catch { return true; }
+}
+
+let tickCtx: AudioContext | null = null;
+
+/** Start (or wake) the tick's audio. Only works from inside a tap. */
+function unlockTick(): AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    if (!tickCtx) {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return null;
+      tickCtx = new Ctx();
+      // Older iOS only unlocks audio once something has played inside the tap: a silent blip.
+      const blip = tickCtx.createBuffer(1, 1, 22050);
+      const src = tickCtx.createBufferSource();
+      src.buffer = blip;
+      src.connect(tickCtx.destination);
+      src.start(0);
+    }
+    if (tickCtx.state === 'suspended') tickCtx.resume().catch(() => {});
+  } catch {
+    return null;
+  }
+  return tickCtx;
+}
+
+/** Two quick high notes. Silent if audio isn't unlocked yet (or the phone's mute switch is on). */
+export function playTurnTick() {
+  const ctx = tickCtx;
+  if (!ctx || ctx.state !== 'running') return;
+  try {
+    const t = ctx.currentTime + 0.01;
+    [[1046, 0], [1568, 0.09]].forEach(([f, at]) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t + at);
+      gain.gain.setValueAtTime(0.0001, t + at);
+      gain.gain.exponentialRampToValueAtTime(0.25, t + at + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + at + 0.08);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t + at);
+      osc.stop(t + at + 0.1);
+    });
+  } catch { /* no sound, the flash still shows */ }
+}
+
+/** Flash the screen's edge once (a calm fade with reduced motion; see .party-turn-flash). */
+export function flashScreenEdge() {
+  if (typeof document === 'undefined' || !document.body) return;
+  const el = document.createElement('div');
+  el.className = 'party-turn-flash';
+  el.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1300);
+}
+
+/** This phone's alert sound setting, with a setter that saves it (and plays a sample tick). */
+export function usePhoneAlerts() {
+  const [sound, setSoundState] = useState(true);
+  useEffect(() => { setSoundState(alertSoundOn()); }, []);
+  const setSound = (on: boolean) => {
+    setSoundState(on);
+    try { localStorage.setItem(ALERT_SOUND_KEY, on ? 'on' : 'off'); } catch { /* ignore */ }
+    if (on) { unlockTick(); setTimeout(playTurnTick, 30); }
+  };
+  return { sound, setSound };
+}
+
+/**
+ * Whether a new screen key should alert: not on the first one (the page just opened), only
+ * when the key changed and the new screen wants input. Returns the key to remember.
+ */
+export function nextTurnAlert(last: string | null, key: string | null, needsInput: boolean): { last: string | null; alert: boolean } {
+  if (!key || key === last) return { last, alert: false };
+  return { last: key, alert: last !== null && needsInput };
+}
+
+/** Tell the player it's their turn to do something: buzz (Android), flash the edge and tick (every phone). */
 export function useTurnBuzz(key: string | null, needsInput: boolean) {
   const last = useRef<string | null>(null);
+
+  // Unlock the tick on the first tap anywhere (browsers won't start audio without one).
   useEffect(() => {
-    if (!key || key === last.current) return;
-    const first = last.current === null;
-    last.current = key;
-    if (!first && needsInput) safeVibrate([60, 40, 60]);
+    const unlock = () => {
+      const ctx = unlockTick();
+      if (ctx && ctx.state === 'running') remove();
+    };
+    const events = ['pointerdown', 'touchend', 'keydown'] as const;
+    const remove = () => events.forEach((e) => document.removeEventListener(e, unlock, true));
+    events.forEach((e) => document.addEventListener(e, unlock, { capture: true, passive: true }));
+    return remove;
+  }, []);
+
+  useEffect(() => {
+    const next = nextTurnAlert(last.current, key, needsInput);
+    last.current = next.last;
+    if (!next.alert) return;
+    safeVibrate([60, 40, 60]);
+    flashScreenEdge();
+    if (alertSoundOn()) playTurnTick();
   }, [key, needsInput]);
 }

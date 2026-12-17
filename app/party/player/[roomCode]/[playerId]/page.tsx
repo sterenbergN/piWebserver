@@ -3,10 +3,10 @@ import { useState, useEffect, use, useRef, useCallback } from 'react';
 import { localToday } from '@/lib/habits/dates';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import QRCode from 'qrcode';
 import { shareResultsCard } from '@/components/party/resultsCard';
 import { useImmersive } from '@/components/party/HostShow';
-import { ReactionBar, PhoneSessionControls, HowToPlayModal, ShareInviteButton, useTurnBuzz } from '@/components/party/PhoneExtras';
+import { ReactionBar, PhoneSessionControls, HowToPlayModal, useTurnBuzz } from '@/components/party/PhoneExtras';
+import { PhoneControlBar, PhoneLobby } from '@/components/party/PhoneController';
 import { DebateDuelPhone } from '@/components/party/DebateDuelViews';
 import { ClueCrewPhone } from '@/components/party/ClueCrewViews';
 import { QuipClashPhone } from '@/components/party/games/QuipClashViews';
@@ -20,18 +20,12 @@ import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
 import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
 import KartClashPhoneController from '@/components/party/KartClashPhoneController';
-import { KART_STAT_BARS, KART_STYLES, speedClassLabel } from '@/lib/party/kart-shared';
 import { GameSwitcher } from '@/components/party/GamePicker';
-import { GAME_CATALOG, GAME_INFO, ROUND_PICKER, gameLabel } from '@/lib/party/catalog';
-import { GAME_GUIDES } from '@/lib/party/guides';
-import { GameType } from '@/lib/party/types';
+import { GAME_CATALOG, GAME_INFO } from '@/lib/party/catalog';
 import { gameStandings, ordinal } from '@/lib/party/awards';
-import { formatClock } from '@/lib/party/pause';
 import { useAutoAdvanceFallback, usePartyStream } from '@/components/party/usePartyStream';
 
 const GAME_NAMES = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g.name])) as Record<string, string>;
-
-const ALL_GAMES = GAME_CATALOG.map((g) => ({ id: g.id as string, label: gameLabel(g), minPlayers: g.minPlayers }));
 
 function useCountdown(timerStart?: number, timerDuration?: number, pausedAt?: number) {
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
@@ -52,31 +46,12 @@ function useCountdown(timerStart?: number, timerDuration?: number, pausedAt?: nu
   return { secondsLeft, pct };
 }
 
-function JoinQrCode({ roomCode }: { roomCode: string }) {
-  const [src, setSrc] = useState('');
-  useEffect(() => {
-    const url = `${window.location.origin}/party?code=${roomCode}`;
-    QRCode.toDataURL(url, { margin: 1, width: 180, color: { dark: '#0b0b12', light: '#ffffff' } })
-      .then(setSrc)
-      .catch(() => setSrc(''));
-  }, [roomCode]);
-  if (!src) return null;
-  return (
-    <div style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: '0.35rem', background: '#fff', padding: '0.6rem', borderRadius: '14px' }}>
-      <img src={src} alt={`Scan to join room ${roomCode}`} width={150} height={150} />
-      <span style={{ color: '#0b0b12', fontWeight: 800, fontSize: '0.75rem' }}>Scan to join {roomCode}</span>
-    </div>
-  );
-}
-
 export default function PlayerPage({ params }: { params: Promise<{ roomCode: string; playerId: string }> }) {
   const { roomCode, playerId } = use(params);
   const searchParams = useSearchParams();
   const router = useRouter();
 
-  const [showQr, setShowQr] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
-  const [showLobbySteps, setShowLobbySteps] = useState(false);
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
   const [sendError, setSendError] = useState('');
@@ -105,16 +80,9 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     if (qHost) try { localStorage.setItem('host_' + roomCode, qHost); } catch { /* ignore */ }
   }, [roomCode, searchParams]);
 
-  // Prompt packs for VIP lobby controls
   const isVipPlayer = Boolean(
     state?.me && ((state?.vipId && state.me.id === state.vipId) || state.me.isVip === true),
   );
-  const [packs, setPacks] = useState<{ id: string; name: string; emoji: string; counts: Record<string, number> }[]>([]);
-  useEffect(() => {
-    if (!isVipPlayer) return;
-    fetch('/api/party/packs').then(r => r.json()).then(d => { if (d.success) setPacks(d.packs); }).catch(() => {});
-  }, [isVipPlayer]);
-
   const { secondsLeft, pct } = useCountdown(
     state?.timerStart ?? state?.publicData?.timerStart ?? state?.hostData?.timerStart,
     state?.timerDuration ?? state?.publicData?.timerDuration ?? state?.hostData?.timerDuration,
@@ -229,33 +197,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const others = activePlayers.filter((p) => p.id !== me.id);
   const takenAvatars = others.map((p) => p.avatar).filter(Boolean) as string[];
   const standings = [...activePlayers].sort((a, b) => b.score - a.score);
-  const waitingOthers = (state.waitingOn || []).filter((n: string) => n !== me.name);
 
-  const isPlaying = state.phase !== 'LOBBY' && state.phase !== 'FINAL_RESULTS';
-  const skipAction = state.gameType === 'kart-clash' && state.phase === 'RACING'
-    ? 'FINISH_KART_RACE'
-    : (state.autoAdvanceAction ?? hd?.autoAdvanceAction);
-  const canSkip = isVip && isPlaying && skipAction && skipAction !== 'RACE_TICK';
   const paused = !!state.paused;
-  const canPause = isVip && isPlaying && (paused || state.pausable);
-  const currentGameInfo = ALL_GAMES.find((g) => g.id === state.gameType) || ALL_GAMES[0];
-  const PACK_LIST_KEY: Record<string, string> = {
-    'quip-clash': 'quipClash',
-    'the-faker': 'theFaker',
-    'bracket-battles': 'bracketBattles',
-    'trivia-death': 'triviaQuestions',
-    'spyfall': 'spyfallLocations',
-    'herd-mentality': 'herdMentality',
-    'wavelength': 'wavelengthSpectrums',
-    'bluff-clash': 'bluffFacts',
-    'emoji-telephone': 'emojiTelephone',
-    'clue-crew': 'clueCrewWords',
-  };
-  const activePacks: string[] = state?.settings?.packs?.length ? state.settings.packs : ['classic'];
-  const togglePack = (id: string) => {
-    const next = activePacks.includes(id) ? activePacks.filter(p => p !== id) : [...activePacks, id];
-    if (next.length) sendHostAction({ type: 'SET_PACKS', packs: next });
-  };
   const isKartRacing = state.gameType === 'kart-clash' && state.phase === 'RACING' && Boolean(pd?.isRacing);
 
   return (
@@ -302,59 +245,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       </div>
       )}
 
-      {/* Live Countdown & VIP Action Strip during Gameplay */}
-      {!isKartRacing && isPlaying && (secondsLeft !== null || isVip || waitingOthers.length > 0) && (
-        <div style={{ background: 'rgba(255,255,255,0.03)', borderBottom: '1px solid var(--party-border)', padding: '0.45rem 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', zIndex: 5 }}>
-          <div style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--party-text-muted)' }}>
-            {currentGameInfo.label}
-            {hd?.round && hd?.totalRounds ? ` · R${hd.round}/${hd.totalRounds}` : ''}
-          </div>
-          {secondsLeft !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flex: 1, minWidth: '110px' }}>
-              <div style={{ flex: 1, height: '6px', background: 'rgba(255,255,255,0.1)', borderRadius: '999px', overflow: 'hidden' }}>
-                <div style={{ width: `${pct}%`, height: '100%', background: pct < 25 ? 'var(--party-red)' : 'var(--party-cyan)', transition: 'width 0.25s linear' }} />
-              </div>
-              <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '0.9rem', color: pct < 25 ? 'var(--party-red)' : 'var(--party-text)' }}>
-                {formatClock(secondsLeft)}
-              </span>
-            </div>
-          )}
-          {waitingOthers.length > 0 && (
-            <div style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--party-yellow)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: '220px' }}>
-              ⏳ Waiting on: {waitingOthers.join(', ')}
-            </div>
-          )}
-          {isVip && (
-            <div style={{ display: 'flex', gap: '0.4rem', marginLeft: 'auto' }}>
-              {canPause && (
-                <button
-                  type="button"
-                  onClick={() => sendHostAction({ type: paused ? 'RESUME_GAME' : 'PAUSE_GAME' })}
-                  style={{ background: paused ? 'var(--party-yellow)' : 'rgba(255,255,255,0.1)', border: `1px solid ${paused ? 'var(--party-yellow)' : 'var(--party-border)'}`, borderRadius: '8px', color: paused ? '#000' : 'var(--party-text)', fontSize: '0.75rem', fontWeight: 800, padding: '0.25rem 0.6rem', cursor: 'pointer' }}
-                >
-                  {paused ? '▶️ Resume' : '⏸️ Pause'}
-                </button>
-              )}
-              {canSkip && (
-                <button
-                  type="button"
-                  onClick={() => sendHostAction({ type: skipAction })}
-                  style={{ background: 'rgba(255,255,255,0.1)', border: '1px solid var(--party-border)', borderRadius: '8px', color: 'var(--party-text)', fontSize: '0.75rem', fontWeight: 800, padding: '0.25rem 0.6rem', cursor: 'pointer' }}
-                >
-                  ⏭️ Skip
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => { if (window.confirm('End this game and send everyone back to the lobby?')) sendHostAction({ type: 'QUIT_GAME' }); }}
-                style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.4)', borderRadius: '8px', color: 'var(--party-red)', fontSize: '0.75rem', fontWeight: 800, padding: '0.25rem 0.6rem', cursor: 'pointer' }}
-              >
-                ↩ Lobby
-              </button>
-            </div>
-          )}
-        </div>
-      )}
+      {/* Countdown strip, with the controller's Pause / Skip / Lobby (components/party/PhoneController.tsx) */}
+      <PhoneControlBar state={state} roomCode={roomCode} secondsLeft={secondsLeft} pct={pct} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} onShowRules={() => setShowRulesModal(true)} />
 
       {paused && (
         <div className="party-paused party-content" role="status">
@@ -382,492 +274,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
 
       <div className="player-body party-content">
         {/* ===== LOBBY ===== */}
-        {state.phase === 'LOBBY' && (
-          <div className="player-waiting" style={{ justifyContent: 'flex-start', paddingTop: '1rem' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', background: 'rgba(255,255,255,0.04)', border: '1px solid var(--party-border)', borderRadius: '16px', padding: '0.75rem 1.1rem', width: '100%', justifyContent: 'space-between' }}>
-              <div>
-                <div style={{ fontSize: '0.7rem', textTransform: 'uppercase', letterSpacing: '0.12em', color: 'var(--party-text-muted)', fontWeight: 800 }}>Room Code</div>
-                <div style={{ fontFamily: 'var(--party-font-display)', fontSize: '1.75rem', fontWeight: 900, letterSpacing: '0.15em', color: 'var(--party-yellow)' }}>{roomCode}</div>
-              </div>
-              <div style={{ textAlign: 'right' }}>
-                <div style={{ fontSize: '0.85rem', fontWeight: 900, color: 'var(--party-cyan)' }}>{currentGameInfo.label}</div>
-                <div style={{ display: 'flex', gap: '0.35rem', justifyContent: 'flex-end', marginTop: '0.25rem' }}>
-                  <ShareInviteButton roomCode={roomCode} compact />
-                  <button
-                    type="button"
-                    onClick={() => setShowQr(!showQr)}
-                    style={{ background: 'rgba(255,255,255,0.08)', border: '1px solid var(--party-border)', borderRadius: '8px', color: 'var(--party-text)', fontSize: '0.75rem', fontWeight: 700, padding: '0.2rem 0.55rem', cursor: 'pointer' }}
-                  >
-                    {showQr ? 'Hide QR' : '📱 QR'}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {showQr && (
-              <div style={{ margin: '0.75rem 0' }}>
-                <JoinQrCode roomCode={roomCode} />
-              </div>
-            )}
-
-            {/* Kart Clash Garage Customization Card */}
-            {state.gameType === 'kart-clash' && (() => {
-              const myCustom = state.kartConfig?.myCustomization || { kartStyle: 'classic', sparksColor: me.avatarColor || '#38bdf8' };
-              const currentStyle = (myCustom.kartStyle || 'classic') as keyof typeof KART_STYLES;
-              const currentSpark = myCustom.sparksColor || me.avatarColor || '#38bdf8';
-              return (
-                <div style={{ width: '100%', marginTop: '0.85rem', background: 'rgba(15,23,42,0.92)', border: '1.5px solid rgba(6,182,212,0.4)', borderRadius: '16px', padding: '0.85rem 1rem', textAlign: 'left' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--party-cyan)' }}>
-                      🏎️ Pick your kart
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--party-text-muted)' }}>{KART_STYLES[currentStyle]?.blurb}</span>
-                  </div>
-
-                  {/* Chassis Styles */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.4rem', marginBottom: '0.65rem' }}>
-                    {(Object.entries(KART_STYLES) as [keyof typeof KART_STYLES, (typeof KART_STYLES)[keyof typeof KART_STYLES]][]).map(([id, st]) => ({ id, ...st })).map((st) => (
-                      <button
-                        key={st.id}
-                        type="button"
-                        onClick={() => sendAction({ type: 'SET_KART_CUSTOMIZATION', kartStyle: st.id, sparksColor: currentSpark })}
-                        style={{
-                          display: 'flex',
-                          flexDirection: 'column',
-                          alignItems: 'center',
-                          gap: '0.2rem',
-                          padding: '0.45rem 0.2rem',
-                          borderRadius: '10px',
-                          border: currentStyle === st.id ? '2px solid var(--party-cyan)' : '1px solid rgba(255,255,255,0.12)',
-                          background: currentStyle === st.id ? 'rgba(6,182,212,0.22)' : 'rgba(255,255,255,0.04)',
-                          color: '#fff',
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <span style={{ fontSize: '1.3rem' }}>{st.emoji}</span>
-                        <span style={{ fontSize: '0.72rem', fontWeight: 800 }}>{st.label}</span>
-                      </button>
-                    ))}
-                  </div>
-
-                  {/* Chassis Stat Bars */}
-                  {(() => {
-                    const stats = KART_STAT_BARS[currentStyle] || KART_STAT_BARS.classic;
-                    const statRows = [
-                      { label: 'Speed', value: stats.speed, color: '#38bdf8' },
-                      { label: 'Accel', value: stats.accel, color: '#22c55e' },
-                      { label: 'Handling', value: stats.turn, color: '#facc15' },
-                      { label: 'Drift', value: stats.drift, color: '#d946ef' },
-                      { label: 'Weight', value: stats.weight, color: '#f97316' },
-                    ];
-                    return (
-                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.28rem 0.65rem', marginBottom: '0.65rem', padding: '0.45rem 0.55rem', borderRadius: '10px', background: 'rgba(255,255,255,0.03)', border: '1px solid rgba(255,255,255,0.07)' }}>
-                        {statRows.map((row) => (
-                          <div key={row.label} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                            <span style={{ width: '48px', fontSize: '0.66rem', fontWeight: 700, color: 'var(--party-text-muted)', flexShrink: 0 }}>
-                              {row.label}
-                            </span>
-                            <div style={{ display: 'flex', gap: '2px', flex: 1 }}>
-                              {[1, 2, 3, 4, 5].map((seg) => (
-                                <div
-                                  key={seg}
-                                  style={{
-                                    flex: 1,
-                                    height: '5px',
-                                    borderRadius: '2px',
-                                    background: seg <= row.value ? row.color : 'rgba(255,255,255,0.1)',
-                                  }}
-                                />
-                              ))}
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    );
-                  })()}
-
-                  {/* Drift Sparks / Underglow Palette */}
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', justifyContent: 'center' }}>
-                    <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--party-text-muted)' }}>Sparks:</span>
-                    {['#38bdf8', '#f97316', '#d946ef', '#22c55e', '#ef4444', '#facc15'].map((hex) => (
-                      <button
-                        key={hex}
-                        type="button"
-                        onClick={() => sendAction({ type: 'SET_KART_CUSTOMIZATION', kartStyle: currentStyle, sparksColor: hex })}
-                        style={{
-                          width: '24px',
-                          height: '24px',
-                          borderRadius: '50%',
-                          background: hex,
-                          border: currentSpark === hex ? '2.5px solid #fff' : '1px solid rgba(0,0,0,0.5)',
-                          boxShadow: currentSpark === hex ? `0 0 10px ${hex}` : 'none',
-                          cursor: 'pointer',
-                        }}
-                      />
-                    ))}
-                  </div>
-                </div>
-              );
-            })()}
-
-            {/* Quick 3-Step How to Play Card in Lobby */}
-            {(() => {
-              const guide = GAME_GUIDES[state.gameType as GameType];
-              if (!guide) return null;
-              return (
-                <div style={{ width: '100%', marginTop: '0.85rem', background: 'rgba(255,255,255,0.03)', border: '1px solid var(--party-border)', borderRadius: '16px', padding: '0.85rem 1rem', textAlign: 'left' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', marginBottom: '0.45rem' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.06em', color: 'var(--party-cyan)' }}>
-                      🕹️ How to Play {guide.name}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowRulesModal(true)}
-                      style={{ background: 'rgba(6, 182, 212, 0.15)', border: '1px solid rgba(6, 182, 212, 0.45)', borderRadius: '999px', color: 'var(--party-cyan)', fontSize: '0.72rem', fontWeight: 800, padding: '0.2rem 0.65rem', cursor: 'pointer' }}
-                    >
-                      ❓ Scoring &amp; All Games
-                    </button>
-                  </div>
-                  <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#fff', marginBottom: '0.4rem' }}>
-                    🎯 {guide.goal}
-                  </div>
-                  {showLobbySteps ? (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem', fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>
-                      {guide.steps.map((s, idx) => (
-                        <div key={idx}><strong>{idx + 1}.</strong> {s}</div>
-                      ))}
-                    </div>
-                  ) : (
-                    <button type="button" onClick={() => setShowLobbySteps(true)} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--party-cyan)', fontSize: '0.8rem', fontWeight: 800, cursor: 'pointer' }}>
-                      Show the steps ▾
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-
-            {/* Players in Room */}
-            <div style={{ width: '100%', marginTop: '1rem' }}>
-              <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--party-text-muted)', marginBottom: '0.5rem', textAlign: 'center' }}>
-                Players in Room ({activePlayers.length}/16)
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', justifyContent: 'center' }}>
-                {activePlayers.map((p) => (
-                  <span
-                    key={p.id}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.35rem',
-                      border: `2px solid ${p.avatarColor}`,
-                      background: p.id === me.id ? 'rgba(255,255,255,0.08)' : 'transparent',
-                      color: p.avatarColor,
-                      borderRadius: '999px',
-                      padding: '0.25rem 0.75rem',
-                      fontWeight: 800,
-                      fontSize: '0.85rem',
-                      opacity: p.connected ? 1 : 0.45,
-                    }}
-                  >
-                    <span>
-                      {p.avatar} {p.name}{p.id === me.id ? ' (You)' : ''}
-                      {p.score > 0 ? ` · 🏆 ${p.score.toLocaleString()}` : ''}
-                    </span>
-                    {isVip && p.id !== me.id && (
-                      <button
-                        type="button"
-                        onClick={() => sendHostAction({ type: 'KICK_PLAYER', targetId: p.id })}
-                        title={`Remove ${p.name}`}
-                        style={{ background: 'transparent', border: 'none', color: 'var(--party-text-muted)', cursor: 'pointer', fontWeight: 900, fontSize: '0.8rem', padding: '0 0.15rem' }}
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Session Leaderboard in Lobby */}
-            {standings.some((p) => p.score > 0) && (
-              <div style={{ width: '100%', marginTop: '0.85rem', background: 'rgba(250, 204, 21, 0.06)', border: '1px solid rgba(250, 204, 21, 0.3)', borderRadius: '14px', padding: '0.65rem 0.9rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem', flexWrap: 'wrap' }}>
-                <div style={{ textAlign: 'left', fontSize: '0.8rem' }}>
-                  <div style={{ fontWeight: 900, color: 'var(--party-yellow)', textTransform: 'uppercase', fontSize: '0.7rem', letterSpacing: '0.06em' }}>🏆 Session Leaderboard</div>
-                  <div style={{ fontWeight: 800, marginTop: '0.15rem' }}>
-                    {standings.slice(0, 3).map((p, i) => `${['🥇', '🥈', '🥉'][i]} ${p.name} (${p.score.toLocaleString()})`).join(' · ')}
-                  </div>
-                </div>
-                {isVip && (
-                  <button
-                    type="button"
-                    onClick={() => sendHostAction({ type: 'RESET_SCORES' })}
-                    style={{ background: 'rgba(250, 204, 21, 0.14)', border: '1px solid rgba(250, 204, 21, 0.45)', borderRadius: '8px', color: 'var(--party-yellow)', fontSize: '0.72rem', fontWeight: 800, padding: '0.25rem 0.6rem', cursor: 'pointer' }}
-                  >
-                    🔄 Reset Scores
-                  </button>
-                )}
-              </div>
-            )}
-
-            {/* VIP Host Lobby Controls */}
-            {isVip ? (
-              <div style={{ width: '100%', marginTop: '1.25rem', background: 'rgba(6, 182, 212, 0.07)', border: '2px solid rgba(6, 182, 212, 0.35)', borderRadius: '18px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--party-cyan)' }}>👑 VIP Host Controls</span>
-                  <button
-                    type="button"
-                    onClick={handleCloseRoomAsVip}
-                    style={{ background: 'rgba(239,68,68,0.15)', border: '1px solid rgba(239,68,68,0.4)', borderRadius: '8px', color: 'var(--party-red)', fontSize: '0.75rem', fontWeight: 800, padding: '0.25rem 0.6rem', cursor: 'pointer' }}
-                  >
-                    🚪 Close Room
-                  </button>
-                </div>
-
-                {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER] && (
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
-                    <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>Rounds:</span>
-                    {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.options.map((r) => {
-                      const activeRounds = state.settings?.rounds ?? state.targetRounds ?? ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.fallback;
-                      return (
-                      <button
-                        key={r}
-                        type="button"
-                        onClick={() => sendHostAction({ type: 'SET_QUIP_ROUNDS', rounds: r })}
-                        style={{
-                          background: activeRounds === r ? 'var(--party-yellow)' : 'transparent',
-                          color: activeRounds === r ? '#000' : '#fff',
-                          border: '2px solid var(--party-yellow)',
-                          padding: '0.25rem 0.75rem',
-                          borderRadius: '8px',
-                          fontWeight: 800,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        {r}
-                      </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {state.gameType === 'kart-clash' && (() => {
-                  const kc = state.kartConfig || { format: activePlayers.length > 8 ? 'tournament' : 'grand-prix', totalRaces: 3, heatSize: 4, aiBots: true };
-                  return (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                      <div style={{ display: 'flex', gap: '0.45rem' }}>
-                        {[
-                          { id: 'grand-prix', label: '🏆 Grand Prix' },
-                          { id: 'tournament', label: '🔥 Heats' },
-                        ].map((opt) => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', format: opt.id })}
-                            style={{
-                              flex: 1,
-                              minWidth: 0,
-                              background: kc.format === opt.id ? 'var(--party-cyan)' : 'transparent',
-                              color: kc.format === opt.id ? '#0b0b12' : '#fff',
-                              border: '2px solid var(--party-cyan)',
-                              padding: '0.45rem',
-                              borderRadius: '10px',
-                              fontWeight: 900,
-                              fontSize: '0.8rem',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
-                      </div>
-                      <div style={{ display: 'flex', gap: '0.4rem', alignItems: 'center', justifyContent: 'center', flexWrap: 'wrap' }}>
-                        {kc.format === 'grand-prix' ? (
-                          <>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>Races:</span>
-                            {[1, 2, 3, 4, 6].map((r) => (
-                              <button
-                                key={r}
-                                type="button"
-                                onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', totalRaces: r })}
-                                style={{
-                                  background: kc.totalRaces === r ? 'var(--party-yellow)' : 'transparent',
-                                  color: kc.totalRaces === r ? '#000' : '#fff',
-                                  border: '1.5px solid var(--party-yellow)',
-                                  padding: '0.22rem 0.6rem',
-                                  borderRadius: '8px',
-                                  fontWeight: 800,
-                                  fontSize: '0.78rem',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {r}
-                              </button>
-                            ))}
-                          </>
-                        ) : (
-                          <>
-                            <span style={{ fontSize: '0.78rem', fontWeight: 700 }}>Racers/Heat:</span>
-                            {[2, 4, 8].map((sz) => (
-                              <button
-                                key={sz}
-                                type="button"
-                                onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', heatSize: sz })}
-                                style={{
-                                  background: kc.heatSize === sz ? 'var(--party-yellow)' : 'transparent',
-                                  color: kc.heatSize === sz ? '#000' : '#fff',
-                                  border: '1.5px solid var(--party-yellow)',
-                                  padding: '0.22rem 0.6rem',
-                                  borderRadius: '8px',
-                                  fontWeight: 800,
-                                  fontSize: '0.78rem',
-                                  cursor: 'pointer',
-                                }}
-                              >
-                                {sz}
-                              </button>
-                            ))}
-                          </>
-                        )}
-                        <button
-                          type="button"
-                          onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', aiBots: !kc.aiBots })}
-                          style={{
-                            background: kc.aiBots ? 'rgba(34,197,94,0.2)' : 'transparent',
-                            color: kc.aiBots ? '#4ade80' : 'var(--party-text-muted)',
-                            border: `1.5px solid ${kc.aiBots ? '#22c55e' : 'var(--party-border)'}`,
-                            padding: '0.22rem 0.65rem',
-                            borderRadius: '8px',
-                            fontWeight: 800,
-                            fontSize: '0.78rem',
-                            cursor: 'pointer',
-                          }}
-                        >
-                          🤖 Bots: {kc.aiBots ? 'ON' : 'OFF'}
-                        </button>
-                      </div>
-
-                      {/* Speed Class & Items Mode on mobile host controls */}
-                      <div style={{ display: 'flex', gap: '0.4rem', justifyContent: 'center', alignItems: 'center', flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--party-yellow)' }}>Speed:</span>
-                        {['50cc', '100cc', '150cc', '200cc'].map((sc) => (
-                          <button
-                            key={sc}
-                            type="button"
-                            onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', speedClass: sc })}
-                            style={{
-                              background: (kc.speedClass || '150cc') === sc ? 'var(--party-yellow)' : 'transparent',
-                              color: (kc.speedClass || '150cc') === sc ? '#000' : '#fff',
-                              border: '1px solid var(--party-yellow)',
-                              padding: '0.18rem 0.5rem',
-                              borderRadius: '6px',
-                              fontWeight: 800,
-                              fontSize: '0.74rem',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {speedClassLabel(sc)}
-                          </button>
-                        ))}
-
-                        <span style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--party-pink)', marginLeft: '0.3rem' }}>Items:</span>
-                        {[
-                          { id: 'normal', label: 'Normal' },
-                          { id: 'frantic', label: 'Frantic' },
-                          { id: 'shells-only', label: 'Combat' },
-                          { id: 'pure', label: 'Pure' },
-                        ].map((im) => (
-                          <button
-                            key={im.id}
-                            type="button"
-                            onClick={() => sendHostAction({ type: 'SET_KART_CONFIG', itemsMode: im.id })}
-                            style={{
-                              background: (kc.itemsMode || 'normal') === im.id ? 'var(--party-pink)' : 'transparent',
-                              color: (kc.itemsMode || 'normal') === im.id ? '#fff' : 'var(--party-text-muted)',
-                              border: '1px solid var(--party-pink)',
-                              padding: '0.18rem 0.5rem',
-                              borderRadius: '6px',
-                              fontWeight: 800,
-                              fontSize: '0.74rem',
-                              cursor: 'pointer',
-                            }}
-                          >
-                            {im.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                {packs.length > 1 && PACK_LIST_KEY[state.gameType] && (
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem', justifyContent: 'center', alignItems: 'center' }}>
-                    <span style={{ fontSize: '0.8rem', fontWeight: 700, width: '100%', textAlign: 'center', color: 'var(--party-text-muted)' }}>Prompt Packs:</span>
-                    {packs.map((p) => {
-                      const on = activePacks.includes(p.id);
-                      const size = p.counts[PACK_LIST_KEY[state.gameType]] || 0;
-                      return (
-                        <button
-                          key={p.id}
-                          type="button"
-                          onClick={() => togglePack(p.id)}
-                          disabled={size === 0 && !on}
-                          style={{
-                            background: on ? 'var(--party-purple, #7c3aed)' : 'transparent',
-                            color: '#fff',
-                            border: '1.5px solid var(--party-purple-lt)',
-                            padding: '0.25rem 0.65rem',
-                            borderRadius: '999px',
-                            fontSize: '0.78rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            opacity: size === 0 && !on ? 0.4 : 1,
-                          }}
-                        >
-                          {on ? '✓ ' : ''}{p.emoji} {p.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {state.startBlocked ? (
-                  <div role="status" style={{ textAlign: 'center', color: 'var(--party-yellow)', fontWeight: 800, fontSize: '0.9rem', padding: '0.5rem' }}>
-                    ⚠️ {state.startBlocked}
-                  </div>
-                ) : activePlayers.length >= currentGameInfo.minPlayers ? (
-                  <button
-                    type="button"
-                    onClick={() => sendHostAction({ type: 'START_GAME' })}
-                    className="party-btn party-btn-primary"
-                    style={{ fontSize: '1.2rem', padding: '1rem' }}
-                  >
-                    Start {currentGameInfo.label}! 🎮
-                  </button>
-                ) : (
-                  <div style={{ textAlign: 'center', color: 'var(--party-yellow)', fontWeight: 800, fontSize: '0.9rem', padding: '0.5rem' }}>
-                    Waiting for at least {currentGameInfo.minPlayers} players ({activePlayers.length}/{currentGameInfo.minPlayers})…
-                  </div>
-                )}
-
-                <div>
-                  <div style={{ fontSize: '0.75rem', color: 'var(--party-text-muted)', fontWeight: 800, textAlign: 'center', marginBottom: '0.5rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-                    Switch Game
-                  </div>
-                  <GameSwitcher
-                    current={state.gameType}
-                    playerCount={activePlayers.length}
-                    phonesOnly={Boolean(state.settings?.phonesOnly)}
-                    onPick={(g) => sendHostAction({ type: 'SWITCH_GAME', gameType: g })}
-                  />
-                </div>
-              </div>
-            ) : (
-              <p className="player-waiting-sub" style={{ marginTop: '1.25rem', textAlign: 'center' }}>
-                Waiting for the host to start {currentGameInfo.label}…
-              </p>
-            )}
-          </div>
-        )}
+        <PhoneLobby state={state} roomCode={roomCode} secondsLeft={secondsLeft} pct={pct} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} onShowRules={() => setShowRulesModal(true)} />
 
         {/* ===== QUIP CLASH ===== */}
         {state.gameType === 'quip-clash' && <QuipClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
