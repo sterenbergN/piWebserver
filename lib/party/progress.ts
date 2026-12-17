@@ -54,6 +54,7 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
     case 'debate-duel':
       if (state.phase === 'TOPIC') return Boolean(pd?.topic);
       if (state.phase === 'SWITCH') return Boolean(pd?.proposed);
+      if (state.phase === 'SWITCH_VOTE') return !pd?.canVote || (pd?.voted !== null && pd?.voted !== undefined);
       if (state.phase === 'VERDICT') return !(pd?.canVote || pd?.canRate) || (pd?.chosen !== null && pd?.chosen !== undefined);
       return true;
     case 'clue-crew': {

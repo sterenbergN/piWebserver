@@ -752,11 +752,7 @@ test('Debate Duel: hot takes, two rounds of speeches around a switch, sides as t
   await debateDuelLogic.onStart(state);
   assert.equal(state.phase, 'TOPIC');
 
-  // The timer running out with no topics gives everyone more time instead of using anything premade.
-  await debateDuelLogic.processAction(state, 'host', { type: 'FORCE_MATCHUPS' });
-  assert.equal(state.phase, 'TOPIC');
-  assert.equal(state.hostData.again, true);
-
+  // (Running out of time with too few takes is covered in tests/party-debate.test.ts.)
   await debateDuelLogic.processAction(state, 'p0', { type: 'SUBMIT_TOPIC', text: '   ' });
   assert.equal(state.gameData.topics.p0, undefined);
   for (const pid of state.playerOrder) await debateDuelLogic.processAction(state, pid, { type: 'SUBMIT_TOPIC', text: `${pid} thinks we need more spiders` });
@@ -828,8 +824,8 @@ test('Debate Duel: hot takes, two rounds of speeches around a switch, sides as t
   assert.equal(state.phase, 'FINAL_RESULTS');
 });
 
-test('Debate Duel: two players rate each other, and nobody switching keeps the topic', async () => {
-  const { debateDuelLogic, STAR_POINTS } = await import('./games/debate-duel');
+test('Debate Duel: two players rate the debate together, and nobody switching keeps the topic', async () => {
+  const { debateDuelLogic, SHARED_STAR_POINTS } = await import('./games/debate-duel');
   const state = makeState('debate-duel', 2);
   state.gameData = { targetRounds: 2 };
   await debateDuelLogic.onStart(state);
@@ -852,8 +848,9 @@ test('Debate Duel: two players rate each other, and nobody switching keeps the t
   await debateDuelLogic.processAction(state, con, { type: 'SUBMIT_RATING', stars: 9 });
   assert.equal(state.phase, 'VERDICT', 'out-of-range ratings are ignored');
   await debateDuelLogic.processAction(state, con, { type: 'SUBMIT_RATING', stars: 5 });
-  assert.deepEqual(state.hostData.tally, [5, 2], 'each rating scores the other debater');
-  assert.equal(state.players[pro].score, 5 * STAR_POINTS);
+  assert.deepEqual(state.hostData.tally, [2, 5], 'the stars each debater gave');
+  assert.equal(state.players[pro].score, 7 * SHARED_STAR_POINTS, 'both get every star, so rating low never helps');
+  assert.equal(state.players[con].score, 7 * SHARED_STAR_POINTS);
 
   await debateDuelLogic.processAction(state, 'host', { type: 'NEXT_MATCHUP' });
   assert.equal(state.phase, 'TOPIC', 'round two starts with fresh hot takes');

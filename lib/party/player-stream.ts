@@ -111,6 +111,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         'words', 'switch', 'matchNumber', 'totalMatches', 'debateRound',
         'speakerSide', 'speakerId', 'heckles', 'typed', 'winnerSide',
         'mode', 'tally', 'micDrop', 'points', 'debaters', 'crowd', 'voters',
+        'house', 'halved', 'choices', 'switchVoteCount', 'options', 'converts', 'crowdBonus',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

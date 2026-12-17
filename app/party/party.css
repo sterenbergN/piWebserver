@@ -2549,3 +2549,17 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .rsb-bets li.won { color: var(--party-green); }
 .rsb-bets li.lost { color: var(--party-red); opacity: 0.85; }
 .rsb-bets-empty { color: var(--party-text-muted); font-size: 0.9rem; }
+
+/* ===== Debate Duel (wave 1) ===== */
+/* A floor that reads across a room: 48px avatars, one spot per person (floorSpot in debate-words.ts). */
+.debate-floor { height: clamp(220px, 26vh, 260px); }
+.debate-floor-person { width: 9%; min-width: 56px; }
+.debate-floor-avatar { width: 48px; height: 48px; font-size: 1.6rem; }
+.debate-floor-name { font-size: 0.85rem; }
+@media (max-width: 720px) { .debate-floor { height: 200px; } .debate-floor-avatar { width: 36px; height: 36px; font-size: 1.15rem; } .debate-floor-name { font-size: 0.7rem; } }
+.debate-switch-choices { display: flex; flex-direction: column; gap: 0.8rem; max-width: 1000px; margin: 1rem auto; }
+.debate-switch-choice { display: flex; align-items: center; gap: 1rem; padding: 0.9rem 1.2rem; border-radius: var(--party-radius-lg); background: rgba(255,255,255,0.06); border: 2px solid rgba(255,255,255,0.15); font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.3rem, 2.6vw, 2.2rem); text-align: left; }
+.debate-switch-letter { flex: none; width: 2.2em; height: 2.2em; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--party-purple-lt); color: #160b24; font-size: 0.8em; }
+.debate-converts { margin-top: 0.5rem; font-weight: 800; color: var(--party-green); font-size: 1rem; }
+.debate-halved { margin-top: 0.35rem; font-size: 0.85rem; font-weight: 700; color: var(--party-text-muted); }
+.debate-crowd-bonus { margin: 1.2rem auto 0; display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-weight: 900; font-size: clamp(1.1rem, 2vw, 1.5rem); color: var(--party-yellow); }

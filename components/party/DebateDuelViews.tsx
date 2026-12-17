@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { VoterFaces } from './HostShow';
-import { MAX_SWITCH_WORD, cleanSwitchWord, isSwitchable } from '@/lib/party/debate-words';
+import { CONVERT_POINTS, MAX_SWITCH_WORD, WINNING_SIDE_POINTS, cleanSwitchWord, floorSpot, isSwitchable, type FloorGroup } from '@/lib/party/debate-words';
 
 // Debate Duel's screens: the TV for each phase, the phone for writing a hot
 // take, debating, picking a side, switching a word and heckling, and the heckle
@@ -75,7 +75,11 @@ function DebateHeader({ h, players, topicClass }: { h: any; players: Record<stri
         {h.debateRound ? ` · ${h.debateRound === 1 ? 'Opening speeches' : 'After the switch'}` : ''}
       </div>
       <Topic words={h.words} sw={h.switch} className={topicClass} />
-      {author && <div className="debate-author">Hot take by {author.avatar} {author.name}{h.switch?.byName ? ` · switched by ${h.switch.byName}` : ''}</div>}
+      {(author || h.house) && (
+        <div className="debate-author">
+          {author ? `Hot take by ${author.avatar || ''} ${author.name}` : '🏠 House hot take'}{h.switch?.byName ? ` · switched by ${h.switch.byName}` : ''}
+        </div>
+      )}
     </>
   );
 }
@@ -98,7 +102,7 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
         {h.totalRounds > 1 && <div className="debate-motion-label">Round {h.round} of {h.totalRounds}</div>}
         <div className="host-phase-title">Write a Hot Take</div>
         <p className="host-prompting-sub">
-          {h.again ? 'Nobody’s written one yet! Every debate needs a topic from you.' : 'A goofy opinion someone will have to defend. Type it on your phone!'}
+          A goofy opinion someone will have to defend. Type it on your phone! Short on takes? The house brings its own.
         </p>
         <Timer secondsLeft={secondsLeft} pct={pct} width={600} />
         <div className="host-player-status-grid">
@@ -169,7 +173,7 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
         <div className="host-phase-title"><span className="host-emoji">🔀</span> Switch It Up!</div>
         <DebateHeader h={h} players={players} />
         <p className="host-prompting-sub" style={{ marginTop: '1rem' }}>
-          Pick a word on your phone and change it. One edit gets chosen, and the debaters go again on whatever it becomes.
+          Pick a word on your phone and change it. Then the room votes for the best edit, and the debaters go again on whatever it becomes.
         </p>
         <Timer secondsLeft={secondsLeft} pct={pct} />
         <div className="debate-getready">{h.proposed || 0} of {seated.length} in</div>
@@ -178,18 +182,42 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
     );
   }
 
+  if (state.phase === 'SWITCH_VOTE') {
+    const choices: { text: string }[] = h.choices || [];
+    return (
+      <div className="debate-stage phase-enter">
+        <div className="host-phase-title"><span className="host-emoji">🗳️</span> Pick the Switch!</div>
+        <p className="host-prompting-sub">Vote on your phone for the edit the debaters must argue next.</p>
+        <div className="debate-switch-choices">
+          {choices.map((c, i) => (
+            <div key={i} className="debate-switch-choice">
+              <span className="debate-switch-letter">{'ABC'[i]}</span>
+              <span>“{c.text}”</span>
+            </div>
+          ))}
+        </div>
+        <Timer secondsLeft={secondsLeft} pct={pct} />
+        <div className="debate-getready">{h.switchVoteCount || 0} of {seated.length} voted</div>
+      </div>
+    );
+  }
+
   if (state.phase === 'SWITCH_REVEAL') {
     const others = (h.options || []).filter((o: any) => !o.chosen);
+    const chosen = (h.options || []).find((o: any) => o.chosen);
+    const voted = typeof chosen?.votes === 'number';
     return (
       <div className="debate-stage phase-enter">
         <div className="debate-switch-line hit" style={{ fontSize: 'clamp(1.6rem, 3vw, 2.4rem)', marginBottom: '0.75rem' }}>
-          {h.switch ? `🔀 Switched by ${h.switch.byName}!` : '🤷 Nobody switched it. Same topic, round two!'}
+          {h.switch ? `🔀 Switched by ${h.switch.byName}!${voted ? ` (${chosen.votes} vote${chosen.votes === 1 ? '' : 's'})` : ''}` : '🤷 Nobody switched it. Same topic, round two!'}
         </div>
         <Topic words={h.words} sw={h.switch} className="debate-motion debate-motion-live" animate />
         {others.length > 0 && (
           <div className="debate-other-edits">
             <div className="debate-arg-label">What it could have been</div>
-            {others.slice(0, 4).map((o: any, i: number) => <div key={i} className="debate-other-edit">“{o.text}” <span>· {o.byName}</span></div>)}
+            {others.slice(0, 4).map((o: any, i: number) => (
+              <div key={i} className="debate-other-edit">“{o.text}” <span>· {o.byName}{typeof o.votes === 'number' ? ` · ${o.votes} vote${o.votes === 1 ? '' : 's'}` : ''}</span></div>
+            ))}
           </div>
         )}
         {floor}
@@ -203,7 +231,9 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
         <div className="host-phase-title">{h.mode === 'rate' ? 'Rate the Debate' : 'Final Call!'}</div>
         <DebateHeader h={h} players={players} />
         <p className="host-prompting-sub" style={{ marginTop: '1rem' }}>
-          {h.mode === 'rate' ? 'Debaters: rate each other on your phones!' : 'Lock in your side on your phone. Where you stand is your vote.'}
+          {h.mode === 'rate'
+            ? 'Debaters: rate the debate out of 5 on your phones. You both get points for every star.'
+            : `Lock in your side on your phone. Where you stand is your vote, and backing the winner pays +${WINNING_SIDE_POINTS}.`}
         </p>
         <Timer secondsLeft={secondsLeft} pct={pct} />
         {floor}
@@ -212,10 +242,11 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
   }
 
   if (state.phase === 'VERDICT_RESULTS') {
+    const bonus = h.crowdBonus as { side: Side; ids: string[]; points: number } | null;
     return (
       <div className="debate-stage phase-enter">
         <DebateHeader h={h} players={players} />
-        {h.winnerSide === null && <div className="debate-verdict">🤝 Dead heat!</div>}
+        {h.winnerSide === null && <div className="debate-verdict">{h.mode === 'rate' ? `⭐ ${(h.tally?.[0] ?? 0) + (h.tally?.[1] ?? 0)} stars between you!` : '🤝 Dead heat!'}</div>}
         <div className="debate-columns" style={{ marginTop: '1rem' }}>
           {([0, 1] as Side[]).map((s) => {
             const p = players[debaters[s]];
@@ -226,9 +257,13 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
                 <div className="debate-result-who" style={{ color: p?.avatarColor }}>{p?.avatar} {p?.name}</div>
                 <div className="debate-result-votes">
                   <span className="host-result-votes-num">{h.mode === 'rate' ? `${'★'.repeat(h.tally[s])}${'☆'.repeat(5 - h.tally[s])}` : h.tally[s]}</span>
-                  <span className="host-result-votes-label">{h.mode === 'rate' ? '' : `on their side · `}+{(h.points?.[s] ?? 0).toLocaleString()}</span>
+                  <span className="host-result-votes-label">{h.mode === 'rate' ? 'gave · ' : 'on their side · '}+{(h.points?.[s] ?? 0).toLocaleString()}</span>
                 </div>
                 <VoterFaces ids={h.voters?.[s]} players={players} />
+                {(h.converts?.[s] ?? 0) > 0 && (
+                  <div className="debate-converts">🔁 {h.converts[s]} convert{h.converts[s] === 1 ? '' : 's'} · +{h.converts[s] * CONVERT_POINTS}</div>
+                )}
+                {h.halved?.[s] && <div className="debate-halved">Second debate this round: points halved</div>}
                 {h.micDrop === s && <div className="debate-badge">💥 MIC DROP</div>}
                 {won && h.micDrop !== s && <div className="debate-badge">🏆 WINNER</div>}
                 {h.audienceTally && (
@@ -240,6 +275,11 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
             );
           }).flatMap((el, i) => (i ? [<div key="vs" className="debate-vs">VS</div>, el] : [el]))}
         </div>
+        {bonus && bonus.ids.length > 0 && (
+          <div className="debate-crowd-bonus">
+            🎯 Backed the winner: +{bonus.points} each <VoterFaces ids={bonus.ids} players={players} />
+          </div>
+        )}
       </div>
     );
   }
@@ -254,26 +294,22 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
 function CrowdFloor({ crowd, debaters, players }: { crowd: Record<string, Side>; debaters: string[]; players: Record<string, Player> }) {
   const people = Object.values(players).filter((p) => !p.left && !debaters.includes(p.id));
   if (!people.length) return null;
-  const groups: Record<'0' | '1' | 'mid', Player[]> = { 0: [], 1: [], mid: [] };
-  for (const p of people) groups[crowd[p.id] === 0 ? 0 : crowd[p.id] === 1 ? 1 : 'mid'].push(p);
-  // Where each person stands: rows of four, filling in from the outer edge of their side.
-  const spot = (group: '0' | '1' | 'mid', i: number) => {
-    const col = i % 4;
-    const row = Math.floor(i / 4);
-    const x = group === '0' ? 4 + col * 8 : group === '1' ? 92 - col * 8 : 42 + (i % 3) * 8;
-    return { left: `${x}%`, top: `${18 + row * 34}%` };
-  };
+  const groups: Record<FloorGroup, Player[]> = { pro: [], con: [], mid: [] };
+  for (const p of people) groups[crowd[p.id] === 0 ? 'pro' : crowd[p.id] === 1 ? 'con' : 'mid'].push(p);
   return (
     <div className="debate-floor">
-      <div className="debate-floor-zone pro" style={sideStyle(0)}><span>PRO</span><b>{groups[0].length}</b></div>
+      <div className="debate-floor-zone pro" style={sideStyle(0)}><span>PRO</span><b>{groups.pro.length}</b></div>
       <div className="debate-floor-zone mid"><span>Undecided</span></div>
-      <div className="debate-floor-zone con" style={sideStyle(1)}><span>CON</span><b>{groups[1].length}</b></div>
-      {(['0', '1', 'mid'] as const).flatMap((g) => groups[g].map((p, i) => (
-        <div key={p.id} className="debate-floor-person" style={{ ...spot(g, i), borderColor: p.avatarColor }} title={p.name}>
-          <span className="debate-floor-avatar">{p.avatar || p.name.charAt(0)}</span>
-          <span className="debate-floor-name">{p.name}</span>
-        </div>
-      )))}
+      <div className="debate-floor-zone con" style={sideStyle(1)}><span>CON</span><b>{groups.con.length}</b></div>
+      {(['pro', 'con', 'mid'] as const).flatMap((g) => groups[g].map((p, i) => {
+        const spot = floorSpot(g, i);
+        return (
+          <div key={p.id} className="debate-floor-person" style={{ left: `${spot.left}%`, top: `${spot.top}%`, borderColor: p.avatarColor }} title={p.name}>
+            <span className="debate-floor-avatar">{p.avatar || p.name.charAt(0)}</span>
+            <span className="debate-floor-name">{p.name}</span>
+          </div>
+        );
+      }))}
     </div>
   );
 }
@@ -395,6 +431,8 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
   const [replacement, setReplacement] = useState('');
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<number | null>(null);
+  // Reopens the word picker after an edit was sent, to change it.
+  const [editing, setEditing] = useState(false);
   // Optimistic: the side shows as picked straight away, then the server confirms.
   const [mySideChoice, setMySideChoice] = useState<Side | null>(null);
   const [idea] = useState(() => TOPIC_IDEAS[Math.floor(Math.random() * TOPIC_IDEAS.length)]);
@@ -509,16 +547,20 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
       const word = cleanSwitchWord(replacement);
       if (pickedWord === null || !word) return;
       setBusy(true);
-      await sendAction({ type: 'SUBMIT_SWITCH', index: pickedWord, word });
+      if (await sendAction({ type: 'SUBMIT_SWITCH', index: pickedWord, word })) setEditing(false);
       setBusy(false);
     };
+    const sendPass = async () => { if (await sendAction({ type: 'SUBMIT_SWITCH', pass: true })) setEditing(false); };
+    const mine = pd?.proposal as { text: string } | 'pass' | null | undefined;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
         <div className="debate-phone-heading">🔀 Switch it up!</div>
-        {pd?.proposed ? (
+        {pd?.proposed && !editing ? (
           <>
-            {topicBox}
-            <p className="player-waiting-sub" style={{ textAlign: 'center' }}>You’re in! One edit gets picked…</p>
+            <div className="debate-arg-label" style={{ textAlign: 'center' }}>{mine === 'pass' ? 'You’re leaving it as it is' : 'Your edit'}</div>
+            {mine && mine !== 'pass' ? <div className="player-prompt-box debate-phone-prop">{mine.text}</div> : topicBox}
+            <p className="player-waiting-sub" style={{ textAlign: 'center' }}>You’re in! Then the room votes for the best edit…</p>
+            <button type="button" className="party-btn party-btn-outline" onClick={() => { setEditing(true); setPickedWord(null); setReplacement(''); }}>✏️ Change it</button>
           </>
         ) : (
           <div className="debate-switch-card">
@@ -536,14 +578,38 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
             </div>
             {pickedWord !== null && (
               <form onSubmit={(e) => { e.preventDefault(); sendSwitch(); }} style={{ display: 'flex', gap: '0.5rem', marginTop: '0.6rem' }}>
-                <input className="party-input" style={{ padding: '0.7rem 0.9rem' }} value={replacement} maxLength={MAX_SWITCH_WORD} autoFocus
+                <input className="party-input" style={{ padding: '0.7rem 0.9rem', fontSize: '16px' }} value={replacement} maxLength={MAX_SWITCH_WORD} autoFocus
                   placeholder={`Instead of “${hd.words[pickedWord]}”…`} enterKeyHint="send" onChange={(e) => setReplacement(e.target.value)} />
                 <button type="submit" disabled={!cleanSwitchWord(replacement) || busy} className="party-btn party-btn-primary party-btn-inline">Switch!</button>
               </form>
             )}
-            <button type="button" className="party-safety-btn" style={{ display: 'block', margin: '0.6rem auto 0' }} onClick={() => sendAction({ type: 'SUBMIT_SWITCH', pass: true })}>Leave it as it is</button>
+            <button type="button" className="party-safety-btn" style={{ display: 'block', margin: '0.6rem auto 0' }} onClick={() => void sendPass()}>Leave it as it is</button>
           </div>
         )}
+        {mySide === null && <SidePicker current={standing} onPick={pickSide} />}
+      </div>
+    );
+  }
+
+  if (phase === 'SWITCH_VOTE') {
+    const choices: { text: string }[] = hd.choices || [];
+    const voted: number | null = pd?.voted ?? pending;
+    const vote = async (i: number) => { setPending(i); if (!(await sendAction({ type: 'SUBMIT_SWITCH_VOTE', choice: i }))) setPending(null); };
+    return (
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '0.7rem' }}>
+        <div className="debate-phone-heading">🗳️ Which switch? · {secs}s</div>
+        <p className="player-waiting-sub" style={{ margin: 0, textAlign: 'center' }}>
+          {pd?.canVote ? (voted !== null ? 'Voted! Tap another to change your mind.' : 'Vote for the edit the debaters must argue.') : 'The room is voting…'}
+        </p>
+        {choices.map((c, i) => {
+          const own = pd?.own === i;
+          return (
+            <button key={i} type="button" className={`debate-phone-vote${voted === i ? ' chosen' : ''}`} style={{ textAlign: 'left', minHeight: 48 }}
+              disabled={!pd?.canVote || own} onClick={() => void vote(i)} aria-pressed={voted === i}>
+              <strong>{'ABC'[i]}.</strong> {c.text}{own ? ' (yours)' : ''}{voted === i ? ' ✓' : ''}
+            </button>
+          );
+        })}
         {mySide === null && <SidePicker current={standing} onPick={pickSide} />}
       </div>
     );
@@ -564,11 +630,10 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
   if (phase === 'VERDICT') {
     const chosen = pd?.chosen ?? pending;
     if (pd?.canRate && mySide !== null) {
-      const other = (1 - mySide) as Side;
       const rate = async (n: number) => { setPending(n); if (!(await sendAction({ type: 'SUBMIT_RATING', stars: n }))) setPending(null); };
       return (
-        <div className="debate-phone-center" style={sideStyle(other)}>
-          <div className="debate-phone-heading">⭐ Rate <Who p={players[debaters[other]]} side={other} size="1.1rem" /></div>
+        <div className="debate-phone-center">
+          <div className="debate-phone-heading">⭐ Rate the debate</div>
           {topicBox}
           <div className="debate-stars">
             {[1, 2, 3, 4, 5].map((n) => (
@@ -576,7 +641,7 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
                 onClick={() => rate(n)} aria-label={`${n} star${n === 1 ? '' : 's'}`}>★</button>
             ))}
           </div>
-          <p className="player-waiting-sub">{chosen !== null ? 'Rated! Waiting for theirs…' : 'Be honest. They’re rating you too.'}</p>
+          <p className="player-waiting-sub">{chosen !== null ? 'Rated! Waiting for theirs…' : 'You both get points for every star either of you gives.'}</p>
         </div>
       );
     }
@@ -598,16 +663,23 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
     return (
       <div className="debate-phone-center">
         <div className="player-look-tv-icon">⚖️</div>
-        <div className="debate-phone-heading">{mySide !== null ? 'The room is making up its mind…' : 'The debaters are rating each other…'}</div>
+        <div className="debate-phone-heading">{mySide !== null ? 'The room is making up its mind…' : 'The debaters are rating the debate…'}</div>
       </div>
     );
   }
 
   if (phase === 'VERDICT_RESULTS') {
+    const bonus = hd.crowdBonus as { side: Side; ids: string[]; points: number } | null;
+    const iBacked = mySide === null && hd.mode === 'vote' ? (bonus?.ids.includes(meId) ? 'won' : 'lost') : null;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
         {topicBox}
-        {hd.winnerSide === null && <div className="debate-phone-heading">🤝 Dead heat!</div>}
+        {hd.winnerSide === null && <div className="debate-phone-heading">{hd.mode === 'rate' ? '⭐ You rated it together' : '🤝 Dead heat!'}</div>}
+        {iBacked && (
+          <div className="debate-phone-heading" style={{ color: iBacked === 'won' ? 'var(--party-green)' : 'var(--party-text-muted)' }}>
+            {iBacked === 'won' ? `🎯 You backed the winner! +${bonus?.points ?? WINNING_SIDE_POINTS}` : hd.winnerSide === null ? 'No winner, no bonus this time' : 'You backed the other side'}
+          </div>
+        )}
         {([0, 1] as Side[]).map((s) => {
           const p = players[debaters[s]];
           const won = hd.winnerSide === s;
@@ -619,7 +691,11 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
                   {hd.mode === 'rate' ? '★'.repeat(hd.tally?.[s] ?? 0) || '—' : `${hd.tally?.[s] ?? 0} on side`}{hd.micDrop === s ? ' 💥' : won ? ' 🏆' : ''}
                 </span>
               </div>
-              <div style={{ fontWeight: 800, color: 'var(--party-text-muted)' }}>{p?.id === meId ? 'You · ' : ''}+{(hd.points?.[s] ?? 0).toLocaleString()}</div>
+              <div style={{ fontWeight: 800, color: 'var(--party-text-muted)' }}>
+                {p?.id === meId ? 'You · ' : ''}+{(hd.points?.[s] ?? 0).toLocaleString()}
+                {(hd.converts?.[s] ?? 0) > 0 ? ` · 🔁 ${hd.converts[s]} convert${hd.converts[s] === 1 ? '' : 's'}` : ''}
+                {hd.halved?.[s] ? ' · second debate, half points' : ''}
+              </div>
             </div>
           );
         })}
