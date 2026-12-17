@@ -3,6 +3,7 @@ import { isPresent, waitingFor } from '../presence';
 import { getRandomPrompts } from '../prompts';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
+import { FAKER_CATEGORIES } from '../faker-categories';
 
 // The Faker: everyone but one player gets a secret task (raise your hand if…, point at…).
 // Every task has a category that everyone sees, the Faker included, so the Faker knows
@@ -31,15 +32,7 @@ export const FAKER_POINTS_PER_MISS = 250;
 /** Points: the Faker, for escaping (no more than half the detectives voted for them). */
 export const FAKER_ESCAPE_BONUS = 1000;
 
-/** What kind of move a task asks for. Everyone sees it, the Faker included. */
-export const FAKER_CATEGORIES: Record<string, string> = {
-  'Hands up': '✋',
-  'Point at someone': '👉',
-  'Hold up fingers': '🖐️',
-  'Make a face': '😝',
-  'Thumbs up or down': '👍',
-  'Act it out': '🎭',
-};
+export { FAKER_CATEGORIES };
 
 export interface FakerTask { category: string; emoji: string; text: string }
 

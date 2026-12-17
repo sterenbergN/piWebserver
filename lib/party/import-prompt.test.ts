@@ -81,3 +81,34 @@ test('Generate is told when a reply has nothing to import', () => {
   assert.match(checkImport('triviaQuestions', 'Just a question?') || '', /Question \| Choice A/);
   assert.ok(checkImport('herdMentality', 'Here you go:\n```\n```'));
 });
+
+test('each prompt names its game from the catalog and carries that game’s rules', async () => {
+  const { GAME_INFO } = await import('./catalog');
+  for (const key of Object.keys(IMPORT_SPECS) as (keyof PromptLists)[]) {
+    const spec = IMPORT_SPECS[key];
+    const prompt = buildImportPrompt(key);
+    assert.ok(prompt.includes(`The game, ${GAME_INFO[spec.gameType].name}:`), key);
+    for (const rule of spec.rules) assert.ok(prompt.includes(`• ${rule}`), key);
+  }
+  // Emoji Telephone is one clue per player, guessed by everyone; it used to describe a chain.
+  assert.doesNotMatch(buildImportPrompt('emojiTelephone'), /next player|down the line/);
+});
+
+test('Faker entries come back tagged with a category the game knows', async () => {
+  const { parseFakerTask, FAKER_CATEGORIES } = await import('./games/the-faker');
+  const prompt = buildImportPrompt('theFaker');
+  for (const category of Object.keys(FAKER_CATEGORIES)) assert.ok(prompt.includes(category), category);
+  for (const line of IMPORT_SPECS.theFaker.examples) {
+    const task = parseFakerTask(parseImport('theFaker', line)[0]);
+    assert.ok(task.category in FAKER_CATEGORIES, line);
+    assert.doesNotMatch(task.text, /^\[/);
+  }
+});
+
+test('trivia lines with a blank or repeated choice are skipped', () => {
+  assert.deepEqual(parseImport('triviaQuestions', [
+    'Same twice? | Paris | paris | Rome | Oslo | 0',
+    'Blank one? | Paris |  | Rome | Oslo | 0',
+    'Fine? | Paris | Lyon | Rome | Oslo | 0',
+  ].join('\n')).map((q) => q.question), ['Fine?']);
+});

@@ -1,4 +1,7 @@
 import type { BluffFact, PromptLists, SpyfallLocation, TriviaQuestion, WavelengthSpectrum } from './prompts';
+import type { GameType } from './types';
+import { GAME_INFO } from './catalog';
+import { FAKER_CATEGORIES } from './faker-categories';
 
 // The party admin's bulk import: a prompt to give an AI (copy it, or Generate when
 // the site has one connected) and the reader for the lines that come back. Both
@@ -7,10 +10,14 @@ import type { BluffFact, PromptLists, SpyfallLocation, TriviaQuestion, Wavelengt
 export type ImportKey = keyof PromptLists;
 
 type ListSpec = {
-  /** What the game is, for the AI. */
+  /** The game this list is for: its name in the prompt comes from the catalog, so a rename carries over. */
+  gameType: GameType;
+  /** How the game plays, for the AI. */
   game: string;
-  /** What one entry is and what makes a good one. */
+  /** What one entry is. */
   entry: string;
+  /** What makes an entry work in this game, and what breaks it. */
+  rules: string[];
   /** The line format, shown to the AI and in the import box. */
   format: string;
   examples: string[];
@@ -18,64 +25,125 @@ type ListSpec = {
 
 export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   quipClash: {
-    game: 'Quip Clash: two players each write a funny answer to the same prompt, then everyone votes for the funnier one.',
-    entry: 'an open-ended, fill-in-the-blank style prompt that invites a short funny answer',
+    gameType: 'quip-clash',
+    game: 'two players each write a funny answer to the same prompt, then everyone else votes for the funnier one.',
+    entry: 'an open-ended prompt that invites a short funny answer',
+    rules: [
+      'Leave lots of room for different answers: no yes/no questions and no prompts with one obvious answer.',
+      'Keep it under about 12 words so it reads well on a TV.',
+    ],
     format: 'Prompt',
     examples: ['A bad name for a pet dog', 'The worst thing to say at a funeral'],
   },
   theFaker: {
-    game: 'The Faker: everyone gets the same secret task to act out at the same moment, except one player who must fake it without knowing the task. Players then vote on who the faker is.',
-    entry: 'a short task everyone does at once with their hands, fingers or face (raise your hand if…, point to the person who…, hold up the number of…, make a face that…). The answers should vary between people so the faker can blend in',
-    format: 'Task',
-    examples: ['Raise your hand if you have ever broken a bone.', 'Point to the person who is most likely to survive a zombie apocalypse.'],
+    gameType: 'the-faker',
+    game: 'everyone gets the same secret task to do at the same moment, except one player, the Faker, who only sees the task’s category and has to blend in. After a few tasks everyone votes on who was faking.',
+    entry: `a task everyone does at once, tagged with its category in square brackets. The category must be one of: ${Object.keys(FAKER_CATEGORIES).join(', ')}`,
+    rules: [
+      'People’s answers must differ, so the Faker can blend in: "Raise your hand if you have a tattoo" works, "Touch your nose" does not (everyone does the same thing, so the Faker is obvious).',
+      'Hands up: a yes/no about yourself. Point at someone: a "most likely to" about the people in the room. Hold up fingers: a number from 0 to 10. Make a face: how you feel about something. Thumbs up or down: your opinion of something.',
+      'Use Act it out rarely, and only when everyone would act it differently ("Act out your morning routine").',
+      'Nothing anyone would be embarrassed to answer honestly in a mixed group.',
+    ],
+    format: '[Category] Task',
+    examples: [
+      '[Hands up] Raise your hand if you have ever broken a bone.',
+      '[Point at someone] Point to the person most likely to survive a zombie apocalypse.',
+      '[Hold up fingers] Hold up how many cups of coffee you had today.',
+      '[Thumbs up or down] Thumbs up or down: pineapple on pizza.',
+    ],
   },
   bracketBattles: {
-    game: 'Bracket Battles: each player writes an answer to a prompt and the answers face off head to head in a knockout bracket.',
+    gameType: 'bracket-battles',
+    game: 'each player writes an answer to a prompt and the answers face off head to head in a knockout bracket until one is champion.',
     entry: 'an open-ended prompt that invites a short, funny or bold answer',
+    rules: [
+      'Answers should be easy to compare head to head ("The best…", "The worst…", "The most useless…").',
+      'Keep it under about 12 words.',
+    ],
     format: 'Prompt',
     examples: ['The most useless superpower you could possibly have', 'An awful idea for a new reality TV show'],
   },
   triviaQuestions: {
-    game: 'Trivia Death: multiple-choice trivia with exactly four choices and one correct answer.',
-    entry: 'a trivia question with four plausible choices, exactly one of them correct, and a short category. Vary which position holds the correct answer',
+    gameType: 'trivia-death',
+    game: 'multiple-choice trivia with four choices; a wrong answer sends you to a deadly mini-game.',
+    entry: 'a trivia question with four choices, exactly one of them correct, and a one- or two-word category',
+    rules: [
+      'Exactly one answer must be right, beyond argument. Avoid facts that are disputed or depend on definitions ("the longest river", "how many continents"), that change over time ("the current…", records), or that are only roughly known.',
+      'All four choices are the same kind of thing and all plausible; no joke choices and no "All of the above".',
+      'Mix easy, medium and hard. Spread the correct answer evenly over positions 0, 1, 2 and 3 (0 is the first choice).',
+      'Keep each choice to a few words so all four fit on a phone.',
+    ],
     format: 'Question | Choice A | Choice B | Choice C | Choice D | CorrectIndex(0-3) | Category',
-    examples: ['What is the largest planet in our solar system? | Mars | Jupiter | Saturn | Neptune | 1 | Space'],
+    examples: [
+      'What is the largest planet in our solar system? | Mars | Jupiter | Saturn | Neptune | 1 | Space',
+      'Which element has the chemical symbol Fe? | Iron | Lead | Tin | Zinc | 0 | Science',
+    ],
   },
   herdMentality: {
-    game: 'Herd Mentality: everyone answers the same question and scores by giving the same answer as most of the group.',
-    entry: 'a question with many reasonable answers but a few popular ones, answerable in a word or two',
+    gameType: 'herd-mentality',
+    game: 'everyone answers the same question and scores by giving the same answer as the biggest group. A lone odd answer gets the Pink Cow.',
+    entry: 'a question answered in one or two words, with a handful of popular answers',
+    rules: [
+      'The best questions have 3 to 6 answers most people would think of: "What is the best pizza topping?" or "Name a farm animal".',
+      'Avoid questions with hundreds of equally likely answers ("Name a movie"), and ones with only one sensible answer.',
+      'Answers should be common words people spell the same way, not titles or names that can be written many ways.',
+    ],
     format: 'Question',
-    examples: ['What is the best dipping sauce?', 'Name a movie that almost everyone has seen.'],
+    examples: ['What is the best dipping sauce?', 'Name a farm animal.', 'What do you put on toast?'],
   },
   emojiTelephone: {
-    game: 'Emoji Telephone: a player retells a phrase using only emoji, the next player turns the emoji back into words, and so on down the line.',
-    entry: 'a short, vivid, silly scene (3 to 7 words) that can be drawn in emoji',
+    gameType: 'emoji-telephone',
+    game: 'each player gets a secret phrase and writes it using only emoji; everyone else types what they think the phrase was and scores for the words they get right.',
+    entry: 'a short, vivid, silly scene of 3 to 6 words that can be drawn in emoji',
+    rules: [
+      'Use concrete, drawable words (animals, food, jobs, places, actions), since guesses are scored word by word.',
+      'No names of real people, brands, numbers or abstract words that have no emoji.',
+    ],
     format: 'Phrase',
     examples: ['Aliens abducting the wrong cow', 'A T-Rex trying to make a bed'],
   },
   clueCrewWords: {
-    game: 'Clue Crew: two teams share a 5x5 board of words. Each team’s clue-giver says one word that links several of their team’s secret words, and the team guesses which words were meant.',
-    entry: 'a single everyday word (a noun is best), ideally with more than one meaning or lots of associations, so one clue can link it to others. No phrases, names of real people or brands',
+    gameType: 'clue-crew',
+    game: 'two teams share a 5x5 board of words. Each team’s clue-giver says one word that links several of their team’s secret words, and the team guesses which words were meant.',
+    entry: 'a single everyday word (a noun is best), ideally with more than one meaning or lots of associations, so one clue can link it to others',
+    rules: ['One word only: no phrases, names of real people or brands.'],
     format: 'Word',
     examples: ['Anchor', 'Bat', 'Crown', 'Spring'],
   },
   spyfallLocations: {
-    game: 'Spyfall: everyone but the spy is told the same location and a role there; players question each other to find the spy, who tries to guess the location.',
-    entry: 'a recognizable location with an emoji and 5 to 8 distinct roles of people found there',
-    format: 'Emoji | Location | role, role, role',
+    gameType: 'spyfall',
+    game: 'everyone but the Spy is told the same place and a role there; players question each other to find the Spy, who tries to work out the place.',
+    entry: 'a place everyone knows, with an emoji and 5 to 8 roles of people found there',
+    rules: [
+      'The place should be easy to ask questions about without naming it, and not too close to another common place.',
+      'Roles are distinct people you would really meet there, a few words each.',
+    ],
+    format: 'Emoji | Place | role, role, role',
     examples: ['🚒 | Fire Station | Fire Chief, Rookie, Dalmatian, Dispatcher, Mechanic'],
   },
   wavelengthSpectrums: {
-    game: 'Wavelength: one player gives a clue that sits at a hidden spot between two opposite ends; the others guess where on the spectrum it falls.',
-    entry: 'a pair of opposite ends (one to three words each) that lots of things can be placed between',
+    gameType: 'wavelength',
+    game: 'one player gives a one-word or short clue for a hidden spot between two opposite ends; the others turn a dial to where they think it falls.',
+    entry: 'a pair of opposite ends of one scale, one to three words each',
+    rules: [
+      'Both ends must be on the same scale, so lots of everyday things sit somewhere between them ("Cold | Hot", "Underrated | Overrated").',
+      'Matters of opinion make the best rounds; avoid scales with a single right answer, like dates or sizes you could look up.',
+    ],
     format: 'Left end | Right end',
-    examples: ['Underrated | Overrated', 'Hot | Cold'],
+    examples: ['Underrated | Overrated', 'Cold | Hot'],
   },
   bluffFacts: {
-    game: 'Bluff Clash: players see a true fact with a blank, each writes a believable fake answer, then everyone tries to pick the real answer from the fakes.',
-    entry: 'a surprising but true fact written with "_____" where the answer goes, the true answer (a word or short phrase), and 3 to 5 believable wrong answers ("house lies")',
+    gameType: 'bluff-clash',
+    game: 'players see a true fact with a blank, each writes a believable fake answer, then everyone tries to pick the real answer from the fakes.',
+    entry: 'a surprising but true fact written with "_____" where the answer goes, the true answer, and 3 to 5 believable wrong answers ("house lies")',
+    rules: [
+      'The fact must be true and checkable, but obscure enough that most people won’t know it.',
+      'The true answer is a word or short phrase. Never write "a _____" or "an _____" in the fact, since the article hints at the answer: put the article in the answers instead, as in the example.',
+      'House lies are the same kind of answer as the truth (same grammar, singular or plural, similar length) and sound just as possible, but are clearly different words from it.',
+    ],
     format: 'Fact with _____ | Truth | House lie | House lie | House lie',
-    examples: ['A group of crows is called a _____. | murder | party | flock | crew'],
+    examples: ['A group of crows is called _____. | a murder | a party | a flock | a crew'],
   },
 };
 
@@ -114,8 +182,9 @@ export function buildImportPrompt(key: ImportKey, opts: ImportPromptOptions = {}
   const lines = [
     `Write ${count} new entries for a party game played in a room with friends, on a TV and phones.`,
     '',
-    `The game: ${spec.game}`,
+    `The game, ${GAME_INFO[spec.gameType].name}: ${spec.game}`,
     `Each entry is ${spec.entry}.`,
+    ...spec.rules.map((r) => `• ${r}`),
     theme ? `Theme: ${theme}. Every entry should fit it.` : 'Any topic is fine; mix them up.',
     'Keep them fun, clear to read aloud, and suitable for a mixed group unless the theme says otherwise.',
     '',
@@ -175,6 +244,9 @@ export function parseImport<K extends ImportKey>(key: K, text: string): PromptLi
         if (parts.length < 6) continue;
         const ans = parseInt(parts[5], 10);
         if (isNaN(ans) || ans < 0 || ans > 3) continue;
+        // Four different, non-empty choices, or it can't be played.
+        const choices = parts.slice(1, 5);
+        if (choices.some((c) => !c) || new Set(choices.map((c) => c.toLowerCase())).size < 4) continue;
         out.push({ question: parts[0], choices: [parts[1], parts[2], parts[3], parts[4]], answer: ans, ...(parts[6] ? { category: parts[6] } : {}) });
       }
       return out as PromptLists[K];
