@@ -57,10 +57,10 @@ export const BUILT_IN_PACKS: PromptPack[] = ([
     triviaQuestions: [
       { question: 'How many legs does a spider have?', choices: ['6', '8', '10', '12'], answer: 1, category: 'Animals' },
       { question: 'What color do you get by mixing blue and yellow?', choices: ['Purple', 'Orange', 'Green', 'Brown'], answer: 2, category: 'Art' },
-      { question: 'Which planet is known as the Red Planet?', choices: ['Venus', 'Mars', 'Jupiter', 'Saturn'], answer: 1, category: 'Space' },
+      { question: 'Which planet has the biggest rings?', choices: ['Venus', 'Mars', 'Saturn', 'Mercury'], answer: 2, category: 'Space' },
       { question: 'What do bees make?', choices: ['Milk', 'Silk', 'Honey', 'Wax only'], answer: 2, category: 'Animals' },
       { question: 'How many days are in a leap year?', choices: ['364', '365', '366', '367'], answer: 2, category: 'Calendar' },
-      { question: 'What is the largest ocean on Earth?', choices: ['Atlantic', 'Indian', 'Arctic', 'Pacific'], answer: 3, category: 'Geography' },
+      { question: 'Which fruit is dried to make raisins?', choices: ['Plums', 'Grapes', 'Cherries', 'Figs'], answer: 1, category: 'Food' },
     ],
   },
   {

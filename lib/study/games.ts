@@ -136,8 +136,12 @@ export type TriviaStudyQuestion = {
   choiceMap: number[];
 };
 
-/** Rooms need this many different questions to get through a whole game. */
-export const MIN_TRIVIA_QUESTIONS = 11;
+/**
+ * Rooms need this many different questions for a real game: Trivia Death's 7 questions, then
+ * 5 for the Final Escape, enough for a player at the start line to answer their way out. With
+ * fewer, the escape ran out after 4 and the furthest player won without escaping.
+ */
+export const MIN_TRIVIA_QUESTIONS = 12;
 const TRIVIA_DECK_SIZE = 31;
 
 /** Short enough to read across a room and answer in seconds: a quick-recall question, not a patient case. */

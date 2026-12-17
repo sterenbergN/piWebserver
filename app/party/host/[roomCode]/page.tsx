@@ -20,8 +20,8 @@ import { WavelengthHost } from '@/components/party/games/WavelengthViews';
 import { BluffClashHost } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephoneHost } from '@/components/party/games/EmojiTelephoneViews';
 import { GameSwitcher } from '@/components/party/GamePicker';
-import { GAME_CATALOG, gameLabel } from '@/lib/party/catalog';
-import { BOT_LEVELS } from '@/lib/party/kart-shared';
+import { GAME_CATALOG, ROUND_PICKER, gameLabel } from '@/lib/party/catalog';
+import { BOT_LEVELS, SPEED_CLASS_META, defaultKartLaps, speedClassLabel } from '@/lib/party/kart-shared';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import { GameType } from '@/lib/party/types';
 import { gameStandings, ordinal } from '@/lib/party/awards';
@@ -34,7 +34,8 @@ function useCountdown(timerStart?: number, timerDuration?: number, pausedAt?: nu
     if (pausedAt) { setSecondsLeft(Math.max(0, timerDuration - (pausedAt - timerStart) / 1000)); return; }
     const tick = () => {
       const elapsed = (Date.now() - timerStart) / 1000;
-      setSecondsLeft(Math.max(0, timerDuration - elapsed));
+      // A timer can start in the future (a title card first): never read more than its length.
+      setSecondsLeft(Math.min(timerDuration, Math.max(0, timerDuration - elapsed)));
     };
     tick();
     const id = setInterval(tick, 200);
@@ -416,11 +417,11 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
               </div>
             )}
             
-            {(state.gameType === 'quip-clash' || state.gameType === 'debate-duel') && (
+            {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER] && (
               <div style={{ marginTop: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem' }}>
                 <span style={{ fontWeight: 'bold' }}>Rounds to play:</span>
-                {[1, 2, 3].map(r => {
-                  const activeRounds = state.settings?.rounds ?? state.gameData?.targetRounds ?? (state.gameType === 'quip-clash' ? 3 : 1);
+                {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.options.map(r => {
+                  const activeRounds = state.settings?.rounds ?? state.gameData?.targetRounds ?? ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.fallback;
                   return (
                     <button key={r} onClick={() => handleSetQuipRounds(r)}
                       style={{ background: activeRounds === r ? 'var(--party-yellow)' : 'transparent', color: activeRounds === r ? '#000' : '#fff', border: '2px solid var(--party-yellow)', padding: '0.4rem 1rem', borderRadius: '8px', fontWeight: 'bold', cursor: 'pointer' }}
@@ -439,7 +440,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
               const aiBots = state.gameData?.aiBots !== false;
               const speedClass = state.gameData?.speedClass || '150cc';
               const itemsMode = state.gameData?.itemsMode || 'normal';
-              const laps = state.gameData?.laps || 3;
+              const laps = state.gameData?.laps ?? defaultKartLaps(speedClass);
               const botLevel = state.gameData?.botLevel || 'normal';
 
               return (
@@ -476,10 +477,10 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem', flexWrap: 'wrap' }}>
                       <span style={{ fontWeight: 800, fontSize: '0.85rem', color: 'var(--party-yellow)' }}>⚡ Engine:</span>
                       {[
-                        { id: '50cc', label: '50cc' },
-                        { id: '100cc', label: '100cc' },
-                        { id: '150cc', label: '150cc' },
-                        { id: '200cc', label: '200cc 🔥' },
+                        { id: '50cc', label: `${SPEED_CLASS_META['50cc'].emoji} ${speedClassLabel('50cc')}` },
+                        { id: '100cc', label: `${SPEED_CLASS_META['100cc'].emoji} ${speedClassLabel('100cc')}` },
+                        { id: '150cc', label: `${SPEED_CLASS_META['150cc'].emoji} ${speedClassLabel('150cc')}` },
+                        { id: '200cc', label: `${SPEED_CLASS_META['200cc'].emoji} ${speedClassLabel('200cc')}` },
                       ].map((sc) => (
                         <button
                           key={sc.id}
@@ -507,7 +508,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
                       {[
                         { id: 'normal', label: 'Normal' },
                         { id: 'frantic', label: 'Frantic 💥' },
-                        { id: 'shells-only', label: 'Shells 🟢' },
+                        { id: 'shells-only', label: 'Combat 🎯' },
                         { id: 'pure', label: 'Pure 🏎️' },
                       ].map((im) => (
                         <button

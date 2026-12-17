@@ -912,6 +912,9 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         if (state.settings?.phonesOnly && GAME_INFO[action.gameType as GameType].tvOnly) return { success: false, error: 'That game needs a TV' };
         state.gameType = action.gameType;
         resetToLobby(state);
+        // Rounds are picked per game: another game's pick would mean something else here.
+        if (state.settings) delete state.settings.rounds;
+        delete state.gameData.targetRounds;
         break;
       }
       case 'SET_QUIP_ROUNDS': {

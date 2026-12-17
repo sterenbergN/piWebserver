@@ -150,7 +150,14 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     case 'trivia-death:KILLING_FLOOR_RESULTS':
       return { sfx: (h.dead || []).length ? 'boo' : 'cheer', say: (h.dead || []).length ? `Rest in peace, ${names(state, h.dead)}.` : 'Everybody survived. Boring!' };
     case 'trivia-death:FINAL_ESCAPE':
+      // Each escape question is a new key; only the first gets the title card, or it hides 2.6 s of every question.
+      if (prevPhase === 'ESCAPE_RESULTS') return { sfx: 'tick', say: h.question || '' };
       return { card: { title: 'The Final Escape', subtitle: 'First one out wins' }, sfx: 'whoosh', say: 'This is it. The final escape. Run!' };
+    case 'trivia-death:ESCAPE_RESULTS': {
+      if (h.winnerName) return { sfx: 'fanfare', say: line(['{name} is out the door! {name} escapes!', 'Freedom! {name} made it out alive!'], { name: h.winnerName }) };
+      const answer = Array.isArray(h.choices) && Number.isInteger(h.correctAnswer) ? h.choices[h.correctAnswer] : null;
+      return { sfx: 'ding', say: answer ? `The answer was ${answer}.` : '' };
+    }
     case 'bracket-battles:PROMPTING':
       return { card: intro, sfx: 'whoosh', say: 'Answer your prompt. Your answer is about to fight for its life.' };
     case 'bracket-battles:PREDICTION':
@@ -161,6 +168,10 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     }
     case 'bracket-battles:TIEBREAKER':
       return { sfx: 'buzzer', say: 'It’s a tie! Mash those buttons!' };
+    case 'bracket-battles:CHAMPION': {
+      const author = state.players[h.championAuthor]?.name;
+      return { card: { title: 'Champion!', subtitle: h.champion?.answer }, sfx: 'fanfare', say: h.champion?.answer ? `Your champion: ${h.champion.answer}${author ? `, by ${author}` : ''}!` : 'We have a champion!' };
+    }
     case 'bracket-battles:MATCH_RESULT':
       return { sfx: 'ding', say: h.winner ? `${h.winner.answer} advances!` : '' };
     case 'ready-set-bet:RACING':
@@ -238,6 +249,8 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       return { sfx: 'ding', say: line(['{name}, go!', 'The floor is yours, {name}.'], { name: state.players[h.speakerId]?.name || '' }) };
     case 'debate-duel:SWITCH':
       return { card: { title: 'Switch It Up!', subtitle: 'Change one word of the topic' }, sfx: 'whoosh', say: 'Time to switch it up! Pick a word and change it.' };
+    case 'debate-duel:SWITCH_VOTE':
+      return { sfx: 'slam', say: 'Several of you switched it! Vote for the best new topic.' };
     case 'debate-duel:SWITCH_REVEAL':
       return h.switch
         ? { sfx: 'buzzer', say: `Switched by ${h.switch.byName}! The topic is now: ${(h.words || []).join(' ')}` }
@@ -254,6 +267,10 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       if (h.winnerSide === null || h.winnerSide === undefined) return { sfx: 'ding', say: 'A dead heat! Both sides live to argue another day.' };
       return { sfx: 'ding', say: line(['{name} wins the debate!', 'The room sides with {name}!'], { name: state.players[debaters[h.winnerSide]]?.name || '' }) };
     }
+  }
+  if (state.phase === 'FINAL_RESULTS' && state.gameType === 'trivia-death' && h.winnerName) {
+    // Trivia Death is won by escaping, not by the most money.
+    return { card: { title: 'Final Results' }, sfx: 'drumroll', say: line(['{name} escaped! {name} wins!', 'The only way out was through. {name} wins!'], { name: h.winnerName }) };
   }
   if (state.phase === 'FINAL_RESULTS') {
     // This game's winner (its points, not the session's running total); a shared first place is a tie.

@@ -200,7 +200,7 @@ test('the trivia deck has one right answer, four choices at most, and a way back
     card.choiceMap.forEach((source, shown) => assert.equal(card.choices[shown], original.choices[source]));
   }
   assert.deepEqual(triviaDeck([]), []);
-  assert.equal(MIN_TRIVIA_QUESTIONS, 11);
+  assert.equal(MIN_TRIVIA_QUESTIONS, 12);
 });
 
 test('runs are tallied, and ranks go up', () => {

@@ -390,3 +390,14 @@ test('countdowns of a minute or more read as m:ss', () => {
   assert.equal(pause.formatClock(45), '45s');
   assert.equal(pause.formatClock(-3), '0s');
 });
+
+test('a rounds pick belongs to its game: switching game clears it', async () => {
+  const { roomCode, hostId } = await engine.createRoom('quip-clash');
+  assert.equal((await engine.processAction(roomCode, hostId, { type: 'SET_QUIP_ROUNDS', rounds: 3 })).success, true);
+  await engine.processAction(roomCode, hostId, { type: 'SWITCH_GAME', gameType: 'wavelength' });
+  const state = (await engine.getGameState(roomCode))!;
+  // Wavelength reads settings.rounds as "times each player is Psychic": a Quip pick of 3 made
+  // everyone Psychic three times, and Herd played 3 questions instead of its 5.
+  assert.equal(state.settings?.rounds, undefined);
+  assert.equal(state.gameData.targetRounds, undefined);
+});

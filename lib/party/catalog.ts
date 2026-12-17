@@ -42,6 +42,19 @@ export const GAME_CATALOG: GameInfo[] = [
   { id: 'herd-mentality', name: 'Herd Mentality', emoji: '🐄', color: 'purple-lt', category: 'minds', blurb: 'Think like the crowd. Split herds score nothing; the Pink Cow costs you.', minPlayers: 3, maxPlayers: 16 },
 ];
 
+/**
+ * Games whose lobby offers a rounds picker: the choices and what the game plays when nobody
+ * picks. The pick lives in `settings.rounds` and is cleared when the room switches game, so a
+ * 3 picked for one game never changes another.
+ */
+export const ROUND_PICKER: Partial<Record<GameType, { options: number[]; fallback: number }>> = {
+  'quip-clash': { options: [1, 2, 3, 4, 5], fallback: 3 },
+  'bluff-clash': { options: [1, 2, 3, 4, 5], fallback: 4 },
+  'the-faker': { options: [1, 2, 3, 4, 5], fallback: 3 },
+  'herd-mentality': { options: [3, 4, 5], fallback: 5 },
+  'debate-duel': { options: [1, 2, 3], fallback: 1 },
+};
+
 export const GAME_INFO = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g])) as Record<GameType, GameInfo>;
 
 /** Display name with its emoji, e.g. "🏎️ Kart Clash". */

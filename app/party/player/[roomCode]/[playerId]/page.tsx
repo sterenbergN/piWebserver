@@ -20,9 +20,9 @@ import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
 import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
 import KartClashPhoneController from '@/components/party/KartClashPhoneController';
-import { KART_STAT_BARS, KART_STYLES } from '@/lib/party/kart-shared';
+import { KART_STAT_BARS, KART_STYLES, speedClassLabel } from '@/lib/party/kart-shared';
 import { GameSwitcher } from '@/components/party/GamePicker';
-import { GAME_CATALOG, GAME_INFO, gameLabel } from '@/lib/party/catalog';
+import { GAME_CATALOG, GAME_INFO, ROUND_PICKER, gameLabel } from '@/lib/party/catalog';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import { GameType } from '@/lib/party/types';
 import { gameStandings, ordinal } from '@/lib/party/awards';
@@ -40,7 +40,8 @@ function useCountdown(timerStart?: number, timerDuration?: number, pausedAt?: nu
     if (pausedAt) { setSecondsLeft(Math.max(0, timerDuration - (pausedAt - timerStart) / 1000)); return; }
     const tick = () => {
       const elapsed = (Date.now() - timerStart) / 1000;
-      setSecondsLeft(Math.max(0, timerDuration - elapsed));
+      // A timer can start in the future (a title card first): never read more than its length.
+      setSecondsLeft(Math.min(timerDuration, Math.max(0, timerDuration - elapsed)));
     };
     tick();
     const id = setInterval(tick, 250);
@@ -125,7 +126,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     'PROMPTING', 'VOTING', 'QUESTION', 'FINAL_ESCAPE', 'PREDICTION', 'MATCHUP',
     'TIEBREAKER', 'RACING', 'TASK_DELIVERY', 'DISCUSSION', 'CLUE_GIVING',
     'DIALING', 'BLUFFING', 'TRANSLATE', 'GUESS', 'TRACK_VOTE', 'HEAT_SETUP', 'TOPIC', 'SWITCH', 'VERDICT',
-    'CLUE', 'GUESSING',
+    'CLUE', 'GUESSING', 'SWITCH_VOTE', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE',
   ];
   useTurnBuzz(
     state ? `${state.phase}|${state.data?.phase}|${state.data?.prompt || state.data?.question || state.data?.clue || ''}|${state.data?.isOnFloor ? 'floor' : ''}` : null,
@@ -622,11 +623,11 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                   </button>
                 </div>
 
-                {(state.gameType === 'quip-clash' || state.gameType === 'debate-duel') && (
+                {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER] && (
                   <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
                     <span style={{ fontSize: '0.85rem', fontWeight: 700 }}>Rounds:</span>
-                    {[1, 2, 3].map((r) => {
-                      const activeRounds = state.settings?.rounds ?? state.targetRounds ?? (state.gameType === 'quip-clash' ? 3 : 1);
+                    {ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.options.map((r) => {
+                      const activeRounds = state.settings?.rounds ?? state.targetRounds ?? ROUND_PICKER[state.gameType as keyof typeof ROUND_PICKER]!.fallback;
                       return (
                       <button
                         key={r}
@@ -764,7 +765,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                               cursor: 'pointer',
                             }}
                           >
-                            {sc}
+                            {speedClassLabel(sc)}
                           </button>
                         ))}
 
@@ -772,7 +773,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
                         {[
                           { id: 'normal', label: 'Normal' },
                           { id: 'frantic', label: 'Frantic' },
-                          { id: 'shells-only', label: 'Shells' },
+                          { id: 'shells-only', label: 'Combat' },
                           { id: 'pure', label: 'Pure' },
                         ].map((im) => (
                           <button
