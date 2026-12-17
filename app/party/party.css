@@ -2185,7 +2185,7 @@ body.party-tv .host-stage { padding-bottom: 5.5rem; }
 .kart-announce { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 13; background: rgba(6,8,18,0.85); border: 2px solid var(--party-yellow, #facc15); color: var(--party-yellow, #facc15); border-radius: 999px; padding: 0.3rem 1.2rem; font-weight: 900; font-size: clamp(0.85rem, 1.5vw, 1.2rem); white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; animation: kartPop 240ms cubic-bezier(.2,1.6,.4,1); pointer-events: none; }
 .kart-podium { display: flex; align-items: flex-end; justify-content: center; gap: 0.75rem; width: 100%; }
 .kart-podium-col { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 0.2rem; animation: kartRise 600ms cubic-bezier(.2,1.2,.4,1) backwards; }
-.kart-vote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 0.8rem; width: 100%; }
+.kart-vote-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr)); gap: 0.8rem; width: 100%; }
 @keyframes kartPop { from { transform: translateX(-50%) scale(0.5); opacity: 0; } to { transform: translateX(-50%) scale(1); opacity: 1; } }
 @keyframes kartScaleIn { from { transform: scale(0.4); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 @keyframes kartDeltaPop { from { transform: translateY(8px) scale(0.6); opacity: 0; } to { transform: translateY(0) scale(1); opacity: 1; } }

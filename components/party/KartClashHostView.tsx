@@ -1180,7 +1180,7 @@ export default function KartClashHostView({
     const leadingVotes = Math.max(0, ...TRACK_LIST.map((t) => Object.values(trackVotes).filter((v) => v === t.id).length));
 
     return (
-      <div className="phase-enter center-stack" style={{ width: '100%', maxWidth: '1280px' }}>
+      <div className="phase-enter center-stack" style={{ width: '100%', maxWidth: 'min(1560px, 96vw)' }}>
         <div style={{ fontSize: '0.85rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--party-cyan)' }}>
           {hd.heatName}
           {hd.speedClass ? ` · ${speedClassLabel(hd.speedClass)}` : ''}
@@ -1230,7 +1230,7 @@ export default function KartClashHostView({
                     <span style={{ fontWeight: 900, fontSize: 'clamp(1.15rem, 2.4vh, 2rem)', lineHeight: 1.15 }}>{t.emoji} {t.name}</span>
                     <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', flexShrink: 0 }}>{t.difficulty}</span>
                   </div>
-                  <div style={{ fontSize: 'clamp(0.85rem, 1.8vh, 1.45rem)', color: '#d7deea', lineHeight: 1.3, margin: '0.2rem 0 0.25rem' }}>{t.tagline}</div>
+                  <div title={t.tagline} style={{ fontSize: 'clamp(0.85rem, 1.8vh, 1.45rem)', color: '#d7deea', lineHeight: 1.3, margin: '0.2rem 0 0.25rem', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>{t.tagline}</div>
                   <div style={{ display: 'flex', gap: '0.3rem', flexWrap: 'wrap', marginBottom: '0.28rem' }}>
                     <span className="badge" style={{ fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)', background: 'rgba(5,8,18,0.55)', borderColor: 'rgba(255,255,255,0.2)' }}>
                       {BIOME_BADGES[t.biome]}

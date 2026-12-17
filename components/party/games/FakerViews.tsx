@@ -188,8 +188,7 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
               ))}
             </div>
           )}
-          <div className="host-faker-task-reveal-label" style={{ marginBottom: '0.4rem' }}>This round’s tasks</div>
-          <TaskList tasks={hd.tasks} size={0.9} />
+          {/* The tasks were each shown during the talk; the phones keep the list. Here it pushed the votes off a 1080 TV. */}
           {hd.isGameOver && (
             <div style={{ marginTop: '1.25rem', fontSize: '1.6rem', color: 'var(--party-yellow)', fontWeight: 900 }}>Final results next…</div>
           )}

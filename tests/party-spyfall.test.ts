@@ -228,10 +228,14 @@ test('the place and the Spy stay off the TV until the reveal, which shows everyo
   assert.ok(!secret().includes('"spyId"') && !secret().includes('"location"'));
   await act(state, spyId, { type: 'SPY_GUESS_LOCATION', location: state.gameData.location });
   assert.equal(state.phase, 'RESULTS');
+  // A role with a character the markup escapes, every run rather than when Amusement Park comes up.
+  state.gameData.roles[detectives[0]] = 'Lost & Found Clerk';
   const html = renderToStaticMarkup(createElement(views.SpyfallHost, {
     state: { ...state, done: {} }, secondsLeft: 10, pct: 50, seated: state.playerOrder.map((p) => state.players[p]),
   }));
-  for (const pid of detectives) assert.ok(html.includes(state.gameData.roles[pid]), `shows ${pid}'s role`);
+  // The markup escapes text: Amusement Park's "Lost & Found Clerk" is "Lost &amp; Found Clerk" there.
+  const escaped = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#x27;');
+  for (const pid of detectives) assert.ok(html.includes(escaped(state.gameData.roles[pid])), `shows ${pid}'s role`);
   assert.ok(html.includes('The Spy'));
 });
 
