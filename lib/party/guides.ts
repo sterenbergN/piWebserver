@@ -232,7 +232,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     steps: [
       'Step 1: Turn your secret phrase into emojis only (no letters or numbers!).',
       'Step 2: Each clue goes up on the TV, and everyone else types what they think the phrase is.',
-      'Step 3: The phrase and every guess are revealed, with points for the closest.',
+      'Step 3: The guesses are revealed worst to best, then the phrase, with points for the closest.',
     ],
     scoring: [
       '+1,000 pts for the phrase (small typos and word forms are fine), up to +600 for part of it; wrong extra words cost points',

@@ -2746,6 +2746,25 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
   .bracket-vs, .bracket-card, .bracket-final-banner, .bracket-trophy, .bracket-champion.crowned .bracket-trophy, .bracket-drumroll, .bracket-drumroll.done { animation: none; }
 }
 
+/* Emoji Telephone: the clue, and the guesses worst to best before the phrase. */
+.emoji-clue-card { max-width: none; width: 100%; padding: clamp(0.8rem, 2.2vh, 1.5rem); text-align: center; }
+.emoji-clue-by { font-size: clamp(1rem, 2vh, 1.2rem); color: var(--party-cyan); text-transform: uppercase; font-weight: 800; }
+.emoji-clue-emojis { font-size: clamp(3rem, 9vh, 5rem); line-height: 1.2; margin-top: 0.3rem; overflow-wrap: anywhere; }
+.emoji-clue-card.reveal .emoji-clue-emojis { font-size: clamp(2.4rem, 7vh, 3.8rem); }
+.emoji-reveal { display: grid; grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr); gap: clamp(0.75rem, 1.6vw, 1.25rem); width: 100%; align-items: start; }
+.emoji-phrase-label { margin-top: 0.4rem; font-size: clamp(0.95rem, 1.9vh, 1.15rem); color: var(--party-yellow); text-transform: uppercase; font-weight: 800; }
+.emoji-phrase { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.6rem, 4.4vh, 2.6rem); line-height: 1.15; overflow-wrap: anywhere; }
+.emoji-author-points { margin-top: 0.5rem; color: var(--party-text-muted); font-weight: 800; font-size: clamp(1rem, 2.1vh, 1.25rem); }
+.emoji-guesses { max-width: none; display: flex; flex-direction: column; gap: clamp(0.25rem, 0.8vh, 0.5rem); padding: clamp(0.6rem, 1.6vh, 1rem) clamp(0.8rem, 1.4vw, 1.25rem); }
+.emoji-guess { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; padding: clamp(0.25rem, 0.8vh, 0.5rem) 0.5rem; border-radius: 10px; border-bottom: 1px solid var(--party-border); font-size: clamp(1.05rem, 2.3vh, 1.4rem); transition: background 0.3s; }
+.emoji-guess.best { background: rgba(34,197,94,0.16); box-shadow: inset 0 0 0 2px var(--party-green); }
+.emoji-guess-text { min-width: 0; overflow-wrap: anywhere; }
+.emoji-guess-said { color: var(--party-text-muted); }
+.emoji-guess-points { white-space: nowrap; }
+.emoji-guess-points .comedy-points { font-size: 1em; }
+.emoji-guesses[data-count="9"] .emoji-guess, .emoji-guesses[data-count="10"] .emoji-guess, .emoji-guesses[data-count="11"] .emoji-guess { font-size: clamp(0.95rem, 2vh, 1.2rem); padding-block: 0.2rem; }
+.emoji-wait-emojis { font-size: 2.2rem; line-height: 1.2; }
+
 /* Phones: your own result first, the Final Round ballot, waiting details. */
 .comedy-own { padding: 1rem; border-radius: 16px; border: 2px solid var(--party-border); background: rgba(255,255,255,0.06); text-align: center; font-weight: 900; font-size: 1.25rem; line-height: 1.25; }
 .comedy-own.good { border-color: var(--party-green); background: rgba(34,197,94,0.14); color: #bbf7d0; }

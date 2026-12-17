@@ -180,7 +180,10 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'emoji-telephone':
       if (phase === 'GUESS') out.emojis = hd.emojis;
-      if (phase === 'REVEAL') out.reveal = hd.reveal;
+      if (phase === 'REVEAL') {
+        out.reveal = hd.reveal;
+        out.revealTimeline = hd.revealTimeline;
+      }
       break;
     case 'debate-duel':
       for (const k of [
