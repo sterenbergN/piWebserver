@@ -121,6 +121,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       for (const k of [
         'teams', 'givers', 'startTeam', 'turnTeam', 'turn', 'remaining', 'board', 'giverId', 'giverName',
         'clue', 'count', 'guessesLeft', 'picks', 'proposals', 'needed', 'result', 'winner', 'reason', 'history',
+        'guessers', 'versus',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

@@ -2753,23 +2753,20 @@ test('Clue Crew: four players, clue checks, a right guess, a wrong guess ending 
     assert.equal(state.hostData.result.correct, 1);
     assert.match(state.hostData.result.outcome, /belongs to/);
 
-    // The AI's clue arrives in the background and shows on the reveal, its unrevealed words hidden.
+    // The AI's clue arrives in the background. During play the screens only learn it has one
+    // (showing it would be a free extra clue); tests/party-clue.test.ts covers the end-of-game reveal.
     const ai = await poll(async () => {
       const s = await clueState(room);
-      return s.hostData.result?.ai?.clue ? s.hostData.result.ai : null;
+      return s.hostData.result?.ai?.ready ? s.hostData.result.ai : null;
     }, 'the AI clue');
-    assert.equal(ai.clue, 'ZEPHYRQ');
-    assert.equal(ai.count, 2);
+    assert.deepEqual(ai, { ready: true });
     const afterAi = await clueState(room);
     assert.equal(afterAi.phase, 'TURN_RESULT');
     assert.equal(afterAi.hostData.autoAdvanceAt, state.hostData.autoAdvanceAt, 'the AI arriving leaves the clock alone');
-    assert.equal(ai.words.length, 2);
-    for (const w of ai.words) {
-      if (w !== null) assert.equal(afterAi.gameData.board.find((c: any) => c.word === w).revealed, true, 'only turned-over words are named');
-    }
-    assert.ok(ai.words.includes(null), 'a word the team hasn’t found yet stays hidden');
+    assert.equal(afterAi.gameData.history[0].ai.clue.clue, 'ZEPHYRQ');
+    assert.ok(!JSON.stringify(afterAi.hostData).includes('ZEPHYRQ'), 'the TV doesn’t get the AI’s clue mid-game');
     assert.equal(prompts.length, 1);
-    assert.equal((buildPlayerPayload(afterAi, opponent) as any).publicData.result.ai.clue, 'ZEPHYRQ', 'phones see it too');
+    assert.ok(!JSON.stringify((buildPlayerPayload(afterAi, opponent) as any).publicData).includes('ZEPHYRQ'), 'nor do phones');
 
     await engine.processAction(room.roomCode, room.hostId, { type: 'NEXT_TURN' });
     state = await clueState(room);

@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, type CSSProperties } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { partyAudio } from './audio';
 import { MAX_CLUE_COUNT, MAX_CLUE_LENGTH, TEAMS, clueProblem, countProblem, type CardOwner, type Team } from '@/lib/party/clue-words';
 
 // Clue Crew's screens: the board and team panels on the TV, and on the phone the
@@ -10,8 +11,11 @@ import { MAX_CLUE_COUNT, MAX_CLUE_LENGTH, TEAMS, clueProblem, countProblem, type
 type Player = { id: string; name: string; avatar?: string; avatarColor: string; left?: boolean };
 type PublicCard = { word: string; owner: CardOwner | null; by: Team | null };
 type Pick = { index: number; word: string; owner: CardOwner };
-type AiShown = { pending: true } | { clue: string; count: number; words: (string | null)[] } | null;
-type TurnView = { turn: number; team: Team; giverId: string; giverName: string; clue: string | null; count: number; picks: Pick[]; correct: number; outcome: string; ai: AiShown };
+type AiShown = { pending: true } | { ready: true } | { clue: string; count: number; words: string[] } | null;
+type TurnView = {
+  turn: number; team: Team; giverId: string; giverName: string; clue: string | null; count: number; picks: Pick[]; correct: number; outcome: string; ai: AiShown;
+  vs?: 'human' | 'ai' | null; humanScore?: number; aiScore?: number;
+};
 type Shared = {
   teams?: [string[], string[]];
   givers?: [string, string];
@@ -29,6 +33,9 @@ type Shared = {
   winner?: Team | null;
   reason?: string;
   history?: TurnView[];
+  versus?: { humans: number; machine: number };
+  guessers?: string[];
+  turn?: number;
 };
 
 const PASS = -1;
@@ -116,15 +123,11 @@ function TeamPanel({ team, s, players, active }: { team: Team; s: Shared; player
   );
 }
 
+/** During play the AI's clue stays hidden: it would be a free extra clue. Only whether it has one. */
 function AiLine({ ai, compact }: { ai: AiShown; compact?: boolean }) {
   if (!ai) return null;
   if ('pending' in ai) return <div className={`cc-ai pending${compact ? ' compact' : ''}`}>🤖 The AI is still thinking of its clue…</div>;
-  return (
-    <div className={`cc-ai${compact ? ' compact' : ''}`}>
-      <span>🤖 AI would have said:</span> <strong>{ai.clue} {ai.count}</strong>{' '}
-      <span className="cc-ai-words">({ai.words.map((w) => w ?? '?').join(', ')})</span>
-    </div>
-  );
+  return <div className={`cc-ai${compact ? ' compact' : ''}`}>🤖 The AI has a clue ready. See how you did at the end!</div>;
 }
 
 function TurnSummary({ r, compact }: { r: TurnView; compact?: boolean }) {
@@ -143,22 +146,32 @@ function TurnSummary({ r, compact }: { r: TurnView; compact?: boolean }) {
   );
 }
 
-function History({ history, compact }: { history: TurnView[]; compact?: boolean }) {
+/**
+ * Humans vs Machine, at the end: every clue next to the AI's for the same board. A clue
+ * scores the words found for it (up to its number); the AI's, the team's words it meant.
+ */
+function History({ history, versus, compact }: { history: TurnView[]; versus?: { humans: number; machine: number }; compact?: boolean }) {
   const given = history.filter((r) => r.clue);
   if (!given.length) return null;
+  const anyAi = given.some((r) => r.ai && 'clue' in r.ai);
   return (
     <div className={`cc-history${compact ? ' compact' : ''}`}>
-      <div className="cc-history-title">Every clue, and the AI’s</div>
+      <div className="cc-history-title">
+        {anyAi ? <>Humans vs Machine{versus ? <> · 👤 {versus.humans} – {versus.machine} 🤖</> : null}</> : 'Every clue'}
+      </div>
       <table>
-        <thead><tr><th>Team</th><th>Clue</th><th>Found</th>{given.some((r) => r.ai && !('pending' in r.ai)) && <th>🤖 AI</th>}</tr></thead>
+        <thead><tr><th>Team</th><th>Clue</th><th>Found</th>{anyAi && <><th>🤖 AI would have said</th><th /></>}</tr></thead>
         <tbody>
           {given.map((r) => (
             <tr key={r.turn} style={teamStyle(r.team)}>
               <td className="cc-history-team">{TEAMS[r.team].emoji} {r.giverName}</td>
               <td><strong>{r.clue} {r.count}</strong></td>
-              <td>{r.correct}</td>
-              {given.some((x) => x.ai && !('pending' in x.ai)) && (
-                <td>{r.ai && !('pending' in r.ai) ? <><strong>{r.ai.clue} {r.ai.count}</strong> <span className="cc-ai-words">({r.ai.words.map((w) => w ?? '?').join(', ')})</span></> : '—'}</td>
+              <td>{r.humanScore ?? r.correct}</td>
+              {anyAi && (
+                <>
+                  <td>{r.ai && 'clue' in r.ai ? <><strong>{r.ai.clue} {r.ai.count}</strong> <span className="cc-ai-words">({r.ai.words.join(', ')})</span></> : '—'}</td>
+                  <td aria-label={r.vs === 'human' ? 'Humans win' : r.vs === 'ai' ? 'AI wins' : undefined}>{r.vs === 'human' ? '👤' : r.vs === 'ai' ? '🤖' : ''}</td>
+                </>
               )}
             </tr>
           ))}
@@ -170,6 +183,20 @@ function History({ history, compact }: { history: TurnView[]; compact?: boolean 
 
 // ── TV ───────────────────────────────────────────────────────────────────────
 
+/** A ding when the guessing team turns over one of its own cards mid-turn (the turn-end sounds come from the show director). */
+function useCorrectCardCue(phase: string, s: Shared) {
+  const seen = useRef<{ turn?: number; picks: number }>({ picks: 0 });
+  const count = phase === 'GUESSING' ? s.picks?.length ?? 0 : 0;
+  const lastOwner = phase === 'GUESSING' ? s.picks?.at(-1)?.owner : undefined;
+  const { turn, turnTeam } = s;
+  useEffect(() => {
+    if (phase !== 'GUESSING') return;
+    const fresh = seen.current.turn === turn && count > seen.current.picks;
+    seen.current = { turn, picks: count };
+    if (fresh && lastOwner === turnTeam) partyAudio.sfx('ding');
+  }, [phase, turn, turnTeam, count, lastOwner]);
+}
+
 export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
   state: { phase: string; hostData: Shared & Record<string, any>; players: Record<string, Player> };
   secondsLeft: number | null;
@@ -178,6 +205,7 @@ export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
 }) {
   const { phase, players } = state;
   const s = state.hostData || {};
+  useCorrectCardCue(phase, s);
   if (!s.board) return null;
 
   if (phase === 'TEAMS') {
@@ -218,7 +246,7 @@ export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
         <div className="cc-status-text cc-winner">🏆 {s.winner !== null && s.winner !== undefined ? `${TEAMS[s.winner].emoji} ${TEAMS[s.winner].name} win!` : 'Game over'} <span className="cc-outcome">{s.reason}</span></div>
         <div className="cc-over-grid">
           <Board cards={s.board} players={players} />
-          {s.history && <History history={s.history} />}
+          {s.history && <History history={s.history} versus={s.versus} />}
         </div>
       </div>
     );
@@ -249,7 +277,7 @@ export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
 
 // ── Phone ────────────────────────────────────────────────────────────────────
 
-type PhoneData = { phase: string; team: Team | null; isGiver: boolean; key: CardOwner[] | null; myPick?: number | null; clueError?: string };
+type PhoneData = { phase: string; team: Team | null; isGiver: boolean; sawKey?: boolean; key: CardOwner[] | null; myPick?: number | null; clueError?: string };
 
 function ClueForm({ s, pd, sendAction }: { s: Shared; pd: PhoneData; sendAction: (a: any) => Promise<boolean> }) {
   const [clue, setClue] = useState('');
@@ -307,7 +335,8 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
   const active = hd.turnTeam ?? 0;
   const guessing = pd.phase === 'GUESSING';
   const myPick = pd.myPick ?? null;
-  const teammates = myTeam !== null ? (hd.teams?.[myTeam] || []).filter((pid) => pid !== hd.givers?.[myTeam] && players[pid] && !players[pid].left).length : 0;
+  const guessers = hd.guessers?.length ?? 0;
+  const agree = (n: number) => `${n} of your ${guessers} guessers must agree.`;
   const pick = async (index: number) => {
     setSelected(null);
     await sendAction({ type: 'SUBMIT_PICK', index });
@@ -316,7 +345,7 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
   const header = (
     <div className="cc-phone-head" style={teamStyle(myTeam)}>
       <span className="cc-team-chip">{myTeam !== null ? `${TEAMS[myTeam].emoji} ${TEAMS[myTeam].name}` : 'Watching'}</span>
-      <span className="cc-role">{pd.isGiver ? '🔑 Clue-giver' : 'Guesser'}</span>
+      <span className="cc-role">{pd.isGiver ? '🔑 Clue-giver' : pd.sawKey ? '👀 Watching (you saw the key)' : 'Guesser'}</span>
       {hd.remaining && <span className="cc-score">🌊 {hd.remaining[0]} · ⚡ {hd.remaining[1]} left</span>}
     </div>
   );
@@ -373,9 +402,9 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
           {selected !== null
             ? <>Guess <strong>{hd.board[selected]?.word.toUpperCase()}</strong>?</>
             : myPick !== null && myPick !== PASS
-              ? <>You picked <strong>{hd.board[myPick]?.word.toUpperCase()}</strong>.{(hd.needed ?? 1) > 1 ? ` ${hd.needed} of ${teammates} must agree.` : ''} Tap it again to take it back.</>
-              : myPick === PASS ? <>You want to stop. {(hd.needed ?? 1) > 1 ? `${hd.needed} of ${teammates} must agree.` : ''}</>
-              : (hd.needed ?? 1) > 1 ? `Tap a word. It locks in when ${hd.needed} of you ${teammates} agree.` : 'Tap a word to guess it.'}
+              ? <>You picked <strong>{hd.board[myPick]?.word.toUpperCase()}</strong>.{(hd.needed ?? 1) > 1 ? ` ${agree(hd.needed!)}` : ''} Tap it again to take it back.</>
+              : myPick === PASS ? <>You want to stop. {(hd.needed ?? 1) > 1 ? agree(hd.needed!) : ''}</>
+              : (hd.needed ?? 1) > 1 ? `Tap a word. It locks in when ${hd.needed} of your ${guessers} guessers agree.` : 'Tap a word to guess it.'}
         </div>
       )}
       {phase === 'GUESSING' && !guessing && <div className="cc-phone-note">{pd.isGiver && active === myTeam ? 'Your crew is guessing. No hints!' : active === myTeam ? 'Your crew is guessing.' : `${TEAMS[active].emoji} ${TEAMS[active].name} are guessing.`}</div>}
@@ -411,7 +440,7 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
             <span className="cc-clue">{hd.winner !== null && hd.winner !== undefined ? `${TEAMS[hd.winner].emoji} ${TEAMS[hd.winner].name} win!` : 'Game over'}</span>
             <span className="cc-guesses">{hd.winner === myTeam ? 'That’s you! 🎉' : hd.reason}</span>
           </div>
-          {hd.history && <History history={hd.history} compact />}
+          {hd.history && <History history={hd.history} versus={hd.versus} compact />}
         </>
       )}
     </div>

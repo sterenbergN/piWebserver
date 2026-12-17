@@ -2563,3 +2563,11 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .debate-converts { margin-top: 0.5rem; font-weight: 800; color: var(--party-green); font-size: 1rem; }
 .debate-halved { margin-top: 0.35rem; font-size: 0.85rem; font-weight: 700; color: var(--party-text-muted); }
 .debate-crowd-bonus { margin: 1.2rem auto 0; display: flex; align-items: center; justify-content: center; gap: 0.75rem; font-weight: 900; font-size: clamp(1.1rem, 2vw, 1.5rem); color: var(--party-yellow); }
+
+/* ===== Clue Crew (wave 1) ===== */
+/* Phone cards stay readable (0.8rem+); long words wrap onto a second line instead of shrinking. */
+.cc-board.compact .cc-card,
+.cc-board.compact .cc-card.long,
+.cc-board.compact .cc-card.xl { font-size: 0.8rem; min-height: 56px; padding: 4px 3px; line-height: 1.12; }
+.cc-board.compact .cc-word { display: block; max-width: 100%; overflow-wrap: anywhere; word-break: break-word; hyphens: auto; }
+@media (min-width: 420px) { .cc-board.compact .cc-card, .cc-board.compact .cc-card.long, .cc-board.compact .cc-card.xl { font-size: 0.88rem; } }

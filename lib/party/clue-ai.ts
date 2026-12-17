@@ -44,27 +44,36 @@ export function buildCluePrompt(board: ClueBoard): string {
   ].filter((l) => l !== null).join('\n');
 }
 
+/** Why an AI reply gave no clue: not JSON we could read, a clue the game refuses, or none of its own team's words. */
+export type AiClueProblem = 'unreadable' | 'refused' | 'off-team';
+
 /**
- * The AI's clue from its reply, checked by the same rules as a person's: a clue the
- * game would refuse, or one that links none of the team's words, comes back null.
+ * The AI's clue from its reply, checked by the same rules as a person's (clueProblem).
  * Only the team's own words count; the number is how many of those it named.
  */
-export function readAiClue(reply: string, board: ClueBoard): AiClue | null {
+export function parseAiClue(reply: string, board: ClueBoard): { clue: AiClue } | { problem: AiClueProblem } {
   const match = reply.match(/\{[\s\S]*\}/);
-  if (!match) return null;
+  if (!match) return { problem: 'unreadable' };
   let parsed: { clue?: unknown; words?: unknown };
   try {
     parsed = JSON.parse(match[0]);
   } catch {
-    return null;
+    return { problem: 'unreadable' };
   }
+  if (typeof parsed?.clue !== 'string') return { problem: 'unreadable' };
   const allWords = [...board.ours, ...board.theirs, ...board.blanks, ...board.used, ...(board.trap ? [board.trap] : [])];
-  if (clueProblem(parsed.clue, allWords)) return null;
+  if (clueProblem(parsed.clue, allWords)) return { problem: 'refused' };
   const ours = new Map(board.ours.map((w) => [w.toUpperCase(), w]));
   const named = Array.isArray(parsed.words) ? parsed.words.filter((w): w is string => typeof w === 'string') : [];
   const words = [...new Set(named.map((w) => w.trim().toUpperCase()))].filter((w) => ours.has(w)).map((w) => ours.get(w)!);
-  if (!words.length) return null;
-  return { clue: cleanClue(parsed.clue), count: words.length, words };
+  if (!words.length) return { problem: 'off-team' };
+  return { clue: { clue: cleanClue(parsed.clue), count: words.length, words } };
+}
+
+/** The AI's clue from its reply, or null when it gave none the game can use. */
+export function readAiClue(reply: string, board: ClueBoard): AiClue | null {
+  const result = parseAiClue(reply, board);
+  return 'clue' in result ? result.clue : null;
 }
 
 // Plenty for a long night of games; past it the AI sits out until the hour is up.
@@ -122,7 +131,11 @@ export async function askAiForClue(board: ClueBoard, owner: AiOwner | undefined)
     return null;
   }
   if (reply === null) return null;
-  const clue = readAiClue(reply, board);
-  if (!clue) await report('AI party clue reply could not be read');
-  return clue;
+  const result = parseAiClue(reply, board);
+  if ('clue' in result) return result.clue;
+  // Only a reply we couldn't read is worth a ticket. A clue that breaks the rules (or links
+  // none of its team's words) is the AI playing badly, not the site breaking: it just sits out.
+  if (result.problem === 'unreadable') await report('AI party clue reply could not be read');
+  else console.warn(`Clue Crew AI clue not used (${result.problem})`);
+  return null;
 }

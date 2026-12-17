@@ -27,10 +27,38 @@ export const cleanClue = (raw: unknown) => (typeof raw === 'string' ? raw.trim()
 
 const ONE_WORD = /^\p{L}+(?:'\p{L}+)?$/u;
 
+/** Endings that make the same word ("WHALE" + S, "DANCE" → "DANCING", "SUN" → "SUNNY"). */
+const ENDINGS = ['S', 'ES', 'ED', 'ING', 'ER', 'Y'] as const;
+/** A compound only counts when the board word is a real word of 4+ letters and so is what's added. */
+const COMPOUND_PART = 4;
+const COMPOUND_REST = 3;
+
+/** The word with each common ending, allowing for a dropped E ("DANCE" → "DANCING"), a doubled last letter ("RUN" → "RUNNER") and Y → I ("PARTY" → "PARTIES"). */
+function inflections(word: string): string[] {
+  const out: string[] = [];
+  for (const end of ENDINGS) {
+    out.push(word + end);
+    if (word.endsWith('E') && end !== 'S') out.push(word.slice(0, -1) + end);
+    if (/[^AEIOU][AEIOU][^AEIOUWXY]$/.test(word) && end !== 'S' && end !== 'ES') out.push(word + word.slice(-1) + end);
+    if (/[^AEIOU]Y$/.test(word) && (end === 'ES' || end === 'ED' || end === 'ER')) out.push(word.slice(0, -1) + 'I' + end);
+  }
+  return out;
+}
+
+/** Whether `long` is `short` with a whole word of its own stuck on the front or back ("FIREMAN" = FIRE + MAN). */
+function compoundOf(long: string, short: string): boolean {
+  if (short.length < COMPOUND_PART || long.length < short.length + COMPOUND_REST) return false;
+  return long.startsWith(short) || long.endsWith(short);
+}
+
 /**
- * Why a clue can't be used, or null when it can. A clue is one word, not on the
- * board, not part of a board word ("STAR" for STARFISH), and not a board word with
- * bits added on ("WHALES", "SPACESHIP"). Revealed words count too.
+ * Why a clue can't be used, or null when it can. A clue is one word and it can't be:
+ * - a board word (or one word of a two-word card like ICE CREAM);
+ * - a board word with a common ending, or a board word's stem ("WHALES" for WHALE, "WHALE" for WHALES);
+ * - a compound with a board word of 4+ letters as a whole part, either way round ("FIREMAN"
+ *   for FIRE, "STAR" for STARFISH).
+ * Everyday words that merely contain a short board word are fine: OPEN (PEN), POLICE (ICE),
+ * PLANET (NET), FLIGHT (LIGHT), FELINE (LINE), HOT (HOTEL), SEA (SEAL). Revealed words count too.
  */
 export function clueProblem(raw: unknown, boardWords: string[]): string | null {
   const clue = cleanClue(raw);
@@ -42,11 +70,12 @@ export function clueProblem(raw: unknown, boardWords: string[]): string | null {
     const w = word.trim().toUpperCase();
     if (!w) continue;
     if (w === clue) return `${w} is on the board.`;
-    // Every part of a board word ("ICE CREAM" has ICE and CREAM) is off limits as well.
-    for (const part of [w, ...w.split(/[\s-]+/)]) {
-      if (part.length < 2) continue;
-      if (part === clue || part.includes(clue)) return `That’s part of ${w}.`;
-      if (part.length >= 3 && (clue.startsWith(part) || clue.endsWith(part))) return `Too close to ${w}.`;
+    const parts = w.split(/[\s-]+/).filter(Boolean);
+    for (const part of parts) {
+      if (part === clue) return `That’s part of ${w}.`;
+      if (inflections(part).includes(clue) || inflections(clue).includes(part)) return `Too close to ${w}.`;
+      if (compoundOf(clue, part)) return `Too close to ${w}.`;
+      if (compoundOf(part, clue)) return `That’s part of ${w}.`;
     }
   }
   return null;

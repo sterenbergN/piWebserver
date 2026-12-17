@@ -190,7 +190,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     scoring: [
       '+100 pts to everyone on a team for each of its words it finds',
       '+500 pts to everyone on the winning team',
-      '🤖 After each clue, see the clue the AI would have given (when the site has an AI connected)',
+      '🤖 Humans vs Machine: the AI writes its own clue for every turn, kept secret until the end (when the site has an AI connected)',
     ],
     tip: 'Clue-givers: keep a straight face. Guessers: talk it over out loud before you tap!',
   },
