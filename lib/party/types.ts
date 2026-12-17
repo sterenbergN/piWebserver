@@ -57,12 +57,12 @@ export interface AudienceVote {
   choicesArePlayers?: boolean;
 }
 
-/** Who holds the VIP controls changed (phones-only rooms); phones show it briefly. */
+/** Who holds the VIP controls changed; phones show it briefly. */
 export interface VipNotice {
   id: string;
   name: string;
-  /** 'left': the VIP left; 'away': their phone was gone too long; 'back': the room's creator took it back. */
-  reason: 'left' | 'away' | 'back';
+  /** 'left': the VIP left; 'away': their phone was gone too long; 'back': the room's creator took it back; 'claimed': they scanned the TV's "control from my phone" code. */
+  reason: 'left' | 'away' | 'back' | 'claimed';
   at: number;
 }
 
@@ -79,6 +79,12 @@ export interface GameState {
   vipOwnerId?: string;
   /** The last VIP hand-over, for a short note on the phones. */
   vipNotice?: VipNotice;
+  /**
+   * TV rooms: the secret in the TV's "control from my phone" QR code. A player who sends it
+   * (CLAIM_CONTROLLER) becomes the VIP and runs the TV from their phone. Only the TV sees it
+   * (hostView); it changes after every claim, so an old link can't take the controls back.
+   */
+  controlToken?: string;
   // Secret key -> player id. The key is the player's credential (it's in their
   // URL); the id is public (other players vote by it), so the two must differ.
   playerKeys?: Record<string, string>;

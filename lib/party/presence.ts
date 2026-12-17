@@ -33,7 +33,7 @@ export function waitingFor(state: GameState, ids: string[], now = Date.now()): s
 // have nobody to press Start, so the role passes to the next connected player in
 // join order. The player who created the room takes it back when they return.
 
-function giveVip(state: GameState, id: string, reason: 'left' | 'away' | 'back', now: number) {
+function giveVip(state: GameState, id: string, reason: 'left' | 'away' | 'back' | 'claimed', now: number) {
   for (const p of Object.values(state.players)) if (p.isVip) p.isVip = false;
   state.vipId = id;
   state.players[id].isVip = true;
@@ -69,4 +69,17 @@ export function claimVip(state: GameState, id: string, now = Date.now()) {
   giveVip(state, id, 'back', now);
   // The very first VIP needs no announcement.
   if (!hadOther) delete state.vipNotice;
+}
+
+// ─── The phone controller in TV rooms ──────────────────────────────────────────
+// A TV room is run from the TV, but nobody wants to walk to it with a mouse. The TV
+// shows a "control from my phone" QR code; whoever scans it becomes the VIP and gets
+// Start, Skip, Pause and the settings on their phone. The TV keeps every control too.
+// Unlike phones-only rooms the role never moves on by itself (the TV is always there):
+// it changes only when someone else scans the code.
+
+/** Make player `id` the controller of a TV room (they sent the TV's control code). */
+export function takeController(state: GameState, id: string, now = Date.now()) {
+  if (state.vipId === id && state.players[id]?.isVip) return;
+  giveVip(state, id, 'claimed', now);
 }

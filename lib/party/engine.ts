@@ -24,7 +24,7 @@ import { computeAwards } from './awards';
 import { AVATARS, isAvatar, isReaction } from './avatars';
 import { canPause, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
-import { DISCONNECT_GRACE_MS, claimVip, ensureVip } from './presence';
+import { DISCONNECT_GRACE_MS, claimVip, ensureVip, takeController } from './presence';
 import { doneMap } from './progress';
 
 const DATA_DIR = path.join(process.cwd(), '.data', 'party');
@@ -333,6 +333,8 @@ export async function createRoom(gameType: GameType, options?: { phonesOnly?: bo
     hostData: {},
     playerData: {},
     settings: Object.keys(settings).length > 0 ? settings : undefined,
+    // A TV room's "control from my phone" code (phones-only rooms have no TV to show it).
+    ...(options?.phonesOnly ? {} : { controlToken: newControlToken() }),
     ...(options?.aiOwner ? { aiOwner: options.aiOwner } : {}),
     updatedAt: Date.now(),
   };
@@ -345,6 +347,19 @@ export async function createRoom(gameType: GameType, options?: { phonesOnly?: bo
 
   await saveGameState(initialState);
   return { roomCode, hostId };
+}
+
+/** The secret in a TV room's "control from my phone" QR code (see takeController). */
+function newControlToken() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
+/** Whether `given` is this room's control code. Compared in constant time; never matches a room without one. */
+export function isControlToken(state: GameState, given: unknown): boolean {
+  if (typeof given !== 'string' || !state.controlToken) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(state.controlToken);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 const COLORS = ['#FF5733', '#33FF57', '#3357FF', '#F033FF', '#33FFF0', '#FFB533', '#FF3380', '#9D4EDD', '#06D6A0', '#FFD60A', '#4CC9F0', '#F77F00'];
@@ -374,6 +389,8 @@ export async function joinRoom(
   return withRoomLock(code, async () => {
     const state = await loadLocked(code);
     if (!state) return { error: 'Room not found' };
+    // Rooms made before the phone controller get a control code (saved with the join).
+    if (!state.settings?.phonesOnly && !state.controlToken) state.controlToken = newControlToken();
 
     // An audience member stepping up to play keeps their name and gives up their audience seat.
     const fromAudienceId = options.fromAudience ? resolveAudienceKey(state, options.fromAudience) : null;
@@ -835,7 +852,24 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
       return { success: true };
     }
     if (!isHostToken && (!state.players[playerId] || state.players[playerId].left)) return { success: false, error: 'Not in this room' };
+
+    // A player scanned the TV's "control from my phone" code: they run the TV from their phone.
+    if (action.type === 'CLAIM_CONTROLLER') {
+      if (isHostToken) return { success: false, error: 'Join as a player to take the controls' };
+      if (state.settings?.phonesOnly) return { success: false, error: 'This room is already run from a phone' };
+      if (!isControlToken(state, action.token)) return { success: false, error: 'That control code is out of date. Scan the one on the TV again.' };
+      takeController(state, playerId);
+      // A fresh code for the TV: an old link (a photo of the TV, a phone's history) can't take it back.
+      state.controlToken = newControlToken();
+      await saveGameState(state);
+      return { success: true };
+    }
+
     if (!isHost && !isPlayerAction(action.type)) return { success: false, error: 'Only the host can do that' };
+    // In a TV room the phone controller runs the games, but only the TV can shut the room.
+    if (action.type === 'CLOSE_ROOM' && !isHostToken && !state.settings?.phonesOnly) {
+      return { success: false, error: 'Only the TV can close the room' };
+    }
 
     // Timer-driven actions carry the deadline they were scheduled for; ignore
     // them if the game has moved on since (e.g. everyone answered early).
