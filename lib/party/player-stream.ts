@@ -2,6 +2,7 @@ import { computeAwards } from './awards';
 import { isVipPlayer, startBlockedBy } from './engine';
 import { canPause } from './pause';
 import { computeWaitingOnNames } from './progress';
+import { nextGameVote } from './next-game';
 import { GameState } from './types';
 
 /**
@@ -16,6 +17,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
 
   if (typeof hd.round === 'number') out.round = hd.round;
   if (typeof hd.totalRounds === 'number') out.totalRounds = hd.totalRounds;
+  // The rules moment on Start: the game's name, goal and cards (all public).
+  if (phase === 'RULES' && hd.rules) out.rules = hd.rules;
 
   switch (state.gameType) {
     case 'quip-clash':
@@ -232,6 +235,10 @@ export function buildPlayerPayload(state: GameState, playerId: string) {
     me: { ...state.players[playerId], isVip },
     data: state.playerData[playerId] || null,
     awards: state.phase === 'FINAL_RESULTS' ? computeAwards(state) : null,
+    /** The vote for the next game (tallies, and this phone's own vote). */
+    nextGameVote: state.phase === 'FINAL_RESULTS'
+      ? { ...nextGameVote(state), myVote: (state.gameData?.nextVotes?.[playerId] as string | undefined) ?? null }
+      : null,
     updatedAt: state.updatedAt,
   };
 }

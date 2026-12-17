@@ -3,7 +3,6 @@ import { useState, useEffect, use, useRef, useCallback } from 'react';
 import { localToday } from '@/lib/habits/dates';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { shareResultsCard } from '@/components/party/resultsCard';
 import { useImmersive } from '@/components/party/HostShow';
 import { ReactionBar, PhoneSessionControls, HowToPlayModal, useTurnBuzz } from '@/components/party/PhoneExtras';
 import { PhoneControlBar, PhoneLobby } from '@/components/party/PhoneController';
@@ -22,7 +21,9 @@ import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneView
 import KartClashPhoneController from '@/components/party/KartClashPhoneController';
 import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, GAME_INFO } from '@/lib/party/catalog';
-import { gameStandings, ordinal } from '@/lib/party/awards';
+import { PhoneFinal } from '@/components/party/show/PhoneFinal';
+import { PhoneRules } from '@/components/party/show/RulesCards';
+import { formatClock } from '@/lib/party/pause';
 import { useAutoAdvanceFallback, usePartyStream } from '@/components/party/usePartyStream';
 
 const GAME_NAMES = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g.name])) as Record<string, string>;
@@ -350,112 +351,13 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
           />
         )}
 
+        {/* ===== RULES (on Start) ===== */}
+        {state.phase === 'RULES' && <PhoneRules rules={hd?.rules} phonesOnly={Boolean(state.settings?.phonesOnly)} />}
+
         {/* ===== FINAL RESULTS ===== */}
-        {state.phase === 'FINAL_RESULTS' && (() => {
-          // This game's points decide the order; the session total is the second number.
-          const results = gameStandings(state.players, state.playerOrder, state.baseScores);
-          const mine = results.find((r) => r.id === me.id);
-          const tiedWithMe = mine ? results.filter((r) => r.place === mine.place).length > 1 : false;
-          const hasSession = results.some((r) => r.total !== r.points);
-          return (
-          <div className="player-result-screen" style={{ gap: '0.75rem' }}>
-            <div style={{ fontSize: '3.5rem' }}>🏆</div>
-            <div className="player-waiting-title">{GAME_NAMES[state.gameType] || 'Game'} results</div>
-            {mine ? (
-              <p style={{ fontSize: '1.15rem', fontWeight: 800 }}>
-                {mine.place === 1 ? (tiedWithMe ? 'You tied for the win! 🥇' : 'You won! 🥇') : `You came ${tiedWithMe ? 'joint ' : ''}${ordinal(mine.place)} of ${results.length}`}
-              </p>
-            ) : (
-              <p className="player-waiting-sub">You’re in for the next game.</p>
-            )}
-
-            {/* Compact results for all phones */}
-            <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.4rem', margin: '0.5rem 0' }}>
-              {results.map((r) => {
-                const p = state.players[r.id];
-                return (
-                  <div
-                    key={r.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '0.55rem 0.9rem',
-                      borderRadius: '12px',
-                      background: r.id === me.id ? 'rgba(255,255,255,0.1)' : 'rgba(255,255,255,0.04)',
-                      border: `1.5px solid ${r.place === 1 ? 'var(--party-yellow)' : 'var(--party-border)'}`,
-                    }}
-                  >
-                    <span style={{ fontWeight: 800, color: p.avatarColor }}>
-                      {['🥇', '🥈', '🥉'][r.place - 1] || `#${r.place}`} {p.avatar} {p.name}
-                    </span>
-                    <span style={{ fontFamily: 'monospace', fontWeight: 900, fontSize: '1rem', textAlign: 'right' }}>
-                      {r.points.toLocaleString()}
-                      {hasSession && (
-                        <span style={{ display: 'block', fontSize: '0.72rem', color: 'var(--party-text-muted)', fontWeight: 700 }}>
-                          {r.total.toLocaleString()} total
-                        </span>
-                      )}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-
-            {(state.awards || []).filter((a: any) => a.playerIds.includes(me.id)).map((a: any) => (
-              <div key={a.title} style={{ background: 'rgba(255,255,255,0.06)', border: '1px solid var(--party-border)', borderRadius: '12px', padding: '0.6rem 1rem', width: '100%', textAlign: 'center' }}>
-                <div style={{ fontWeight: 900 }}>{a.emoji} {a.title}</div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>{a.detail}</div>
-              </div>
-            ))}
-
-            <button className="party-btn party-btn-outline" style={{ width: '100%' }} onClick={() => shareResultsCard({
-              gameName: GAME_NAMES[state.gameType] || 'Party',
-              roomCode: state.roomCode,
-              standings: results.map((r) => ({ name: state.players[r.id].name, score: r.points, total: hasSession ? r.total : undefined, place: r.place, color: state.players[r.id].avatarColor })),
-              awards: (state.awards || []).map((a: any) => ({ emoji: a.emoji, title: a.title, detail: a.detail, names: a.playerIds.map((id: string) => state.players[id]?.name || '?') })),
-            })}>📸 Share results</button>
-
-            {isVip && (
-              <div style={{ width: '100%', marginTop: '0.75rem', background: 'rgba(6, 182, 212, 0.08)', border: '2px solid rgba(6, 182, 212, 0.35)', borderRadius: '18px', padding: '1rem', display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-                <div style={{ fontWeight: 900, fontSize: '0.9rem', color: 'var(--party-cyan)' }}>👑 VIP Next Match</div>
-                <button
-                  type="button"
-                  onClick={() => sendHostAction({ type: 'PLAY_AGAIN' })}
-                  className="party-btn party-btn-primary"
-                  style={{ width: '100%' }}
-                >
-                  🔁 Play Again
-                </button>
-                <GameSwitcher
-                  current={state.gameType}
-                  playerCount={activePlayers.length}
-                  phonesOnly={Boolean(state.settings?.phonesOnly)}
-                  onPick={(g) => sendHostAction({ type: 'SWITCH_GAME', gameType: g })}
-                />
-                {standings.some((p) => p.score > 0) && (
-                  <button
-                    type="button"
-                    onClick={() => sendHostAction({ type: 'RESET_SCORES' })}
-                    className="party-btn party-btn-outline"
-                    style={{ width: '100%', borderColor: 'rgba(250, 204, 21, 0.45)', color: 'var(--party-yellow)', fontSize: '0.9rem' }}
-                  >
-                    🔄 Reset Session Scores
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={handleCloseRoomAsVip}
-                  className="party-btn party-btn-outline"
-                  style={{ width: '100%', borderColor: 'rgba(239,68,68,0.45)', color: 'var(--party-red)' }}
-                >
-                  🚪 Close Room &amp; Exit
-                </button>
-              </div>
-            )}
-          </div>
-          );
-        })()}
+        {state.phase === 'FINAL_RESULTS' && (
+          <PhoneFinal state={state} meId={me.id} isVip={isVip} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} />
+        )}
       </div>
       {!isKartRacing && (
         <ReactionBar onReact={(emoji) => { sendAction({ type: 'SUBMIT_REACTION', emoji }); }} />

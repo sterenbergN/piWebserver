@@ -157,7 +157,7 @@ test('audience: full rooms offer the audience, and audience votes only count in 
   // Quip Clash takes 8 players: the host removes the extras before starting.
   let state = (await engine.getGameState(roomCode))!;
   for (const pid of state.playerOrder.slice(8)) await engine.processAction(roomCode, hostId, { type: 'KICK_PLAYER', targetId: pid });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   // Every seated player answers both prompts (the removed ones are turned away).
   for (const k of playerKeys) {
     for (const i of [0, 1]) await engine.processAction(roomCode, k, { type: 'SUBMIT_ANSWER', promptIndex: i, answer: `answer ${i}` });
@@ -262,7 +262,7 @@ test('in-session profile updates, leaving rooms, closing rooms, and disconnected
 
   // Set rounds and start game
   await engine.processAction(roomCode, hostId, { type: 'SET_QUIP_ROUNDS', rounds: 2 });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
 
   // p3 leaves mid-game: their key is revoked and the others submitting advances without waiting on p3
   assert.equal((await engine.processAction(roomCode, p3.playerId, { type: 'LEAVE_ROOM' })).success, true);
@@ -303,7 +303,7 @@ test('Trivia Death: while paused only the host can restart it, and nothing else 
   const audience = await engine.joinRoom(roomCode, 'Viewer', { asAudience: true });
   assert.ok('playerId' in audience);
   assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'PAUSE_GAME' }), { success: false, error: 'This can’t be paused right now' }, 'not from the lobby');
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
 
   assert.equal((await engine.processAction(roomCode, keys[0], { type: 'PAUSE_GAME' })).success, false, 'players can’t');
   assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'PAUSE_GAME' }), { success: true });
@@ -342,7 +342,7 @@ test('Spyfall: discussion, spy location guess, and voting flow', async () => {
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'DISCUSSION');
 
@@ -391,7 +391,7 @@ test('Herd Mentality: majority scoring and Pink Cow penalty', async () => {
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'PROMPTING');
 
@@ -419,7 +419,7 @@ test('Wavelength: psychic clue and dial proximity scoring', async () => {
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'CLUE_GIVING');
 
@@ -450,7 +450,7 @@ test('Bluff Clash: blocks real truth, scores bluffs and truth votes', async () =
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'BLUFFING');
 
@@ -491,7 +491,7 @@ test('Emoji Telephone: everyone guesses every clue, and close guesses score', as
   const keys: string[] = [];
   for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'TRANSLATE');
   const pidOf = (key: string) => engine.resolvePlayerKey(state, key)!;
@@ -563,7 +563,7 @@ test('Bluff Clash: near-copies of the truth are rejected and merged with it', as
   const { roomCode, hostId } = await engine.createRoom('bluff-clash');
   const keys = [];
   for (const name of ['Alice', 'Bob', 'Cara']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   const truth: string = state.gameData.facts[0].truth;
   const id0 = engine.resolvePlayerKey(state, keys[0])!;
@@ -589,7 +589,7 @@ test('Bluff Clash: near-copies of the truth are rejected and merged with it', as
 test('Spyfall: only the spy is kept in the dark and public data never names the location', async () => {
   const { roomCode, hostId } = await engine.createRoom('spyfall');
   for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) await engine.joinRoom(roomCode, name);
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   const state = (await engine.getGameState(roomCode))!;
   const { spyId, location } = state.gameData;
   assert.equal(state.playerData[spyId].location, null);
@@ -610,7 +610,7 @@ test('Session Leaderboard: scores persist across games and only host can RESET_S
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
   const p3 = (await engine.joinRoom(roomCode, 'Cara')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   const id1 = engine.resolvePlayerKey(state, p1.playerId)!;
 
@@ -624,7 +624,7 @@ test('Session Leaderboard: scores persist across games and only host can RESET_S
 
   // Switch to another game and start it — scores should persist!
   await engine.processAction(roomCode, hostId, { type: 'SWITCH_GAME', gameType: 'bluff-clash' });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.players[id1].score, 600, 'score persists across games');
   assert.equal(state.gameData.baseScores[id1], 600, 'baseScores snapshots session score at start of match');
@@ -656,7 +656,7 @@ test('presence: a phone that drops briefly is still waited on, one gone past the
   const { roomCode, hostId } = await engine.createRoom('herd-mentality');
   const keys: string[] = [];
   for (const name of ['Alice', 'Bob', 'Cara']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   const caraId = engine.resolvePlayerKey(state, keys[2])!;
 
@@ -738,7 +738,7 @@ test('prompt store: new games\' content is validated, back-filled into older fil
   ] as const) {
     const { roomCode, hostId } = await engine.createRoom(game);
     for (const name of ['Alice', 'Bob', 'Cara']) await engine.joinRoom(roomCode, name);
-    assert.equal((await engine.processAction(roomCode, hostId, { type: 'START_GAME' })).success, true, game);
+    assert.equal((await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true })).success, true, game);
     check((await engine.getGameState(roomCode))!);
   }
 });
@@ -884,7 +884,7 @@ test('Debate Duel: the audience can heckle a speech through the engine', async (
   const { roomCode, hostId } = await engine.createRoom('debate-duel');
   const keys: string[] = [];
   for (const name of ['Alice', 'Bob']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   const fan = (await engine.joinRoom(roomCode, 'Fan', { asAudience: true })) as { playerId: string };
 
   await engine.processAction(roomCode, fan.playerId, { type: 'SUBMIT_HECKLE', text: 'Too early' });
@@ -915,7 +915,7 @@ test('Kart Clash: Grand Prix Cup track voting, gyro physics simulation, and mult
     aiBots: true,
   });
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'TRACK_VOTE');
 
@@ -1022,7 +1022,7 @@ test('Kart Clash: Tournament Heats mode with 8 players, 2 heats of 4, manual hea
     aiBots: false,
   });
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'HEAT_SETUP');
   assert.equal(state.hostData.heats.length, 2, '8 players with heatSize 4 creates 2 Qualifying Heats');
@@ -1563,7 +1563,7 @@ test('Kart Clash: players can customise their kart, settings survive a return to
   const custom = await engine.processAction(roomCode, p1.playerId, { type: 'SET_KART_CUSTOMIZATION', kartStyle: 'rocket', sparksColor: '#d946ef' });
   assert.equal(custom.success, true, 'a regular player is allowed to change their own kart');
   await engine.processAction(roomCode, hostId, { type: 'SET_KART_CONFIG', speedClass: '200cc', itemsMode: 'pure' });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
 
   const { getKartSimulation, stepKartSimulation, stopKartSimulation } = await import('./kart-physics');
@@ -1593,7 +1593,7 @@ test('Kart Clash: swapping two racers in the same heat never drops anyone from t
   const { roomCode, hostId } = await engine.createRoom('kart-clash');
   for (const name of ['A', 'B', 'C', 'D']) await engine.joinRoom(roomCode, name);
   await engine.processAction(roomCode, hostId, { type: 'SET_KART_CONFIG', format: 'tournament', heatSize: 4 });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   const heat = state.hostData.heats[0];
   const [first, second] = heat.playerIds;
@@ -1610,7 +1610,7 @@ test('Kart Clash: pit crew chaos waits for the race to get going, then fires onc
   const keys: string[] = [];
   for (const name of ['A', 'B', 'C']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
   await engine.processAction(roomCode, hostId, { type: 'SET_KART_CONFIG', format: 'tournament', heatSize: 2 });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   await engine.processAction(roomCode, hostId, { type: 'START_HEAT', heatId: state.hostData.heats[0].id });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
@@ -1670,7 +1670,7 @@ test('Kart Clash: laps and bot difficulty reach the race and survive a return to
   const { roomCode, hostId } = await engine.createRoom('kart-clash');
   await engine.joinRoom(roomCode, 'Racer');
   await engine.processAction(roomCode, hostId, { type: 'SET_KART_CONFIG', laps: 5, botLevel: 'mean' });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
   const sim = getKartSimulation(roomCode)!;
   assert.equal(sim.totalLaps, 5);
@@ -1729,7 +1729,7 @@ test('Quip Clash settings.rounds and VIP gating reject non-VIP host actions', as
   assert.equal(blockedRes.status, 403);
 
   // VIP can start, force-skip voting, and return to lobby using their key
-  assert.equal((await engine.processAction(roomCode, vip.playerId, { type: 'START_GAME' })).success, true);
+  assert.equal((await engine.processAction(roomCode, vip.playerId, { type: 'START_GAME', skipRules: true })).success, true);
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'PROMPTING');
   assert.equal(state.gameData.targetRounds, 2);
@@ -1756,7 +1756,7 @@ test('Kart Physics seq <= 5 reload reset and kart-input keyCache invalidation on
   const p1 = (await engine.joinRoom(roomCode, 'ReloadRacer')) as { playerId: string };
   const p2 = (await engine.joinRoom(roomCode, 'KickedRacer')) as { playerId: string };
 
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
   const state = (await engine.getGameState(roomCode))!;
   const id1 = engine.resolvePlayerKey(state, p1.playerId)!;
@@ -1801,7 +1801,7 @@ test('Kart Clash ranks bots alongside humans so 6th DNF behind bots does not awa
   const { roomCode, hostId } = await engine.createRoom('kart-clash');
   const p1 = (await engine.joinRoom(roomCode, 'SlowHuman')) as { playerId: string };
   await engine.processAction(roomCode, hostId, { type: 'SET_KART_CONFIG', format: 'grand-prix', totalRaces: 2, aiBots: true });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
 
   let state = (await engine.getGameState(roomCode))!;
@@ -2216,7 +2216,7 @@ test('Kart Clash Stage 1: drift hop, drift_tier events, countdown launchRev, sli
   // Verify RACE_RESULTS exposes highlights via kart-clash room lifecycle
   const { roomCode, hostId } = await engine.createRoom('kart-clash');
   const k1 = (await engine.joinRoom(roomCode, 'Ace')) as { playerId: string };
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
   const rState = (await engine.getGameState(roomCode))!;
   const aceId = engine.resolvePlayerKey(rState, k1.playerId)!;
@@ -2672,7 +2672,7 @@ const clueAct = (room: ClueRoom, pid: string, action: Record<string, unknown>) =
 
 /** Start a game and get to the first clue. */
 async function startClueGame(room: ClueRoom) {
-  assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME' })).success, true);
+  assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME', skipRules: true })).success, true);
   assert.equal((await clueState(room)).phase, 'TEAMS');
   await engine.processAction(room.roomCode, room.hostId, { type: 'BEGIN_CLUES' });
   const state = await clueState(room);
@@ -2712,7 +2712,7 @@ test('Clue Crew: four players, clue checks, a right guess, a wrong guess ending 
   });
   try {
     const room = await clueRoom(['Ann', 'Ben', 'Cal', 'Dee'], { aiOwner: { key: 'admin', who: { userId: null, isAdmin: true } } });
-    assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME' })).success, true);
+    assert.equal((await engine.processAction(room.roomCode, room.hostId, { type: 'START_GAME', skipRules: true })).success, true);
     let state = await clueState(room);
     assert.equal(state.phase, 'TEAMS');
     assert.deepEqual(state.gameData.teams.map((t: string[]) => t.length), [2, 2], 'balanced teams');

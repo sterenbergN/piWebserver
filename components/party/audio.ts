@@ -31,6 +31,45 @@ const MOODS = {
 } as const;
 export type Mood = keyof typeof MOODS;
 
+type Drums = { kick: number[]; snare: number[]; hat: number[] };
+const DRUMS = {
+  four: { kick: [1, 0, 0, 0, 1, 0, 0, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0], hat: [1, 1, 1, 1, 1, 1, 1, 1] },
+  swing: { kick: [1, 0, 0, 0, 0, 0, 1, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0], hat: [1, 0, 1, 1, 1, 0, 1, 1] },
+  shuffle: { kick: [1, 0, 0, 1, 1, 0, 0, 0], snare: [0, 0, 1, 0, 0, 0, 1, 0], hat: [1, 0, 1, 0, 1, 0, 1, 0] },
+  sparse: { kick: [1, 0, 0, 0, 0, 0, 0, 0], snare: [0, 0, 0, 0, 1, 0, 0, 0], hat: [0, 0, 1, 0, 0, 0, 1, 0] },
+  march: { kick: [1, 0, 1, 0, 1, 0, 1, 0], snare: [0, 0, 0, 0, 1, 0, 0, 1], hat: [0, 1, 0, 1, 0, 1, 0, 1] },
+  gallop: { kick: [1, 0, 0, 1, 1, 0, 0, 1], snare: [0, 0, 1, 0, 0, 0, 1, 0], hat: [1, 1, 0, 1, 1, 1, 0, 1] },
+} satisfies Record<string, Drums>;
+
+/**
+ * Each game's own sound, laid over the mood's chords: a key (semitones from the mood's root), a
+ * tempo, a lead instrument, an arpeggio (indexes into the chord, 3 = the root an octave up,
+ * -1 = rest) and a drum groove. The mood still decides the chords, so tense stays tense.
+ */
+export type GameStyle = { key: number; tempo: number; lead: OscillatorType; arp: number[]; drums: keyof typeof DRUMS };
+const HOUSE: GameStyle = { key: 0, tempo: 1, lead: 'square', arp: [0, 1, 2, 1, 0, 2, 1, 2], drums: 'four' };
+export const GAME_STYLES: Record<string, GameStyle> = {
+  'quip-clash': { key: 0, tempo: 1.05, lead: 'square', arp: [0, 2, 1, 2, 0, 2, 1, 3], drums: 'four' },
+  'the-faker': { key: -3, tempo: 0.92, lead: 'triangle', arp: [0, -1, 2, -1, 1, -1, 2, 0], drums: 'sparse' },
+  'trivia-death': { key: -5, tempo: 0.9, lead: 'sawtooth', arp: [0, 1, 2, 1, 0, 1, 2, 1], drums: 'march' },
+  'bracket-battles': { key: 2, tempo: 1.1, lead: 'sawtooth', arp: [0, 0, 2, 0, 1, 0, 2, 3], drums: 'four' },
+  'ready-set-bet': { key: 5, tempo: 1.2, lead: 'square', arp: [0, 0, 1, -1, 0, 0, 2, -1], drums: 'gallop' },
+  'spyfall': { key: -2, tempo: 0.85, lead: 'sine', arp: [0, -1, -1, 2, -1, 1, -1, -1], drums: 'swing' },
+  'herd-mentality': { key: 4, tempo: 1, lead: 'triangle', arp: [0, 2, 1, 2, 0, 2, 1, 2], drums: 'shuffle' },
+  'wavelength': { key: 1, tempo: 0.95, lead: 'sine', arp: [0, 2, 3, 2, 1, 2, 3, 2], drums: 'sparse' },
+  'bluff-clash': { key: -1, tempo: 1, lead: 'square', arp: [0, -1, 2, 1, -1, 2, 0, 3], drums: 'swing' },
+  'emoji-telephone': { key: 6, tempo: 1.12, lead: 'triangle', arp: [3, 2, 1, 0, 3, 2, 1, 0], drums: 'four' },
+  'debate-duel': { key: -4, tempo: 1, lead: 'sawtooth', arp: [0, 0, -1, 1, 2, -1, 1, -1], drums: 'march' },
+  'clue-crew': { key: 3, tempo: 0.98, lead: 'triangle', arp: [0, 2, 1, 3, 0, 2, 1, 3], drums: 'shuffle' },
+  'kart-clash': { key: 7, tempo: 1.15, lead: 'square', arp: [0, 1, 2, 3, 2, 1, 0, 1], drums: 'four' },
+};
+/** The style a mood plays in: the lobby is the room's own theme, everything else the game's. */
+export function styleFor(mood: Mood, game?: string | null): GameStyle {
+  return mood === 'lobby' || !game ? HOUSE : GAME_STYLES[game] || HOUSE;
+}
+// Some waveforms are much louder than others at the same gain.
+const LEAD_VOL: Record<OscillatorType, number> = { square: 0.06, sawtooth: 0.045, triangle: 0.12, sine: 0.11, custom: 0.06 };
+
 const freq = (midi: number) => 440 * Math.pow(2, (midi - 69) / 12);
 
 class PartyAudio {
@@ -39,6 +78,7 @@ class PartyAudio {
   private musicGain: GainNode | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private mood: Mood | null = null;
+  private game: string | null = null;
   private step = 0;
   private nextTime = 0;
   private speakingListeners = new Set<(speaking: boolean) => void>();
@@ -102,20 +142,29 @@ class PartyAudio {
     osc.stop(start + dur + 0.05);
   }
 
+  // One second of white noise, made once and reused: building a buffer per hi-hat would allocate
+  // on every eighth note while Kart Clash's 3D is running.
+  private noiseBuffer: AudioBuffer | null = null;
+
   private noise(start: number, dur: number, vol: number, dest?: AudioNode, highpass = 1000) {
     const ctx = this.ctx!;
-    const buffer = ctx.createBuffer(1, Math.max(1, Math.floor(ctx.sampleRate * dur)), ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+    if (!this.noiseBuffer) {
+      this.noiseBuffer = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+      const data = this.noiseBuffer.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    }
+    const length = Math.min(dur, 1);
     const src = ctx.createBufferSource();
-    src.buffer = buffer;
+    src.buffer = this.noiseBuffer;
     const filter = ctx.createBiquadFilter();
     filter.type = 'highpass';
     filter.frequency.value = highpass;
     const gain = ctx.createGain();
-    gain.gain.value = vol;
+    // Fade out over the hit, as the old per-hit buffer did.
+    gain.gain.setValueAtTime(vol, start);
+    gain.gain.linearRampToValueAtTime(0, start + length);
     src.connect(filter).connect(gain).connect(dest || this.master!);
-    src.start(start);
+    src.start(start, Math.random() * (1 - length), length);
   }
 
   sfx(name: Sfx) {
@@ -135,10 +184,12 @@ class PartyAudio {
     }
   }
 
-  /** Loop background music in a mood (null stops it). */
-  music(mood: Mood | null) {
-    if (mood === this.mood) return;
+  /** Loop background music in a mood (null stops it), in the game's own style. */
+  music(mood: Mood | null, game: string | null = this.game) {
+    if (mood === this.mood && game === this.game) return;
+    // Same groove, new game (or the other way round): restart from the top of the bar.
     this.mood = mood;
+    this.game = game;
     if (this.timer) { clearInterval(this.timer); this.timer = null; }
     if (!mood || !this.prefs.music || !this.ctx) return;
     this.step = 0;
@@ -150,7 +201,10 @@ class PartyAudio {
   private schedule() {
     if (!this.ctx || !this.mood) return;
     const m = MOODS[this.mood];
-    const eighth = 60 / m.bpm / 2;
+    const style = styleFor(this.mood, this.game);
+    const drums: Drums = DRUMS[style.drums];
+    const root = m.root + style.key;
+    const eighth = 60 / (m.bpm * style.tempo) / 2;
     // After a stall (busy tab, GC) skip the missed notes rather than playing them all at once
     if (this.nextTime < this.ctx.currentTime - 0.05) this.nextTime = this.ctx.currentTime + 0.02;
     while (this.nextTime < this.ctx.currentTime + 0.2) {
@@ -159,12 +213,16 @@ class PartyAudio {
       const beat = this.step % 8;
       const t = this.nextTime + (beat % 2 ? m.swing * eighth : 0);
       const dest = this.musicGain!;
-      if (beat % 4 === 0) this.tone(freq(m.root - 24 + chord[0]), t, eighth * 1.8, 'triangle', 0.5, dest);          // bass
-      if (beat === 2 || beat === 6) this.tone(freq(m.root - 24 + chord[2]), t, eighth * 0.9, 'triangle', 0.35, dest);
-      const arp = chord[[0, 1, 2, 1, 0, 2, 1, 2][beat]];
-      this.tone(freq(m.root + 12 + arp), t, eighth * 0.8, 'square', 0.07, dest);                                     // arpeggio
-      if (beat % 2 === 0) this.noise(t, 0.03, 0.05, dest, 7000);                                                     // hi-hat
-      if (beat === 4) this.noise(t, 0.12, 0.12, dest, 1500);                                                         // snare-ish
+      if (beat % 4 === 0) this.tone(freq(root - 24 + chord[0]), t, eighth * 1.8, 'triangle', 0.5, dest);            // bass
+      if (beat === 2 || beat === 6) this.tone(freq(root - 24 + chord[2]), t, eighth * 0.9, 'triangle', 0.35, dest);
+      const note = style.arp[beat];
+      if (note >= 0) {
+        const arp = note === 3 ? chord[0] + 12 : chord[note];
+        this.tone(freq(root + 12 + arp), t, eighth * 0.8, style.lead, LEAD_VOL[style.lead], dest);                   // lead
+      }
+      if (drums.kick[beat]) this.tone(70, t, 0.12, 'sine', 0.35, dest, 42);                                          // kick
+      if (drums.hat[beat]) this.noise(t, 0.03, beat % 2 ? 0.03 : 0.05, dest, 7000);                                  // hi-hat
+      if (drums.snare[beat]) this.noise(t, 0.12, 0.12, dest, 1500);                                                  // snare
       this.nextTime += eighth;
       this.step++;
     }
@@ -196,7 +254,7 @@ class PartyAudio {
   resumeMusic() {
     const m = this.mood;
     this.mood = null;
-    this.music(m);
+    this.music(m, this.game);
   }
 
   // ─── Narrator ────────────────────────────────────────────────────────────────

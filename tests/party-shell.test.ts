@@ -119,7 +119,7 @@ test('after a restart, a room is recovered on first read: timers re-armed, every
   const { roomCode, hostId } = await engine.createRoom('trivia-death');
   for (const name of ['Ann', 'Bo', 'Cy']) await engine.joinRoom(roomCode, name);
   await engine.joinRoom(roomCode, 'Viewer', { asAudience: true });
-  await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   const running = (await engine.getGameState(roomCode))!;
   assert.equal(running.phase, 'QUESTION');
   await engine.processAction(roomCode, hostId, { type: 'CLOSE_ROOM' });
@@ -211,14 +211,14 @@ test('players can join on the final results, and an audience member can step up 
 test('Start is refused with a clear message when there are more players than the game takes', async () => {
   const { roomCode, hostId } = await engine.createRoom('quip-clash');
   for (let i = 0; i < 9; i++) await engine.joinRoom(roomCode, `P${i}`);
-  const res = await engine.processAction(roomCode, hostId, { type: 'START_GAME' });
+  const res = await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   assert.equal(res.success, false);
   assert.match(res.error!, /up to 8 players and 9 are in\. Remove 1/);
   const state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'LOBBY');
   assert.match(String((engine.hostView(state) as Record<string, unknown>).startBlocked), /Remove 1/);
   await engine.processAction(roomCode, hostId, { type: 'KICK_PLAYER', targetId: state.playerOrder[8] });
-  assert.equal((await engine.processAction(roomCode, hostId, { type: 'START_GAME' })).success, true);
+  assert.equal((await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true })).success, true);
   await engine.processAction(roomCode, hostId, { type: 'CLOSE_ROOM' });
 });
 

@@ -284,3 +284,81 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
 };
 
 export const GUIDE_ORDER: GameType[] = GAME_CATALOG.map((g) => g.id);
+
+/** One card of the rules moment on Start: one big line the narrator reads, and an optional small one. */
+export interface RuleCard {
+  big: string;
+  small?: string;
+}
+
+/**
+ * The rules moment's three cards per game (the TV shows each for about 4 seconds after Start).
+ * Card 1 is the goal, cards 2 and 3 how to play. Keep `big` short enough to read out in ~3 s.
+ */
+export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
+  'quip-clash': [
+    { big: 'Write funny answers to two prompts', small: 'On your phone. Short beats clever.' },
+    { big: 'Your answer goes head to head with a rival’s', small: 'Same prompt, two players, one winner.' },
+    { big: 'Everyone votes. Votes are points!', small: '+500 a vote, and a bonus for taking every vote.' },
+  ],
+  'the-faker': [
+    { big: 'Everyone gets a secret task. Except the Faker.', small: 'Press and hold your phone to read it.' },
+    { big: 'Three, two, one, go! Do it, then freeze.', small: 'Then argue about who looked lost.' },
+    { big: 'After three tasks, vote for the Faker', small: 'Catch them for +1,000. Faker: blend in.' },
+  ],
+  'trivia-death': [
+    { big: 'Answer wrong and you visit the Killing Floor', small: 'Lose the mini-game there and you’re a ghost.' },
+    { big: 'Ghosts keep playing', small: 'Three right in a row brings you back to life.' },
+    { big: 'Final Escape: first one out the door wins', small: 'Every right answer is a step closer.' },
+  ],
+  'bracket-battles': [
+    { big: 'Answer a prompt. Someone has the same one.', small: 'Your answers fight it out in a bracket.' },
+    { big: 'Predict the champion before it starts', small: '+750 if your pick wins it all.' },
+    { big: 'Vote every matchup until one answer is left', small: 'Win matches and votes to score.' },
+  ],
+  'ready-set-bet': [
+    { big: 'A horse moves when the dice roll its number', small: 'Watch the TV and cheer them on.' },
+    { big: 'Bet live on your phone: win, place or show', small: 'Up to five $100 bets a race.' },
+    { big: 'Bet early: the odds drop as they run', small: 'Betting closes at the red line.' },
+  ],
+  'spyfall': [
+    { big: 'Everyone knows the place. Except the Spy.', small: 'Press and hold your phone to peek.' },
+    { big: 'Ask each other questions out loud', small: 'Prove you know it without giving it away.' },
+    { big: 'Accuse the Spy. Everyone else must agree.', small: 'Spy: name the place to win.' },
+  ],
+  'herd-mentality': [
+    { big: 'Write what most people will write', small: 'Not your favourite. The herd’s.' },
+    { big: 'Match the biggest group to score', small: '+600 when you’re in the herd.' },
+    { big: 'The lone odd one out gets the Pink Cow', small: 'Still holding it at the end? −1,000.' },
+  ],
+  'wavelength': [
+    { big: 'The Psychic sees a hidden target on a dial', small: 'Somewhere between two ends, like Cold ↔ Hot.' },
+    { big: 'They give a clue of one phrase', small: 'Words only, no numbers.' },
+    { big: 'Turn your dial to where you think it is', small: 'Bullseye +800. Everyone is Psychic once.' },
+  ],
+  'clue-crew': [
+    { big: 'Two crews race to find their own words', small: '25 words on the board. One of them is the trap.' },
+    { big: 'Clue-givers give one word and a number', small: 'Like “OCEAN 3”: three words it links.' },
+    { big: 'Tap your crew’s words. Never the trap!', small: 'Touch the trap and your crew loses.' },
+  ],
+  'bluff-clash': [
+    { big: 'Here’s a weird but true fact, with a blank', small: 'Like: Ancient Romans used ___ as mouthwash.' },
+    { big: 'Write a lie that sounds true', small: '+400 for everyone it fools.' },
+    { big: 'Then find the real truth among the lies', small: '+750 for spotting it.' },
+  ],
+  'emoji-telephone': [
+    { big: 'Turn your secret phrase into emojis', small: 'No letters, no numbers. Just emojis.' },
+    { big: 'Guess everyone else’s emoji clue', small: 'Each clue goes up on the TV in turn.' },
+    { big: 'Points for close guesses and clues people crack', small: 'Make your clue solvable!' },
+  ],
+  'debate-duel': [
+    { big: 'Write a goofy hot take', small: 'Like: socks should come in packs of three.' },
+    { big: 'Two players argue it out loud, for and against', small: 'Everyone else picks a side on their phone.' },
+    { big: 'Then someone switches a word. Argue again!', small: 'Win the room over to score.' },
+  ],
+  'kart-clash': [
+    { big: 'Tilt your phone to steer', small: 'Hold it sideways like a steering wheel.' },
+    { big: 'Hold drift round corners for a boost', small: 'Blue, then orange, then purple sparks.' },
+    { big: 'Grab boxes and tap item', small: 'First across the line wins.' },
+  ],
+};

@@ -21,11 +21,12 @@ import { revokeKartPlayer, stopKartSimulation } from './kart-physics';
 import { GAME_CATALOG, GAME_INFO } from './catalog';
 import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience';
 import { computeAwards } from './awards';
-import { AVATARS, isAvatar, isReaction } from './avatars';
+import { AVATARS, PLAYER_COLORS, isAvatar, isReaction } from './avatars';
 import { canPause, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
 import { DISCONNECT_GRACE_MS, claimVip, ensureVip, takeController } from './presence';
 import { doneMap } from './progress';
+import { RULES_MS, nextGameVote, rulesMoment, suggestNextGames, wantsRules } from './next-game';
 
 const DATA_DIR = path.join(process.cwd(), '.data', 'party');
 const ROOM_CODE_RE = /^[A-Z]{4}$/;
@@ -198,6 +199,7 @@ async function writeState(state: GameState) {
 
 export async function saveGameState(state: GameState): Promise<void> {
   state.updatedAt = Date.now();
+  prepareNextGameVote(state);
   memory.liveRooms.add(state.roomCode);
   await writeState(state);
   scheduleAutoAdvance(state);
@@ -362,7 +364,7 @@ export function isControlToken(state: GameState, given: unknown): boolean {
   return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
-const COLORS = ['#FF5733', '#33FF57', '#3357FF', '#F033FF', '#33FFF0', '#FFB533', '#FF3380', '#9D4EDD', '#06D6A0', '#FFD60A', '#4CC9F0', '#F77F00'];
+const COLORS: readonly string[] = PLAYER_COLORS;
 
 export function sanitizePlayerName(name: unknown): string {
   return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH) : '';
@@ -573,7 +575,19 @@ export function hostView(state: GameState) {
     audienceVote: poll ? { prompt: poll.prompt, voteCount: Object.keys(poll.votes).length } : null,
     audienceLeaders: Object.values(audience || {}).filter((m) => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3),
     awards: state.phase === 'FINAL_RESULTS' ? computeAwards(state) : null,
+    /** The phones' vote for the next game: tallies only, never who voted for what. */
+    nextGameVote: state.phase === 'FINAL_RESULTS' ? nextGameVote(state) : null,
   };
+}
+
+/**
+ * On reaching the final results, pick the games the phones can vote for next (kept for the whole
+ * results screen, so a vote never points at an option that changed). Called on every save, since
+ * each game moves itself to FINAL_RESULTS.
+ */
+function prepareNextGameVote(state: GameState) {
+  if (state.phase !== 'FINAL_RESULTS' || Array.isArray(state.gameData?.nextGameOptions)) return;
+  state.gameData = { ...(state.gameData || {}), nextGameOptions: suggestNextGames(state), nextVotes: {} };
 }
 
 /** Put a host's own study questions in a new room (under the room's lock, so a join landing meanwhile isn't lost). */
@@ -620,7 +634,8 @@ function isPlayerAction(type: string) {
     type === 'CALL_VOTE' ||
     type === 'SPY_GUESS_LOCATION' ||
     type === 'KART_INPUT' ||
-    type === 'SET_KART_CUSTOMIZATION'
+    type === 'SET_KART_CUSTOMIZATION' ||
+    type === 'VOTE_NEXT_GAME'
   );
 }
 
@@ -707,7 +722,8 @@ function purgePlayer(state: GameState, target: string) {
 function removePlayerFromRoom(state: GameState, target: string) {
   if (!state.players[target]) return;
   revokeKartPlayer(state.roomCode, target);
-  if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS') {
+  // The rules moment comes before the game begins, so a leaver then just goes, as in the lobby.
+  if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS' || state.phase === 'RULES') {
     purgePlayer(state, target);
   } else {
     state.players[target].connected = false;
@@ -721,7 +737,7 @@ function removePlayerFromRoom(state: GameState, target: string) {
 
 /** Let the running game react to a player leaving (see GameLogic.onPlayerLeft). */
 async function afterPlayerLeft(state: GameState, playerId: string) {
-  if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS' || !state.players[playerId]?.left) return;
+  if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS' || state.phase === 'RULES' || !state.players[playerId]?.left) return;
   await LOGIC[state.gameType].onPlayerLeft?.(state, playerId);
 }
 
@@ -803,6 +819,55 @@ function resetToLobby(state: GameState) {
     clueGivers: state.gameData?.clueGivers,
   };
   state.audienceVote = null;
+}
+
+/** Remove players who left, then say why the current game can't start now (or null if it can). */
+function cannotStart(state: GameState): string | null {
+  for (const pid of [...state.playerOrder]) {
+    if (state.players[pid]?.left) purgePlayer(state, pid);
+  }
+  const min = MIN_PLAYERS[state.gameType];
+  if (state.playerOrder.length < min) return `Need at least ${min} players`;
+  return startBlockedBy(state);
+}
+
+/**
+ * Start: the first time a room plays a game, the TV shows its rules for RULES_MS (the RULES
+ * phase, which arms no game timer), then BEGIN_GAME starts the game. Games the room has played
+ * before, Kart Clash (its own setup), and `skipRules` start straight away.
+ */
+async function startGame(state: GameState, { skipRules = false } = {}): Promise<string | null> {
+  const blocked = cannotStart(state);
+  if (blocked) return blocked;
+  if (!skipRules && wantsRules(state)) {
+    state.phase = 'RULES';
+    state.playerData = {};
+    state.hostData = { rules: rulesMoment(state.gameType), autoAdvanceAt: Date.now() + RULES_MS, autoAdvanceAction: 'BEGIN_GAME' };
+    return null;
+  }
+  return beginGame(state);
+}
+
+/** Run the game's own start, snapshotting everyone's score so the results show this game's points. */
+async function beginGame(state: GameState): Promise<string | null> {
+  const blocked = cannotStart(state);
+  if (blocked) return blocked;
+  const baseScores: Record<string, number> = {};
+  for (const pid of state.playerOrder) baseScores[pid] = state.players[pid]?.score || 0;
+  await LOGIC[state.gameType].onStart(state);
+  state.gameData = { ...(state.gameData || {}), baseScores };
+  const played = state.settings?.playedGames || [];
+  if (!played.includes(state.gameType)) state.settings = { ...(state.settings || {}), playedGames: [...played, state.gameType] };
+  return null;
+}
+
+/** Point the room at another game, back in its lobby. */
+function switchGame(state: GameState, gameType: GameType) {
+  state.gameType = gameType;
+  resetToLobby(state);
+  // Rounds are picked per game: another game's pick would mean something else here.
+  if (state.settings) delete state.settings.rounds;
+  delete state.gameData.targetRounds;
 }
 
 export async function processAction(roomCode: string, actorKey: string, rawAction: any): Promise<{ success: boolean; error?: string }> {
@@ -912,17 +977,34 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
       case 'START_GAME': {
         // A double-tapped Start must not reshuffle a game that's already running.
         if (state.phase !== 'LOBBY') return { success: false, error: 'The game has already started' };
-        for (const pid of [...state.playerOrder]) {
-          if (state.players[pid]?.left) purgePlayer(state, pid);
-        }
-        const min = MIN_PLAYERS[state.gameType];
-        if (state.playerOrder.length < min) return { success: false, error: `Need at least ${min} players` };
-        const overCap = startBlockedBy(state);
-        if (overCap) return { success: false, error: overCap };
-        const baseScores: Record<string, number> = {};
-        for (const pid of state.playerOrder) baseScores[pid] = state.players[pid]?.score || 0;
-        await LOGIC[state.gameType].onStart(state);
-        state.gameData = { ...(state.gameData || {}), baseScores };
+        const blocked = await startGame(state, { skipRules: action.skipRules === true });
+        if (blocked) return { success: false, error: blocked };
+        break;
+      }
+      case 'BEGIN_GAME': {
+        // The rules moment's timer, or Skip on the TV or the VIP's phone. A second tap is harmless.
+        if (state.phase !== 'RULES') return { success: true };
+        if (state.paused) return { success: false, error: 'The game is paused' };
+        // Too few left after someone walked out during the rules: back to the lobby to sort it out.
+        if (await beginGame(state)) resetToLobby(state);
+        break;
+      }
+      case 'VOTE_NEXT_GAME': {
+        if (state.phase !== 'FINAL_RESULTS') return { success: false, error: 'Voting for the next game is closed' };
+        if (!state.players[playerId] || state.players[playerId].left) return { success: false, error: 'Only players vote for the next game' };
+        if (!nextGameVote(state).options.includes(action.gameType)) return { success: false, error: 'That game isn’t on the list' };
+        state.gameData = { ...(state.gameData || {}), nextVotes: { ...(state.gameData?.nextVotes || {}), [playerId]: action.gameType } };
+        break;
+      }
+      case 'START_NEXT_GAME': {
+        // The host or VIP starts the phones' pick with one tap.
+        if (state.phase !== 'FINAL_RESULTS') return { success: false, error: 'The game isn’t over yet' };
+        const pick = nextGameVote(state).leader;
+        if (!pick) return { success: false, error: 'Nobody has voted yet' };
+        if (pick === state.gameType) resetToLobby(state);
+        else switchGame(state, pick);
+        // If it can't start (too many players for it), the lobby says why.
+        await startGame(state);
         break;
       }
       case 'PAUSE_GAME':
@@ -944,11 +1026,7 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
       case 'SWITCH_GAME': {
         if (!GAME_TYPES.includes(action.gameType)) return { success: false, error: 'Unknown game' };
         if (state.settings?.phonesOnly && GAME_INFO[action.gameType as GameType].tvOnly) return { success: false, error: 'That game needs a TV' };
-        state.gameType = action.gameType;
-        resetToLobby(state);
-        // Rounds are picked per game: another game's pick would mean something else here.
-        if (state.settings) delete state.settings.rounds;
-        delete state.gameData.targetRounds;
+        switchGame(state, action.gameType);
         break;
       }
       case 'SET_QUIP_ROUNDS': {

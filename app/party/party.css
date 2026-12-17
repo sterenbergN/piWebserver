@@ -4,7 +4,7 @@
    Pure vanilla CSS, no framework dependencies
    ============================================================ */
 
-@import url('https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Inter:wght@400;500;600;700&display=swap');
+/* Fonts: Nunito and Inter are self-hosted through next/font (app/party/layout.tsx). */
 
 /* ----------------------------------------------------------
    Custom Properties
@@ -43,6 +43,18 @@
   --party-radius:       16px;
   --party-radius-lg:    24px;
   --party-radius-xl:    32px;
+
+  /* TV type scale: sized by the screen's height so 720p, 900p and 1080p TVs fit the same
+     layout, never smaller than ~1rem (the couch is far away). xs is for labels only. */
+  --tv-fs-xs:   clamp(0.95rem, 1.7vh, 1.3rem);
+  --tv-fs-sm:   clamp(1.05rem, 2.1vh, 1.6rem);
+  --tv-fs-md:   clamp(1.15rem, 2.7vh, 2.1rem);
+  --tv-fs-lg:   clamp(1.45rem, 3.7vh, 2.9rem);
+  --tv-fs-xl:   clamp(1.9rem, 5.4vh, 4.3rem);
+  --tv-fs-hero: clamp(2.6rem, 8.5vh, 6.6rem);
+  /* TV safe area: TVs that overscan crop the screen's edges. */
+  --tv-safe-x:  3vw;
+  --tv-safe-y:  2.5vh;
 }
 
 /* ----------------------------------------------------------
@@ -2842,3 +2854,161 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .pc-note { margin: 0; color: var(--party-text-muted); font-size: 0.88rem; }
 @keyframes pcSheetUp { from { transform: translateY(100%); } to { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .pc-sheet, .pc-waiting-dots { animation: none; } }
+
+/* ===== Show shell (wave 2): fonts, TV safe area, reduced motion, rules moment, staged final results, next-game vote ===== */
+/* Self-hosted fonts (next/font variables set on .party-root in app/party/layout.tsx). */
+.party-root {
+  --party-font-display: var(--party-font-nunito, 'Nunito'), 'Inter', system-ui, sans-serif;
+  --party-font-body: var(--party-font-inter, 'Inter'), system-ui, sans-serif;
+}
+
+/* TV safe area: everything on the TV page sits inside ~3% margins (overscan). */
+body.party-tv .host-tv-safe { padding: var(--tv-safe-y) var(--tv-safe-x); }
+body.party-tv .host-tv-safe .host-topbar { border-radius: 16px; border: 1px solid var(--party-border); padding: 0.6rem 1.25rem; }
+body.party-tv .host-tv-safe .host-stage { padding-top: 0.75rem; }
+body.party-tv .party-score-ticker { left: var(--tv-safe-x); right: var(--tv-safe-x); bottom: var(--tv-safe-y); border-radius: 16px; }
+/* No score strip on the final results, so they don't need its room at the bottom. */
+body.party-tv .host-stage:has(> .final-show) { padding-bottom: 0.75rem; }
+
+/* Reduced motion: the big animations go; things still appear (fill end states, no delays). */
+@media (prefers-reduced-motion: reduce) {
+  .party-root *, .party-root *::before, .party-root *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* The title card fades out by animation: without it, it simply shows until it's removed. */
+  .party-root .party-title-card, .party-root .party-title-card-inner, .party-root .party-title-card-sub { animation: none !important; }
+  .party-root .party-reaction { animation: none !important; display: none; }
+}
+
+/* ── Rules moment (TV) ── */
+.rules-moment { width: 100%; max-width: 1200px; display: flex; flex-direction: column; align-items: center; gap: 3vh; text-align: center; }
+.rules-head { display: flex; align-items: baseline; justify-content: center; gap: 0.6em; flex-wrap: wrap; }
+.rules-emoji { font-size: var(--tv-fs-xl); }
+.rules-game { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-xl); line-height: 1; }
+.rules-howto { font-size: var(--tv-fs-sm); font-weight: 800; letter-spacing: 0.12em; text-transform: uppercase; color: var(--party-cyan); }
+.rules-card {
+  position: relative; width: 100%; padding: 4vh 4vw 5vh; border-radius: var(--party-radius-xl);
+  background: linear-gradient(160deg, var(--party-surface-2), var(--party-surface)); border: 2px solid rgba(255,255,255,0.16);
+  box-shadow: var(--party-shadow-lg); display: flex; flex-direction: column; align-items: center; gap: 2vh; overflow: hidden;
+}
+.rules-card-step { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-lg); color: var(--party-yellow); }
+.rules-card-step span { font-size: var(--tv-fs-sm); color: var(--party-text-muted); }
+.rules-card-big { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-xl); line-height: 1.1; text-wrap: balance; }
+.rules-card-small { font-size: var(--tv-fs-md); font-weight: 700; color: var(--party-text-muted); text-wrap: balance; }
+.rules-card-timer { position: absolute; left: 0; right: 0; bottom: 0; height: 0.8vh; background: rgba(255,255,255,0.08); }
+.rules-card-timer span { display: block; height: 100%; background: var(--party-cyan); transition: width 0.2s linear; }
+.rules-foot { display: flex; align-items: center; justify-content: center; gap: 2vw; }
+.rules-pips { display: flex; gap: 0.6rem; }
+.rules-pips span { width: 1.6vh; height: 1.6vh; min-width: 12px; min-height: 12px; border-radius: 50%; background: rgba(255,255,255,0.2); }
+.rules-pips span.on { background: var(--party-yellow); }
+.rules-skip { font-size: var(--tv-fs-sm); padding: 0.6rem 1.4rem; }
+
+/* ── Rules moment (phone) ── */
+.phone-rules { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.75rem; text-align: center; padding: 1.5rem 0.5rem; }
+.phone-rules-tv { font-size: 4.5rem; animation: btnPulse 1.6s ease-in-out infinite; }
+.phone-rules-game { font-family: var(--party-font-display); font-weight: 900; font-size: 1.9rem; line-height: 1.1; }
+.phone-rules-sub { color: var(--party-text-muted); font-weight: 700; font-size: 1rem; }
+.phone-rules-goal { margin-top: 0.5rem; padding: 0.9rem 1rem; border-radius: 16px; background: rgba(255,255,255,0.06); border: 1px solid var(--party-border); font-size: 1.15rem; font-weight: 800; }
+.phone-rules-list { list-style: none; counter-reset: rule; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; width: 100%; text-align: left; }
+.phone-rules-list li { counter-increment: rule; display: grid; grid-template-columns: 2rem 1fr; gap: 0.1rem 0.6rem; padding: 0.75rem 0.9rem; border-radius: 14px; background: rgba(255,255,255,0.05); border: 1px solid var(--party-border); }
+.phone-rules-list li::before { content: counter(rule); grid-row: span 2; font-family: var(--party-font-display); font-weight: 900; font-size: 1.5rem; color: var(--party-yellow); }
+.phone-rules-list strong { font-size: 1.05rem; }
+.phone-rules-list li span { color: var(--party-text-muted); font-size: 0.92rem; }
+
+/* ── Staged final results (TV) ── */
+.final-show { width: 100%; max-width: 1560px; display: flex; flex-direction: column; gap: 1.5vh; }
+.final-show-head { text-align: center; }
+.final-show-title { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-lg); line-height: 1.1; }
+.final-show-sub { font-size: var(--tv-fs-xs); color: var(--party-text-muted); font-weight: 600; }
+.final-show-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 2vw; height: 50vh; min-height: 0; }
+.final-stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 1vh; }
+.final-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; }
+.final-side-wait { display: flex; flex-direction: column; align-items: center; gap: 2vh; }
+.final-side-wait-icon { font-size: 12vh; line-height: 1; animation: btnPulse 1.2s ease-in-out infinite; }
+
+.final-award {
+  margin: auto 0; align-self: stretch; padding: 3vh 2vw; border-radius: var(--party-radius-xl); text-align: center;
+  background: radial-gradient(circle at 50% 0%, rgba(250,204,21,0.22), rgba(45,27,78,0.95) 70%); border: 2px solid rgba(250,204,21,0.45);
+  display: flex; flex-direction: column; align-items: center; gap: 1vh; box-shadow: var(--party-shadow-lg);
+}
+.final-award-emoji { font-size: 11vh; line-height: 1; }
+.final-award-title { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-xl); line-height: 1.05; color: var(--party-yellow); }
+.final-award-who { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.3em 1em; font-size: var(--tv-fs-lg); font-weight: 900; }
+.final-award-detail { font-size: var(--tv-fs-md); color: var(--party-text-muted); font-weight: 700; }
+.final-award-count { font-size: var(--tv-fs-xs); color: var(--party-text-muted); letter-spacing: 0.1em; text-transform: uppercase; font-weight: 800; }
+
+.final-podium { flex: 1; min-height: 0; display: flex; align-items: flex-end; justify-content: center; gap: 1.2vw; }
+.final-podium-slot { width: 31%; min-width: 0; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.final-podium-slot.empty { visibility: hidden; }
+.final-podium-slot.reveal-land { animation: podiumRise 700ms cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.final-podium-slot.place-1.reveal-land { animation: podiumRise 900ms cubic-bezier(0.2, 0.9, 0.3, 1.3) both, winnerGlow 1.2s 0.9s ease-in-out infinite alternate; border-radius: 16px; }
+@keyframes podiumRise { from { opacity: 0; transform: translateY(18vh); } to { opacity: 1; transform: none; } }
+.final-podium-avatars { display: flex; justify-content: center; gap: 0.4vw; margin-bottom: 0.6vh; }
+.final-podium-avatar { width: 7vh; height: 7vh; border-radius: 50%; border: 3px solid; display: grid; place-items: center; font-size: 4.4vh; background: rgba(0,0,0,0.35); }
+.final-podium-slot.place-1 .final-podium-avatar { width: 8.5vh; height: 8.5vh; font-size: 5.4vh; }
+.final-podium-more { align-self: center; font-weight: 900; font-size: var(--tv-fs-sm); }
+.final-podium-name { max-width: 100%; font-size: var(--tv-fs-md); font-weight: 900; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-bottom: 0.6vh; }
+.final-podium-step { width: 100%; border-radius: 14px 14px 0 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding-top: 1vh; color: #0b0b12; box-shadow: inset 0 -8px 0 rgba(0,0,0,0.18); }
+.final-podium-slot.place-1 .final-podium-step { height: 20vh; }
+.final-podium-slot.place-2 .final-podium-step { height: 14vh; }
+.final-podium-slot.place-3 .final-podium-step { height: 10vh; }
+.final-podium-medal { font-size: 4vh; line-height: 1; }
+.final-podium-points { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-lg); line-height: 1.1; }
+.final-podium-total { font-size: var(--tv-fs-xs); font-weight: 800; opacity: 0.8; }
+.final-rest { text-align: center; font-size: var(--tv-fs-sm); font-weight: 700; color: var(--party-text-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.final-award-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5vh 0.6vw; max-height: 8.5vh; overflow: hidden; }
+.final-award-chip { padding: 0.25em 0.8em; border-radius: 999px; background: rgba(255,255,255,0.07); border: 1px solid var(--party-border); font-size: var(--tv-fs-xs); font-weight: 700; white-space: nowrap; }
+.final-award-chip strong { color: var(--party-yellow); }
+
+.final-controls { display: flex; flex-direction: column; gap: 1.5vh; }
+.final-controls-row { display: flex; flex-wrap: wrap; gap: 0.6vw; justify-content: center; }
+.final-controls-row .party-btn-inline { font-size: var(--tv-fs-xs); padding: 0.55rem 1rem; }
+.final-more { position: fixed; inset: 0; z-index: 80; display: grid; place-items: center; background: rgba(0,0,0,0.7); backdrop-filter: blur(6px); padding: var(--tv-safe-y) var(--tv-safe-x); }
+.final-more-panel { width: min(900px, 100%); max-height: 100%; overflow: auto; padding: 1.5rem; border-radius: var(--party-radius-lg); background: var(--party-surface); border: 1px solid var(--party-border); display: flex; flex-direction: column; gap: 1rem; }
+.final-more-head { display: flex; justify-content: space-between; align-items: center; font-size: var(--tv-fs-sm); }
+
+/* ── Next game vote ── */
+.next-vote { padding: 2vh 1.4vw; border-radius: var(--party-radius-lg); background: rgba(255,255,255,0.05); border: 1px solid var(--party-border); display: flex; flex-direction: column; gap: 1.2vh; }
+.next-vote-title { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-md); }
+.next-vote-title span { display: block; font-family: var(--party-font-body); font-size: var(--tv-fs-xs); font-weight: 700; color: var(--party-cyan); }
+.next-vote-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.9vh; }
+.next-vote-list li { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) 2.2em; align-items: center; gap: 0.8vw; padding: 0.6vh 0.8vw; border-radius: 12px; border: 2px solid transparent; font-size: var(--tv-fs-sm); font-weight: 800; }
+.next-vote-list li.leading { border-color: var(--party-yellow); background: rgba(250,204,21,0.1); }
+.next-vote-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-vote-bar { height: 1.4vh; min-height: 8px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
+.next-vote-bar span { display: block; height: 100%; background: var(--party-yellow); transition: width 0.35s ease-out; }
+.next-vote-count { text-align: right; font-family: var(--party-font-display); font-weight: 900; font-variant-numeric: tabular-nums; }
+.next-vote-start { font-size: var(--tv-fs-sm); padding: 1.6vh 1rem; }
+.next-vote-start:disabled { opacity: 0.5; cursor: default; }
+
+.next-vote-phone { width: 100%; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.9rem; border-radius: 16px; background: rgba(6,182,212,0.07); border: 1.5px solid rgba(6,182,212,0.35); }
+.next-vote-phone-title { font-weight: 900; color: var(--party-cyan); font-size: 0.95rem; text-align: left; }
+.next-vote-option { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; min-height: 52px; padding: 0.6rem 0.9rem; border-radius: 12px; border: 2px solid var(--party-border); background: rgba(255,255,255,0.05); color: var(--party-text); font-size: 1.05rem; font-weight: 800; text-align: left; cursor: pointer; font-family: inherit; touch-action: manipulation; }
+.next-vote-option[aria-pressed="true"] { border-color: var(--party-yellow); background: rgba(250,204,21,0.15); }
+.next-vote-option-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.next-vote-option-count { flex-shrink: 0; font-variant-numeric: tabular-nums; color: var(--party-yellow); }
+
+/* ── Final results (phone) ── */
+.phone-final-drum { font-size: 4.5rem; animation: btnPulse 1s ease-in-out infinite; }
+.phone-final-me { width: 100%; padding: 1rem; border-radius: 18px; background: linear-gradient(160deg, rgba(250,204,21,0.16), rgba(255,255,255,0.04)); border: 1.5px solid rgba(250,204,21,0.45); }
+.phone-final-headline { font-family: var(--party-font-display); font-weight: 900; font-size: 1.9rem; line-height: 1.1; }
+.phone-final-points { margin-top: 0.35rem; font-family: var(--party-font-display); font-weight: 900; font-size: 1.6rem; color: var(--party-yellow); }
+.phone-final-points span { font-family: var(--party-font-body); font-size: 0.95rem; color: var(--party-text-muted); font-weight: 700; }
+.phone-final-total { color: var(--party-text-muted); font-weight: 700; font-size: 0.95rem; }
+.phone-final-award { width: 100%; display: flex; align-items: center; gap: 0.75rem; padding: 0.65rem 0.9rem; border-radius: 14px; background: rgba(255,255,255,0.06); border: 1px solid var(--party-border); text-align: left; }
+.phone-final-award-emoji { font-size: 2rem; }
+.phone-final-award strong { display: block; }
+.phone-final-award span span { display: block; font-size: 0.85rem; color: var(--party-text-muted); }
+.phone-final-standings { list-style: none; margin: 0; padding: 0; width: 100%; display: flex; flex-direction: column; gap: 0.3rem; }
+.phone-final-standings li { display: grid; grid-template-columns: 2.2rem minmax(0, 1fr) auto; align-items: center; gap: 0.5rem; padding: 0.45rem 0.8rem; border-radius: 12px; background: rgba(255,255,255,0.04); font-weight: 800; }
+.phone-final-standings li.me { background: rgba(255,255,255,0.1); outline: 1px solid rgba(250,204,21,0.5); }
+.phone-final-place { text-align: center; }
+.phone-final-name { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone-final-pts { text-align: right; font-variant-numeric: tabular-nums; }
+.phone-final-pts small { display: block; font-size: 0.72rem; color: var(--party-text-muted); }
+.phone-final-vip { width: 100%; display: flex; flex-direction: column; gap: 0.6rem; padding: 0.9rem; border-radius: 16px; border: 1.5px solid rgba(6,182,212,0.3); background: rgba(6,182,212,0.05); }
+.phone-final-vip-title { font-weight: 900; font-size: 0.9rem; color: var(--party-cyan); text-align: left; }

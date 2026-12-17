@@ -1,14 +1,12 @@
 'use client';
 import { useState, useEffect, use, useRef, useCallback } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { shareResultsCard } from '@/components/party/resultsCard';
 import { GAME_TITLES, ReactionLayer, ScoreTicker, SoundBar, TitleCard, useImmersive, useShowDirector } from '@/components/party/HostShow';
 import { HowToPlayModal } from '@/components/party/PhoneExtras';
 import TvLobby, { ControllerQrButton } from '@/components/party/TvLobby';
 import KartClashHostView from '@/components/party/KartClashHostView';
 import { DebateDuelHost } from '@/components/party/DebateDuelViews';
 import { ClueCrewHost } from '@/components/party/ClueCrewViews';
-import { EmojiText } from '@/components/party/games/shared';
 import { QuipClashHost } from '@/components/party/games/QuipClashViews';
 import { FakerHost } from '@/components/party/games/FakerViews';
 import { TriviaDeathHost } from '@/components/party/games/TriviaDeathViews';
@@ -21,7 +19,8 @@ import { BluffClashHost } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephoneHost } from '@/components/party/games/EmojiTelephoneViews';
 import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, gameLabel } from '@/lib/party/catalog';
-import { gameStandings, ordinal } from '@/lib/party/awards';
+import { FinalShow } from '@/components/party/show/FinalShow';
+import { RulesCards } from '@/components/party/show/RulesCards';
 import { useAutoAdvanceFallback, usePartyStream } from '@/components/party/usePartyStream';
 
 function useCountdown(timerStart?: number, timerDuration?: number, pausedAt?: number) {
@@ -80,23 +79,6 @@ function QuitDialog({
           </button>
         </div>
       </div>
-    </div>
-  );
-}
-
-function PostGameOptions({ gameType, playerCount, onPlayAgain, onSwitch, onCloseRoom, onResetScores, hasScores }: {
-  gameType: string; playerCount: number; onPlayAgain: () => void; onSwitch: (g: string) => void; onCloseRoom: () => void; onResetScores?: () => void; hasScores?: boolean;
-}) {
-  return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', width: '100%', maxWidth: '480px', padding: '0.5rem 0' }}>
-      <button onClick={onPlayAgain} className="party-btn party-btn-primary" style={{ fontSize: '1.3rem', padding: '1.2rem' }}>🔁 Play Again</button>
-      <GameSwitcher current={gameType} playerCount={playerCount} onPick={onSwitch} />
-      {hasScores && onResetScores && (
-        <button onClick={onResetScores} className="party-btn party-btn-outline" style={{ fontSize: '0.95rem', borderColor: 'rgba(250,204,21,0.45)', color: 'var(--party-yellow)' }}>
-          🔄 Reset Session Scores
-        </button>
-      )}
-      <button onClick={onCloseRoom} className="party-btn party-btn-outline" style={{ fontSize: '1.1rem', borderColor: 'rgba(239,68,68,0.45)', color: 'var(--party-red)' }}>🚪 Close Room &amp; Exit</button>
     </div>
   );
 }
@@ -170,7 +152,6 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
     router.push('/party');
   };
   const handleSwitch = (g: string) => sendAction({ type: 'SWITCH_GAME', gameType: g });
-  const handlePlayAgain = () => sendAction({ type: 'PLAY_AGAIN' });
   const isPlaying = state && state.phase !== 'LOBBY' && state.phase !== 'FINAL_RESULTS';
   const skipAction = state?.gameType === 'kart-clash' && state?.phase === 'RACING'
     ? 'FINISH_KART_RACE'
@@ -199,7 +180,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
   if (!state) return <div style={{ minHeight: '100vh', background: 'var(--party-bg)' }}></div>;
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--party-bg)', position: 'relative' }}>
+    <div className="host-tv-safe" style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column', background: 'var(--party-bg)', position: 'relative' }}>
       <div className="party-bg"><div className="party-bg-orb party-bg-orb-1" /><div className="party-bg-orb party-bg-orb-2" /></div>
 
       {showQuitDialog && (
@@ -363,88 +344,11 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
           </div>
         )}
 
+        {/* ===== RULES (on Start) ===== */}
+        {state.phase === 'RULES' && <RulesCards state={state} sendAction={sendAction} />}
+
         {/* ===== FINAL RESULTS ===== */}
-        {state.phase === 'FINAL_RESULTS' && (
-          <div className="center-stack phase-enter">
-            {(() => {
-              // This game's points decide the podium; the session's running total is the second line.
-              const standings = gameStandings(state.players, state.playerOrder, state.gameData?.baseScores);
-              const byId = (id: string) => state.players[id];
-              const podium = [standings[1], standings[0], standings[2]];
-              const nameOf = (pid: string) => state.players[pid]?.name || '?';
-              const hasSession = standings.some((r) => r.total !== r.points);
-              const medal = (place: number) => ['🥇', '🥈', '🥉'][place - 1] || ordinal(place);
-              return (
-                <>
-                  <div className="host-leaderboard-title" style={{ marginBottom: '0.35rem' }}><EmojiText text={`🏆 ${gameName.replace(/^\S+\s/, '')} Results`} /></div>
-                  {hasSession && (
-                    <p className="text-muted" style={{ marginBottom: '1.25rem', fontSize: '0.95rem' }}>
-                      Points from this game. Session totals carry over to the next one.
-                    </p>
-                  )}
-                  <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'center', gap: '1rem', marginBottom: '1.5rem' }}>
-                    {podium.map((row, i) => {
-                      if (!row) return null;
-                      const p = byId(row.id);
-                      const height = [180, 130, 100][Math.min(row.place, 3) - 1];
-                      return (
-                        <div key={row.id} style={{ textAlign: 'center', width: 175 }}>
-                          <div style={{ fontSize: '2.5rem' }}>{medal(row.place)}</div>
-                          <div style={{ fontWeight: 900, fontSize: '1.2rem', color: p.avatarColor, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{p.avatar ? `${p.avatar} ` : ''}{p.name}</div>
-                          <div style={{ height, background: p.avatarColor, opacity: 0.85, borderRadius: '12px 12px 0 0', marginTop: '0.5rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', paddingTop: '0.75rem', color: '#0b0b12', fontWeight: 900, fontSize: '1.4rem' }} data-podium-slot={i}>
-                            <div>{row.points.toLocaleString()}</div>
-                            {hasSession && (
-                              <div style={{ fontSize: '0.8rem', opacity: 0.8, marginTop: '0.15rem' }}>
-                                {row.total.toLocaleString()} total
-                              </div>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                  {standings.length > 3 && (
-                    <div style={{ color: 'var(--party-text-muted)', marginBottom: '1.5rem', textAlign: 'center' }}>
-                      {standings.slice(3).map((r) => `${ordinal(r.place)} ${nameOf(r.id)} (${r.points.toLocaleString()}${hasSession ? ` · ${r.total.toLocaleString()} total` : ''})`).join('  ·  ')}
-                    </div>
-                  )}
-                  {state.awards?.length > 0 && (
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '0.75rem', width: '100%', maxWidth: 900, marginBottom: '1.5rem' }}>
-                      {state.awards.map((a: any) => (
-                        <div key={a.title} className="host-player-card" style={{ textAlign: 'left', padding: '1rem' }}>
-                          <div style={{ fontSize: '1.8rem' }}>{a.emoji}</div>
-                          <div style={{ fontWeight: 900 }}>{a.title}</div>
-                          <div style={{ color: 'var(--party-yellow)', fontWeight: 800 }}>{a.playerIds.map(nameOf).join(' & ')}</div>
-                          <div style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)' }}>{a.detail}</div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {state.audienceLeaders?.length > 0 && (
-                    <div style={{ color: 'var(--party-cyan)', fontWeight: 800, marginBottom: '1.5rem' }}>
-                      👀 Audience MVP: {state.audienceLeaders.map((a: any) => `${a.name} (${a.score})`).join(', ')}
-                    </div>
-                  )}
-                  <button className="party-btn party-btn-outline party-btn-inline" style={{ marginBottom: '1.5rem' }} onClick={() => shareResultsCard({
-                    gameName: gameName.replace(/^\S+\s/, ''),
-                    roomCode: state.roomCode,
-                    standings: standings.map((r) => ({ name: nameOf(r.id), score: r.points, total: hasSession ? r.total : undefined, place: r.place, color: byId(r.id).avatarColor })),
-                    awards: (state.awards || []).map((a: any) => ({ emoji: a.emoji, title: a.title, detail: a.detail, names: a.playerIds.map(nameOf) })),
-                  })}>📸 Save results image</button>
-                </>
-              );
-            })()}
-            <PostGameOptions
-              playerCount={seated.length}
-              gameType={state.gameType}
-              onPlayAgain={handlePlayAgain}
-              onSwitch={handleSwitch}
-              onCloseRoom={handleCloseRoom}
-              hasScores={Object.values(state.players).some((p: any) => p.score > 0)}
-              onResetScores={() => sendAction({ type: 'RESET_SCORES' })}
-            />
-          </div>
-        )}
+        {state.phase === 'FINAL_RESULTS' && <FinalShow state={state} sendAction={sendAction} onCloseRoom={handleCloseRoom} />}
       </div>
     </div>
   );
