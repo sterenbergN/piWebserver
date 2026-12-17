@@ -5,7 +5,7 @@ import { useScoresHeld } from './show/reveal';
 import { useWakeLock } from '@/components/useWakeLock';
 import { line, loadPrefs, partyAudio, type Mood, type SoundPrefs } from './audio';
 import { TEAMS } from '@/lib/party/clue-words';
-import { gameStandings } from '@/lib/party/awards';
+import type { RulesMoment } from '@/lib/party/next-game';
 
 // Presentation layer for the TV: music, sound effects, a narrator, round title
 // cards, flying reactions and a live scoreboard. It only watches game state;
@@ -22,6 +22,8 @@ type HostState = {
   /** The TV gets only lobby settings and the scores each player started this game with. */
   gameData?: { baseScores?: Record<string, number> };
   paused?: unknown;
+  /** This game's awards (final results only). */
+  awards?: { title: string; playerIds: string[] }[] | null;
 };
 
 export const GAME_TITLES: Record<string, { title: string; tagline: string; color: string }> = {
@@ -63,12 +65,17 @@ function moodFor(state: HostState): Mood | null {
 
 const names = (state: HostState, ids: string[]) => ids.map((id) => state.players[id]?.name).filter(Boolean).join(' and ');
 
-/** What the narrator says and which title card (if any) to show on entering a phase. */
-function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { title: string; subtitle?: string }; sfx?: Parameters<typeof partyAudio.sfx>[0] } {
+type Cue = { say?: string; card?: { title: string; subtitle?: string }; sfx?: Parameters<typeof partyAudio.sfx>[0] };
+
+/** What the narrator says and which title card (if any) to show on entering a phase. Exported for tests. */
+export function onPhase(state: HostState, prevPhase: string): Cue {
   const h = state.hostData || {};
   const g = GAME_TITLES[state.gameType] || GAME_TITLES['quip-clash'];
-  const starting = prevPhase === 'LOBBY';
+  // The game's first real phase, straight from the lobby or after the rules moment.
+  const starting = prevPhase === 'LOBBY' || prevPhase === 'RULES';
   const intro = starting ? { title: g.title, subtitle: g.tagline } : undefined;
+  // The rules moment reads its own cards as they appear (useRulesNarration).
+  if (state.phase === 'RULES') return { sfx: 'whoosh' };
   switch (`${state.gameType}:${state.phase}`) {
     case 'kart-clash:HEAT_SETUP':
       return {
@@ -112,8 +119,11 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     case 'quip-clash:PROMPTING':
       return { card: intro || { title: 'Next Round!', subtitle: 'New prompts on your phones' }, sfx: 'whoosh',
         say: line(['Check your phones and write something funny. The dumber, the better.', 'Prompts are out! You have one minute to be hilarious.', 'Write your answers. Remember: your mother might be watching.']) };
-    case 'quip-clash:VOTING':
-      return { sfx: 'slam', say: `${h.prompt || ''}` };
+    case 'quip-clash:VOTING': {
+      // The prompt, then both answers, so the room hears them as well as reads them.
+      const [a, b] = (h.answers || []).map((x: { answer?: string }) => x?.answer).filter(Boolean);
+      return { sfx: 'slam', say: a && b ? `${h.prompt || ''}. ${a}… or… ${b}?` : `${h.prompt || ''}` };
+    }
     case 'quip-clash:ROUND_RESULTS': {
       if (h.quipLash) return { sfx: 'cheer', say: line(['Quiplash! {name} took every single vote!', 'Total domination by {name}!'], { name: state.players[h.quipLash]?.name || '' }) };
       const tally: Record<string, number> = h.tally || {};
@@ -212,8 +222,12 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       return { sfx: 'ding', say: `Target was ${h.target} percent!` };
     case 'bluff-clash:BLUFFING':
       return { card: intro || { title: `Fact ${h.round || ''}` }, sfx: 'whoosh', say: 'Write a convincing lie on your phone!' };
-    case 'bluff-clash:VOTING':
-      return { sfx: 'slam', say: 'Spot the real truth among the lies!' };
+    case 'bluff-clash:VOTING': {
+      const choices: string[] = (h.choices || []).map((c: { text?: string }) => c?.text).filter(Boolean);
+      if (choices.length < 2) return { sfx: 'slam', say: 'Spot the real truth among the lies!' };
+      const list = `${choices.slice(0, -1).join('? ')}? Or ${choices[choices.length - 1]}?`;
+      return { sfx: 'slam', say: `${h.prompt ? `${h.prompt}. ` : ''}Is it… ${list} Find the truth!` };
+    }
     case 'bluff-clash:ROUND_RESULTS':
       return { sfx: 'ding', say: `The real truth was: ${h.truth || ''}!` };
     case 'emoji-telephone:TRANSLATE':
@@ -269,19 +283,76 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       return { sfx: 'ding', say: line(['{name} wins the debate!', 'The room sides with {name}!'], { name: state.players[debaters[h.winnerSide]]?.name || '' }) };
     }
   }
-  if (state.phase === 'FINAL_RESULTS' && state.gameType === 'trivia-death' && h.winnerName) {
-    // Trivia Death is won by escaping, not by the most money.
-    return { card: { title: 'Final Results' }, sfx: 'drumroll', say: line(['{name} escaped! {name} wins!', 'The only way out was through. {name} wins!'], { name: h.winnerName }) };
-  }
   if (state.phase === 'FINAL_RESULTS') {
-    // This game's winner (its points, not the session's running total); a shared first place is a tie.
-    const winners = gameStandings(state.players, state.playerOrder, state.gameData?.baseScores).filter((r) => r.place === 1);
-    const say = winners.length > 1
-      ? `It’s a tie! ${names(state, winners.map((r) => r.id))} share the win!`
-      : winners.length ? line(['And the winner is… {name}!', 'Your champion: {name}!'], { name: state.players[winners[0].id].name }) : '';
-    return { card: { title: 'Final Results' }, sfx: 'drumroll', say };
+    // The staged results (components/party/show/FinalShow.tsx) call each award and place in turn,
+    // and the winner's name only after the drumroll (finalBeatCue).
+    return state.awards?.length
+      ? { sfx: 'fanfare', say: line(['That’s the game! First, the awards.', 'Game over! Before the podium, some awards.']) }
+      : { sfx: 'fanfare', say: line(['That’s the game! Let’s see the podium.', 'Game over! Who came out on top?']) };
   }
   return {};
+}
+
+/** A beat of the staged final results (see FinalShow's timeline). */
+export type FinalBeat =
+  | { kind: 'award'; title: string; names: string[] }
+  | { kind: 'tier'; place: number; names: string[] }
+  | { kind: 'drumroll' }
+  | { kind: 'winner'; names: string[]; escaped?: boolean }
+  | { kind: 'board' };
+
+const andList = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '');
+
+/** What the narrator says and plays as each beat of the final results lands. */
+export function finalBeatCue(beat: FinalBeat): Cue {
+  switch (beat.kind) {
+    case 'award':
+      return { sfx: 'ding', say: `${beat.title}: ${andList(beat.names)}!` };
+    case 'tier': {
+      const where = beat.place === 2 ? 'second' : 'third';
+      return {
+        sfx: 'slam',
+        say: beat.names.length > 1
+          ? `Sharing ${where} place: ${andList(beat.names)}!`
+          : line([`In ${where} place… {name}!`, `${where === 'second' ? 'Second' : 'Third'} place goes to {name}!`], { name: beat.names[0] }),
+      };
+    }
+    case 'drumroll':
+      return { sfx: 'drumroll', say: line(['And the winner is…', 'And your champion is…']) };
+    case 'winner':
+      if (beat.names.length > 1) return { sfx: 'fanfare', say: `It’s a tie! ${andList(beat.names)} share the win!` };
+      return { sfx: 'fanfare', say: beat.escaped ? `${beat.names[0]}! First out of the hotel!` : `${beat.names[0]}!` };
+    default:
+      return {};
+  }
+}
+
+/** Play a final-results beat on the TV. */
+export function playFinalBeat(beat: FinalBeat) {
+  const cue = finalBeatCue(beat);
+  if (cue.sfx) partyAudio.sfx(cue.sfx);
+  if (beat.kind === 'winner') setTimeout(() => partyAudio.sfx('cheer'), 300);
+  if (cue.say) partyAudio.say(cue.say);
+}
+
+/** The line the narrator reads for rules card `index` (the first one names the game). */
+export function rulesLine(rules: Pick<RulesMoment, 'name' | 'cards'>, index: number): string {
+  const card = rules.cards[index];
+  if (!card) return '';
+  return index === 0 ? `${rules.name}! ${card.big}` : card.big;
+}
+
+/** Read each rules card as it comes up on the TV. */
+export function useRulesNarration(rules: RulesMoment | null | undefined, index: number) {
+  const said = useRef('');
+  useEffect(() => {
+    if (!rules) return;
+    const key = `${rules.gameType}:${index}`;
+    if (said.current === key) return;
+    said.current = key;
+    if (index > 0) partyAudio.sfx('pop');
+    partyAudio.say(rulesLine(rules, index));
+  }, [rules, index]);
 }
 
 /** Drive music, narration, sfx and title cards from game state changes. */
@@ -304,7 +375,7 @@ export function useShowDirector(state: HostState | null, secondsLeft: number | n
   const enableSound = () => {
     partyAudio.unlock();
     setSoundOn(true);
-    if (state) partyAudio.music(moodFor(state));
+    if (state) partyAudio.music(moodFor(state), state.gameType);
     partyAudio.say('Welcome to the party!');
   };
 
@@ -351,7 +422,7 @@ export function useShowDirector(state: HostState | null, secondsLeft: number | n
     const from = prevPhase.current;
     prevPhase.current = state.phase;
     prevHostKey.current = hostKey;
-    partyAudio.music(moodFor(state));
+    partyAudio.music(moodFor(state), state.gameType);
     const cue = onPhase(state, from);
     if (cue.card) {
       const key = Date.now();
