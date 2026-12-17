@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useScoresHeld } from './show/reveal';
 import { useWakeLock } from '@/components/useWakeLock';
 import { line, loadPrefs, partyAudio, type Mood, type SoundPrefs } from './audio';
 import { TEAMS } from '@/lib/party/clue-words';
@@ -495,6 +496,15 @@ export function ReactionLayer({ reactions, players }: { reactions?: Reaction[]; 
 
 /** Bottom strip of everyone's score; changes pop a "+N". */
 export function ScoreTicker({ players, order }: { players: Record<string, Player>; order: string[] }) {
+  // While a reveal is landing the strip keeps its old numbers, so it can't spoil the result.
+  const held = useScoresHeld();
+  const liveKey = order.map((id) => `${id}:${players[id]?.score ?? 0}`).join(',');
+  const [shown, setShown] = useState(() => ({ key: liveKey, scores: Object.fromEntries(order.map((id) => [id, players[id]?.score ?? 0])) as Record<string, number> }));
+  // Catch up whenever nothing holds it (React allows this guarded update during render).
+  if (!held && shown.key !== liveKey) setShown({ key: liveKey, scores: Object.fromEntries(order.map((id) => [id, players[id]?.score ?? 0])) });
+  const scoreOf = (id: string) => shown.scores[id] ?? players[id]?.score ?? 0;
+  const shownKey = shown.key;
+
   const prev = useRef<Record<string, number>>({});
   const [bumps, setBumps] = useState<Record<string, { n: number; key: number }>>({});
 
@@ -502,7 +512,7 @@ export function ScoreTicker({ players, order }: { players: Record<string, Player
     const next: Record<string, { n: number; key: number }> = {};
     for (const id of order) {
       const was = prev.current[id];
-      const now = players[id]?.score ?? 0;
+      const now = scoreOf(id);
       if (was !== undefined && now > was) next[id] = { n: now - was, key: Date.now() + Math.random() };
       prev.current[id] = now;
     }
@@ -514,10 +524,11 @@ export function ScoreTicker({ players, order }: { players: Record<string, Player
         return copy;
       }), 2200);
     }
-  }, [players, order]);
+    // shownKey stands for the shown scores: bump only when what's on screen changes.
+  }, [shownKey]);
 
   // Players who left mid-game stay in state for names in results, but not on the strip.
-  const ranked = [...order].filter((id) => players[id] && !players[id].left).sort((a, b) => players[b].score - players[a].score);
+  const ranked = [...order].filter((id) => players[id] && !players[id].left).sort((a, b) => scoreOf(b) - scoreOf(a));
   return (
     <div className="party-score-ticker">
       {ranked.map((id, i) => {
@@ -527,7 +538,7 @@ export function ScoreTicker({ players, order }: { players: Record<string, Player
             <span className="party-score-rank">{i + 1}</span>
             <span className="party-score-avatar">{p.avatar || p.name.charAt(0)}</span>
             <span className="party-score-name">{p.name}</span>
-            <span className="party-score-value">{p.score}</span>
+            <span className="party-score-value">{scoreOf(id)}</span>
             {bumps[id] && <span key={bumps[id].key} className="party-score-bump">+{bumps[id].n}</span>}
           </div>
         );

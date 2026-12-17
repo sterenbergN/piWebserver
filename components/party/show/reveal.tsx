@@ -1,0 +1,86 @@
+'use client';
+
+// Show primitives for the TV: a reveal that lands in beats (voters' faces → bar → author →
+// points) and a hold that keeps the score strip still until the points beat lands, so the
+// strip never gives the result away. Games pick their own timeline; the page owns nothing.
+
+import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+
+/** Someone who asked the system for less motion sees every beat at once. */
+export function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+}
+
+/**
+ * The beat a reveal has reached: -1 before the first, then i once `timeline[i]` ms have passed
+ * since `key` last changed. A new key (the next matchup, round or prompt) starts over. With
+ * reduced motion, or a null key, every beat shows at once.
+ */
+export function useRevealStep(key: string | null, timeline: number[]): number {
+  const [step, setStep] = useState(-1);
+  const signature = timeline.join(',');
+  useEffect(() => {
+    if (key === null || prefersReducedMotion()) { setStep(timeline.length - 1); return; }
+    setStep(-1);
+    const timers = timeline.map((at, i) => setTimeout(() => setStep((s) => Math.max(s, i)), Math.max(0, at)));
+    return () => timers.forEach(clearTimeout);
+    // The timeline's values, not its identity: callers pass array literals.
+  }, [key, signature]);
+  return step;
+}
+
+export type RevealEffect = 'land' | 'slam' | 'fill' | 'fade' | 'pop';
+
+/**
+ * Holds its place in the layout (so nothing jumps) and appears with `effect` once `step`
+ * reaches `at`. Use one per beat: faces at 0, bar at 1, author at 2, points at 3.
+ */
+export function Reveal({ step, at, effect = 'land', children, className, style, inline }: {
+  step: number; at: number; effect?: RevealEffect; children?: ReactNode; className?: string; style?: CSSProperties; inline?: boolean;
+}) {
+  const shown = step >= at;
+  const Tag = inline ? 'span' : 'div';
+  return (
+    <Tag
+      className={`${shown ? `reveal-${effect}` : 'reveal-wait'}${className ? ` ${className}` : ''}`}
+      style={style}
+      aria-hidden={shown ? undefined : true}
+    >
+      {children}
+    </Tag>
+  );
+}
+
+// ─── Score hold ────────────────────────────────────────────────────────────────
+// One per page: the TV shows one game at a time. A results view calls useHoldScores; the score
+// strip reads useScoresHeld and keeps showing the old scores until the hold ends.
+
+// A flag, not a clock read: getSnapshot must return the same value until something changes.
+let held = false;
+let holdUntil = 0;
+let releaseTimer: ReturnType<typeof setTimeout> | undefined;
+const listeners = new Set<() => void>();
+const notify = () => listeners.forEach((l) => l());
+const subscribe = (l: () => void) => { listeners.add(l); return () => { listeners.delete(l); }; };
+
+export function releaseScoreHold() {
+  clearTimeout(releaseTimer);
+  holdUntil = 0;
+  if (held) { held = false; notify(); }
+}
+
+/** Keep the score strip on its old numbers for `ms` after `key` changes (null: no hold). */
+export function useHoldScores(key: string | null, ms: number) {
+  useEffect(() => {
+    if (key === null || ms <= 0 || prefersReducedMotion()) return;
+    holdUntil = Math.max(holdUntil, Date.now() + ms);
+    clearTimeout(releaseTimer);
+    releaseTimer = setTimeout(releaseScoreHold, holdUntil - Date.now());
+    if (!held) { held = true; notify(); }
+    // Leaving the screen early doesn't release it: the next screen may be the one it protects.
+  }, [key, ms]);
+}
+
+export function useScoresHeld(): boolean {
+  return useSyncExternalStore(subscribe, () => held, () => false);
+}
