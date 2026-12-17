@@ -343,17 +343,20 @@ test('Spyfall: discussion, spy location guess, and voting flow', async () => {
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'DISCUSSION');
 
-  // Anyone can call a vote
-  await engine.processAction(roomCode, nonSpyKey, { type: 'CALL_VOTE' });
+  // After the first minute anyone can accuse someone by name (tests/party-spyfall.test.ts covers the rules)
+  state.gameData.accuseOpensAt = 0;
+  await engine.saveGameState(state);
+  await engine.processAction(roomCode, nonSpyKey, { type: 'SUBMIT_ACCUSATION', accusedId: spyId });
   state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'VOTING');
+  assert.equal(state.phase, 'ACCUSATION');
 
-  // Everyone votes for the Spy
-  for (const k of keys) {
-    const myId = engine.resolvePlayerKey(state, k)!;
-    const target = myId === spyId ? engine.resolvePlayerKey(state, nonSpyKey)! : spyId;
-    await engine.processAction(roomCode, k, { type: 'SUBMIT_VOTE', votedFor: target });
+  // Everyone else agrees; the caught Spy's last chance runs out
+  for (const k of keys.filter((k) => k !== spyKey && k !== nonSpyKey)) {
+    await engine.processAction(roomCode, k, { type: 'SUBMIT_ACCUSATION_VOTE', agree: true });
   }
+  state = (await engine.getGameState(roomCode))!;
+  assert.equal(state.phase, 'SPY_LAST_CHANCE');
+  await engine.processAction(roomCode, hostId, { type: 'FORCE_LAST_CHANCE' });
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'RESULTS');
   assert.equal(state.hostData.spyCaught, true);
@@ -386,6 +389,8 @@ test('Herd Mentality: majority scoring and Pink Cow penalty', async () => {
   await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_ANSWER', answer: 'Pizza' });
   await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_ANSWER', answer: 'the pizza!' });
   await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_ANSWER', answer: 'Broccoli' });
+  assert.equal((await engine.getGameState(roomCode))!.phase, 'HERD_CHECK', 'the herd check comes before scoring');
+  await engine.processAction(roomCode, hostId, { type: 'SCORE_HERD' });
 
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'ROUND_RESULTS');
@@ -598,6 +603,7 @@ test('Session Leaderboard: scores persist across games and only host can RESET_S
   await engine.processAction(roomCode, p1.playerId, { type: 'SUBMIT_ANSWER', answer: 'Tacos' });
   await engine.processAction(roomCode, p2.playerId, { type: 'SUBMIT_ANSWER', answer: 'Tacos' });
   await engine.processAction(roomCode, p3.playerId, { type: 'SUBMIT_ANSWER', answer: 'Salad' });
+  await engine.processAction(roomCode, hostId, { type: 'SCORE_HERD' });
 
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.players[id1].score, 600);
@@ -655,7 +661,8 @@ test('presence: a phone that drops briefly is still waited on, one gone past the
   assert.equal(state.players[caraId].disconnectedAt, undefined, 'reconnecting clears the timestamp');
   await engine.processAction(roomCode, keys[2], { type: 'SUBMIT_ANSWER', answer: 'Ketchup' });
   state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'ROUND_RESULTS');
+  assert.equal(state.phase, 'HERD_CHECK');
+  await engine.processAction(roomCode, hostId, { type: 'SCORE_HERD' });
 
   // Next round: Cara has been gone longer than the grace period, so she no longer blocks it.
   await engine.processAction(roomCode, hostId, { type: 'NEXT_HERD_ROUND' });
@@ -1955,39 +1962,36 @@ test('Ready Set Bet respects bettingClosed on prop bets and counts 2/3 & 11/12 i
   assert.equal(state4.gameData.money.p0, 150, '2/3 winning satisfies even_win');
 });
 
-test('Herd Mentality clears Pink Cow when outlier joins majority or tie breaks', async () => {
+test('Herd Mentality keeps the Pink Cow until another lone odd answer takes it', async () => {
   const { herdMentalityLogic } = await import('./games/herd-mentality');
-  await savePrompts(normalizePrompts({ quipClash: ['a'], theFaker: ['x'], bracketBattles: ['y'], herdMentality: ['P1', 'P2', 'P3'] }));
+  await savePrompts(normalizePrompts({ quipClash: ['a'], theFaker: ['x'], bracketBattles: ['y'], herdMentality: ['P1', 'P2', 'P3', 'P4'] }));
   const state = makeState('herd-mentality', 3);
+  state.settings = { rounds: 4 };
   await herdMentalityLogic.onStart(state);
+  const answer = async (answers: string[]) => {
+    for (const [i, a] of answers.entries()) await herdMentalityLogic.processAction(state, `p${i}`, { type: 'SUBMIT_ANSWER', answer: a });
+    if (state.phase === 'HERD_CHECK') await herdMentalityLogic.processAction(state, 'host', { type: 'SCORE_HERD' });
+  };
 
-  // Round 1: p2 is sole outlier -> gets Pink Cow
-  await herdMentalityLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', answer: 'Cats' });
-  await herdMentalityLogic.processAction(state, 'p1', { type: 'SUBMIT_ANSWER', answer: 'Cats' });
-  await herdMentalityLogic.processAction(state, 'p2', { type: 'SUBMIT_ANSWER', answer: 'Dogs' });
+  // Round 1: p2 is the sole outlier -> gets the Pink Cow
+  await answer(['Cats', 'Cats', 'Dogs']);
   assert.equal(state.hostData.pinkCowHolder, 'p2');
 
-  // Round 2: everyone agrees (p2 moves into majority) -> Pink Cow cleared
+  // Round 2: everyone agrees -> nobody else earned it, so p2 keeps it (tests/party-herd.test.ts)
   await herdMentalityLogic.processAction(state, 'host', { type: 'NEXT_HERD_ROUND' });
-  await herdMentalityLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', answer: 'Taco' });
-  await herdMentalityLogic.processAction(state, 'p1', { type: 'SUBMIT_ANSWER', answer: 'Taco' });
-  await herdMentalityLogic.processAction(state, 'p2', { type: 'SUBMIT_ANSWER', answer: 'Taco' });
-  assert.equal(state.hostData.pinkCowHolder, null, 'Pink Cow clears when previous outlier matches the herd');
-  assert.equal(state.playerData.p2.hasPinkCow, false);
+  await answer(['Taco', 'Taco', 'Taco']);
+  assert.equal(state.hostData.pinkCowHolder, 'p2');
+  assert.equal(state.playerData.p2.hasPinkCow, true);
 
-  // Round 3: p0 gets Pink Cow; in a 3-way split, Pink Cow clears instead of sticking
+  // Round 3: p0 is the sole outlier -> takes it
   await herdMentalityLogic.processAction(state, 'host', { type: 'NEXT_HERD_ROUND' });
-  await herdMentalityLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', answer: 'Sole' });
-  await herdMentalityLogic.processAction(state, 'p1', { type: 'SUBMIT_ANSWER', answer: 'Herd' });
-  await herdMentalityLogic.processAction(state, 'p2', { type: 'SUBMIT_ANSWER', answer: 'Herd' });
+  await answer(['Sole', 'Herd', 'Herd']);
   assert.equal(state.hostData.pinkCowHolder, 'p0');
-  state.gameData.totalRounds = 5;
-  state.gameData.prompts.push('P4');
+
+  // Round 4: a three-way split gives it to nobody new
   await herdMentalityLogic.processAction(state, 'host', { type: 'NEXT_HERD_ROUND' });
-  await herdMentalityLogic.processAction(state, 'p0', { type: 'SUBMIT_ANSWER', answer: 'Red' });
-  await herdMentalityLogic.processAction(state, 'p1', { type: 'SUBMIT_ANSWER', answer: 'Blue' });
-  await herdMentalityLogic.processAction(state, 'p2', { type: 'SUBMIT_ANSWER', answer: 'Green' });
-  assert.equal(state.hostData.pinkCowHolder, null, 'Pink Cow clears when no sole outlier exists');
+  await answer(['Red', 'Blue', 'Green']);
+  assert.equal(state.hostData.pinkCowHolder, 'p0');
 });
 
 test('Player SSE buildPlayerPayload strips hostData and masks secret voting info', async () => {

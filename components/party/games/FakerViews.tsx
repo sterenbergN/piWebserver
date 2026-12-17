@@ -1,169 +1,344 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { VoterFaces } from '@/components/party/HostShow';
 
-// The Faker's screens: on the TV the task countdown, the freeze, the vote and the
-// reveal; on the phone the secret task, the vote and the results.
-// The game itself is lib/party/games/the-faker.ts.
+// The Faker's screens: on the TV the task's category, the synced 3-2-1, the freeze, the
+// discussion (with the task revealed), the vote and the reveal; on the phone the secret
+// task behind a press-and-hold card that looks the same for everyone, the same 3-2-1,
+// the vote and your own result. The game itself is lib/party/games/the-faker.ts.
 
-function FakerCountdown({ onDone }: { onDone: () => void }) {
-  const [val, setVal] = useState(3);
-  const doneRef = useRef(onDone);
-  
-  // Keep the latest ref fresh without triggering useEffect
-  useEffect(() => { doneRef.current = onDone; }, [onDone]);
-
+/**
+ * The server's clock, as best this device can tell. Every update carries the server time
+ * it was saved at (`updatedAt`); it can only arrive after that, so the largest
+ * `updatedAt - now` seen is the closest estimate of how far this clock is behind. The TV
+ * and the phones both count down to the server's `goAt` with it, so they say GO together.
+ */
+function useServerNow(updatedAt?: number) {
+  const offset = useRef<number | null>(null);
   useEffect(() => {
-    let i = 0;
-    const timeouts: ReturnType<typeof setTimeout>[] = [];
-    
-    const go = () => {
-      const steps = [3, 2, 1, 0];
-      setVal(steps[i]);
-      i++;
-      if (i < steps.length) {
-        timeouts.push(setTimeout(go, 900));
-      } else {
-        timeouts.push(setTimeout(() => { doneRef.current(); }, 700));
-      }
-    };
-    
-    go();
-    return () => timeouts.forEach(clearTimeout);
-  }, []); // Run ONCE on mount
-
-  return val === 0
-    ? <div className="host-go-text" key={0}>GO!</div>
-    : <div className="host-countdown-number" key={val}>{val}</div>;
+    if (typeof updatedAt !== 'number' || !updatedAt) return;
+    const sample = updatedAt - Date.now();
+    if (offset.current === null || sample > offset.current) offset.current = sample;
+  }, [updatedAt]);
+  return () => Date.now() + (offset.current ?? 0);
 }
 
-export function FakerHost({ state, pct, showCountdown, setShowCountdown }: { state: any; pct: number; showCountdown: boolean; setShowCountdown: (show: boolean) => void }) {
+/** Re-render every `ms` while `on`, returning the server time of the latest tick (0 before the first). */
+function useServerTick(on: boolean, updatedAt: number | undefined, ms = 100) {
+  const serverNow = useServerNow(updatedAt);
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    const tick = () => setNow(serverNow());
+    tick();
+    const id = setInterval(tick, ms);
+    return () => clearInterval(id);
+  }, [on, ms]);
+  return now;
+}
+
+/** 3, 2, 1 before `goAt`, then 0 (GO) — the same on every screen. Null until the first tick. */
+function countdownValue(now: number, goAt?: number): number | null {
+  if (!now || typeof goAt !== 'number') return null;
+  const left = goAt - now;
+  return left > 0 ? Math.min(3, Math.ceil(left / 1000)) : 0;
+}
+
+function CategoryChip({ emoji, category, big }: { emoji?: string; category?: string; big?: boolean }) {
+  if (!category) return null;
+  return (
+    <div
+      style={{
+        display: 'inline-flex', alignItems: 'center', gap: big ? '0.9rem' : '0.45rem',
+        padding: big ? '0.7rem 1.8rem' : '0.35rem 0.9rem', borderRadius: '999px',
+        background: 'rgba(255,255,255,0.08)', border: '2px solid rgba(255,255,255,0.25)',
+        fontWeight: 900, fontSize: big ? '3rem' : '1rem', whiteSpace: 'nowrap',
+      }}
+    >
+      <span>{emoji}</span><span>{category}</span>
+    </div>
+  );
+}
+
+function roundLabel(hd: any) {
+  if (!hd?.round) return '';
+  const parts = [`Round ${hd.round}${hd.totalRounds ? ` of ${hd.totalRounds}` : ''}`];
+  if (hd.taskNumber && hd.tasksPerRound) parts.push(`Task ${hd.taskNumber} of ${hd.tasksPerRound}`);
+  return parts.join(' · ');
+}
+
+function TaskList({ tasks, size = 1 }: { tasks?: { category: string; emoji: string; text: string }[]; size?: number }) {
+  if (!tasks?.length) return null;
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: `${0.4 * size}rem`, width: '100%', maxWidth: 900 }}>
+      {tasks.map((t, i) => (
+        <div key={i} className="party-card" style={{ maxWidth: 'none', padding: `${0.45 * size}rem ${0.9 * size}rem`, display: 'flex', gap: '0.6rem', alignItems: 'baseline', textAlign: 'left', fontSize: `${1.05 * size}rem` }}>
+          <span style={{ flexShrink: 0 }}>{t.emoji}</span>
+          <span style={{ fontWeight: 800 }}>{t.text}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function FakerHost({ state, pct }: { state: any; pct: number }) {
+  const hd = state.hostData || {};
+  const now = useServerTick(state.phase === 'ACTION', state.updatedAt);
+  const seated = (state.playerOrder || []).map((pid: string) => state.players[pid]).filter((p: any) => p && !p.left);
+  const count = state.phase === 'ACTION' ? countdownValue(now, hd.goAt) : null;
+  const freezePct = now && hd.goAt && hd.freezeUntil ? Math.max(0, Math.min(100, ((hd.freezeUntil - now) / (hd.freezeUntil - hd.goAt)) * 100)) : 100;
+
   return (
     <>
       {state.phase === 'TASK_DELIVERY' && (
         <div className="host-faker-delivery phase-enter center-stack">
+          <div className="text-muted" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '0.75rem' }}>{roundLabel(hd)}</div>
           <div className="host-faker-delivery-icon">📱</div>
-          <div className="host-faker-heading">Check Your Devices!</div>
-          <p className="host-faker-sub">{state.hostData.subMessage}</p>
+          <div className="host-faker-heading">Check Your Phones!</div>
+          <div style={{ margin: '1rem 0 1.25rem' }}><CategoryChip emoji={hd.categoryEmoji} category={hd.category} big /></div>
+          <p className="host-faker-sub">{hd.subMessage}</p>
           <div className="host-timer-bar-wrap" style={{ maxWidth: '300px' }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-cyan)' }} /></div>
-          {state.hostData.eliminatedPlayers?.length > 0 && (
-            <div style={{ marginTop: '2rem', color: 'var(--party-red)' }}>Eliminated: {state.hostData.eliminatedPlayers.map((p:string) => state.players[p]?.name).join(', ')}</div>
-          )}
         </div>
       )}
       {state.phase === 'ACTION' && (
         <div className="center-stack phase-enter">
-          {showCountdown ? <FakerCountdown onDone={() => setShowCountdown(false)} /> : (
+          {count === null || count > 0 ? (
+            <div className="host-countdown-number" key={count ?? 'wait'}>{count || 3}</div>
+          ) : (
             <>
-              <div className="host-go-text" style={{ marginBottom: '1.5rem' }}>FREEZE! 🧊</div>
-              <div className="host-timer-bar-wrap" style={{ maxWidth: '300px', height: '6px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
+              <div className="host-go-text" style={{ marginBottom: '1rem' }}>GO! FREEZE! 🧊</div>
+              <div style={{ marginBottom: '1.25rem' }}><CategoryChip emoji={hd.categoryEmoji} category={hd.category} big /></div>
+              <div className="host-timer-bar-wrap" style={{ maxWidth: '300px', height: '6px' }}><div className="host-timer-bar" style={{ width: `${freezePct}%` }} /></div>
             </>
           )}
         </div>
       )}
+      {state.phase === 'DISCUSSION' && (
+        <div className="center-stack phase-enter" style={{ width: '100%', maxWidth: 1000 }}>
+          <div className="text-muted" style={{ fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: '0.5rem' }}>{roundLabel(hd)}</div>
+          <div className="host-faker-heading">🗣️ Who was faking it?</div>
+          <div className="host-faker-task-reveal" style={{ width: '100%', maxWidth: 900, margin: '1rem 0' }}>
+            <div className="host-faker-task-reveal-label">Everyone was told</div>
+            <div style={{ fontSize: '2.2rem', fontWeight: 900, lineHeight: 1.25 }}>{hd.task}</div>
+          </div>
+          <div style={{ fontSize: '1.4rem', fontWeight: 800, marginBottom: '1rem' }}>
+            The Faker only knew: <CategoryChip emoji={hd.categoryEmoji} category={hd.category} />
+          </div>
+          <p className="host-faker-sub">{hd.subMessage}</p>
+          <div className="host-timer-bar-wrap" style={{ maxWidth: '400px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
+          {hd.tasksSoFar?.length > 1 && (
+            <div style={{ marginTop: '1.25rem', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem' }}>
+              <div className="text-muted" style={{ fontWeight: 800, fontSize: '0.9rem', textTransform: 'uppercase' }}>Earlier this round</div>
+              <TaskList tasks={hd.tasksSoFar.slice(0, -1)} size={0.9} />
+            </div>
+          )}
+        </div>
+      )}
       {state.phase === 'VOTING' && (
-        <div className="center-stack phase-enter">
+        <div className="center-stack phase-enter" style={{ width: '100%', maxWidth: 1000 }}>
           <div style={{ fontSize: '3rem' }}>🗳️</div>
           <div className="host-faker-heading">Time to Vote!</div>
           <p className="host-faker-sub">Who is The Faker? Vote on your phones.</p>
           <div className="host-timer-bar-wrap" style={{ maxWidth: '400px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
+          <div className="host-player-status-grid" style={{ margin: '1rem 0' }}>
+            {seated.map((p: any) => {
+              const done = state.done?.[p.id];
+              return (
+                <div key={p.id} className="host-player-status">
+                  <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
+                  <span>{p.name}</span>
+                </div>
+              );
+            })}
+          </div>
+          <TaskList tasks={hd.tasksSoFar} size={0.9} />
         </div>
       )}
-      {state.phase === 'RESULTS' && (
+      {state.phase === 'RESULTS' && hd.voided && (
         <div className="host-faker-results phase-enter center-stack">
-          <div className={`host-faker-result-heading ${state.hostData.fakerCaught ? 'caught' : 'escaped'}`}>
-            {state.hostData.fakerCaught ? '🎯 Faker Caught!' : state.hostData.fakerEliminated ? '😱 Wrong Person Eliminated!' : '👻 Faker Escaped!'}
+          <div className="host-faker-result-heading escaped">🏃 The Faker fled!</div>
+          <div style={{ fontSize: '1.5rem', marginBottom: '1rem' }}>{state.players[hd.fakerId]?.name} left the game. No points this round.</div>
+          <TaskList tasks={hd.tasks} />
+        </div>
+      )}
+      {state.phase === 'RESULTS' && !hd.voided && (
+        <div className="host-faker-results phase-enter center-stack" style={{ width: '100%', maxWidth: 1000 }}>
+          <div className={`host-faker-result-heading ${hd.fakerCaught ? 'caught' : 'escaped'}`}>
+            {hd.fakerCaught ? '🎯 Faker Caught!' : '👻 Faker Escaped!'}
           </div>
-          {state.hostData.eliminated ? (
-            <div style={{ fontSize: '1.5rem', marginBottom: '1rem', color: state.hostData.fakerCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
-              {state.players[state.hostData.eliminated]?.name} was voted out.
+          <div style={{ fontSize: '1.4rem', marginBottom: '1rem', fontWeight: 800 }}>
+            {hd.votesOnFaker} of {hd.eligibleCount} detectives voted for the Faker{hd.fakerCaught ? '.' : ' — not a majority.'}
+          </div>
+          <div className="host-faker-revealed" style={{ width: '100%', maxWidth: '700px' }}>
+            <div>
+              <div className="host-faker-revealed-label">The Faker was</div>
+              <div className="host-faker-revealed-name">{state.players[hd.fakerId]?.avatar} {state.players[hd.fakerId]?.name}</div>
+              {hd.fakerPoints > 0 && <div style={{ fontWeight: 800, color: 'var(--party-yellow)' }}>+{hd.fakerPoints.toLocaleString()} pts</div>}
             </div>
-          ) : (
-            <div style={{ fontSize: '1.5rem', marginBottom: '1rem' }}>No majority vote.</div>
-          )}
-          {state.hostData.voters && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '1rem', justifyContent: 'center', marginBottom: '1.5rem' }}>
-              {Object.entries(state.hostData.voters as Record<string, string[]>).filter(([, ids]) => ids.length > 0).map(([target, ids]) => (
-                <div key={target} className="party-card" style={{ padding: '0.75rem 1rem', minWidth: 160, textAlign: 'center' }}>
-                  <div style={{ fontSize: '1.8rem' }}>{state.players[target]?.avatar}</div>
+          </div>
+          {hd.voters && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.75rem', justifyContent: 'center', margin: '1rem 0' }}>
+              {Object.entries(hd.voters as Record<string, string[]>).filter(([, ids]) => ids.length > 0).map(([target, ids]) => (
+                <div key={target} className="party-card" style={{ padding: '0.6rem 1rem', minWidth: 150, maxWidth: 'none', width: 'auto', textAlign: 'center', border: target === hd.fakerId ? '2px solid var(--party-green)' : undefined }}>
+                  <div style={{ fontSize: '1.6rem' }}>{state.players[target]?.avatar}</div>
                   <div style={{ fontWeight: 900 }}>{state.players[target]?.name}</div>
                   <VoterFaces ids={ids} players={state.players} />
                 </div>
               ))}
             </div>
           )}
-          <div className="host-faker-revealed" style={{ width: '100%', maxWidth: '700px' }}>
-            <div>
-              <div className="host-faker-revealed-label">The Faker was</div>
-              <div className="host-faker-revealed-name">{state.players[state.hostData.fakerId]?.name}</div>
-            </div>
-          </div>
-          <div className="host-faker-task-reveal" style={{ width: '100%', maxWidth: '700px' }}>
-            <div className="host-faker-task-reveal-label">The Hidden Task Was</div>
-            {state.hostData.task}
-          </div>
-          {state.hostData.isGameOver && (
-            <div style={{ marginTop: '2rem', fontSize: '2rem', color: 'var(--party-yellow)', fontWeight: 900 }}>Goin' to Final Results...</div>
+          <div className="host-faker-task-reveal-label" style={{ marginBottom: '0.4rem' }}>This round’s tasks</div>
+          <TaskList tasks={hd.tasks} size={0.9} />
+          {hd.isGameOver && (
+            <div style={{ marginTop: '1.25rem', fontSize: '1.6rem', color: 'var(--party-yellow)', fontWeight: 900 }}>Final results next…</div>
           )}
+        </div>
+      )}
+      {state.phase === 'FINAL_RESULTS' && hd.roundHistory?.length > 0 && (
+        <div className="center-stack" style={{ width: '100%', maxWidth: 900, marginBottom: '1.25rem' }}>
+          <div className="host-faker-task-reveal-label" style={{ marginBottom: '0.5rem' }}>The rounds</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', width: '100%' }}>
+            {hd.roundHistory.map((r: any) => {
+              const p = state.players[r.fakerId];
+              const verdict = r.voided ? '🏃 fled — no points' : r.fakerCaught ? `🎯 caught (${r.votesOnFaker} of ${r.eligible} votes)` : `👻 got away (${r.votesOnFaker} of ${r.eligible} votes)`;
+              return (
+                <div key={r.round} className="party-card" style={{ maxWidth: 'none', padding: '0.45rem 1rem', display: 'flex', gap: '0.75rem', alignItems: 'center', textAlign: 'left' }}>
+                  <span style={{ fontWeight: 900, color: 'var(--party-text-muted)', flexShrink: 0 }}>R{r.round}</span>
+                  <span style={{ fontWeight: 900, flexShrink: 0 }}>{p?.avatar} {p?.name || '?'}</span>
+                  <span style={{ fontWeight: 800, color: r.fakerCaught ? 'var(--party-green)' : 'var(--party-red)', flexShrink: 0 }}>{verdict}</span>
+                  <span className="text-muted" style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {(r.tasks || []).map((t: any) => t.emoji).join(' ')}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </>
   );
 }
 
+/**
+ * The secret, hidden until pressed. Every phone shows exactly this box at rest (same colour,
+ * same size, same words), so nobody can spot the Faker from across the room.
+ */
+function HoldToReveal({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const show = () => setOpen(true);
+  const hide = () => setOpen(false);
+  return (
+    <button
+      type="button"
+      className="faker-hold-card"
+      onPointerDown={show}
+      onPointerUp={hide}
+      onPointerLeave={hide}
+      onPointerCancel={hide}
+      onKeyDown={(e) => { if (e.key === ' ' || e.key === 'Enter') show(); }}
+      onKeyUp={hide}
+      onBlur={hide}
+      onContextMenu={(e) => e.preventDefault()}
+      aria-label="Press and hold to see your secret"
+      style={{
+        width: '100%', height: '11rem', borderRadius: '18px', padding: '1rem',
+        background: 'rgba(255,255,255,0.06)', border: '2px solid var(--party-border)',
+        color: 'var(--party-text)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
+        gap: '0.45rem', overflow: 'hidden', cursor: 'pointer', userSelect: 'none', WebkitUserSelect: 'none',
+        WebkitTouchCallout: 'none', touchAction: 'none',
+      }}
+    >
+      {open ? children : (
+        <>
+          <span style={{ fontSize: '2rem' }}>👆</span>
+          <span style={{ fontWeight: 900, fontSize: '1.1rem' }}>Press and hold to see your task</span>
+          <span style={{ fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>Keep your screen to yourself</span>
+        </>
+      )}
+    </button>
+  );
+}
+
+/** The card every player gets: the public category above, the secret behind the hold. */
+function SecretCard({ pd }: { pd: any }) {
+  const faker = pd.role === 'FAKER';
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.75rem', width: '100%' }}>
+      <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', letterSpacing: '0.1em', fontWeight: 800, color: 'var(--party-text-muted)' }}>{roundLabel(pd)}</div>
+      <CategoryChip emoji={pd.categoryEmoji} category={pd.category} />
+      <HoldToReveal>
+        <span style={{ fontSize: '0.8rem', textTransform: 'uppercase', letterSpacing: '0.08em', fontWeight: 800, color: 'var(--party-text-muted)' }}>
+          {faker ? 'You’re the Faker' : 'Your task'}
+        </span>
+        <span style={{ fontWeight: 900, fontSize: '1.15rem', lineHeight: 1.3 }}>
+          {faker ? `Blend in — watch the others and copy their “${pd.category}” move.` : `“${pd.prompt}”`}
+        </span>
+      </HoldToReveal>
+    </div>
+  );
+}
+
 export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean> }) {
   const [voted, setVoted] = useState(false);
+  const now = useServerTick(pd?.phase === 'ACTION', state?.updatedAt);
 
   // A new screen starts fresh.
   useEffect(() => {
     setVoted(false);
-  }, [
-    state?.phase,
-    state?.data?.phase,
-    state?.data?.question,
-    state?.data?.prompt,
-    state?.data?.clue,
-    state?.data?.mathQuestion,
-    state?.data?.miniGame,
-    state?.data?.propBet,
-    state?.data?.round,
-  ]);
+  }, [state?.phase, state?.data?.phase, state?.data?.round, state?.data?.taskNumber]);
 
   const submitOnce = async (action: any) => {
     setVoted(true);
     if (!(await sendAction(action))) setVoted(false);
   };
 
+  const count = pd?.phase === 'ACTION' ? countdownValue(now, hd.goAt) : null;
+  const hasVoted = voted || Boolean(pd?.hasVoted);
+
   return (
     <>
       {pd?.phase === 'TASK_DELIVERY' && (
-        <div className={`player-role-card ${pd.role === 'FAKER' ? 'faker' : pd.role === 'ELIMINATED' ? 'eliminated' : 'innocent'}`}>
-          <div className="player-role-title">{pd.role === 'ELIMINATED' ? 'Eliminated 💀' : pd.role === 'FAKER' ? 'You Are The Faker!' : 'Your Secret Task'}</div>
-          <p className="player-role-instruction">{pd.instruction || pd.message}</p>
-          {pd.prompt && <div className="player-task-box">"{pd.prompt}"</div>}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
+          <SecretCard pd={pd} />
+          <p style={{ textAlign: 'center', color: 'var(--party-text-muted)', fontWeight: 700 }}>Don’t say it out loud! When the TV says GO, do it and freeze.</p>
         </div>
       )}
-      {pd?.role === 'ELIMINATED' && pd?.phase !== 'RESULTS' && (
-        <div className="player-role-card eliminated">
-          <div className="player-role-title">Eliminated 💀</div>
-          <p className="player-role-instruction">{pd.message || 'Watch the round play out!'}</p>
+      {pd?.phase === 'ACTION' && (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
+          {count === null || count > 0 ? (
+            <div style={{ fontSize: '6rem', fontWeight: 900, lineHeight: 1, fontFamily: 'var(--party-font-display)' }}>{count || 3}</div>
+          ) : (
+            <div className="player-waiting-title text-red" style={{ fontSize: '2.4rem' }}>GO! FREEZE! 🧊</div>
+          )}
+          <SecretCard pd={pd} />
         </div>
       )}
-      {pd?.showAction && pd?.phase !== 'VOTING' && (
-        <div className="player-waiting">
-          <div style={{ fontSize: '5rem', animation: 'avatarPulse 0.5s infinite' }}>🏃</div>
-          <div className="player-waiting-title text-red">PERFORM &amp; FREEZE!</div>
-          <p className="player-waiting-sub">Look at the other players in the room!</p>
+      {pd?.phase === 'DISCUSSION' && (
+        <div className="player-result-screen" style={{ gap: '0.85rem' }}>
+          <div style={{ fontSize: '2.5rem' }}>🗣️</div>
+          <div className="player-waiting-title">Who was faking it?</div>
+          <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
+            <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>Everyone was told</div>
+            <div style={{ fontSize: '1.15rem', fontWeight: 900, marginTop: '0.3rem' }}>{hd.categoryEmoji} {hd.task}</div>
+          </div>
+          <p style={{ color: 'var(--party-text-muted)', fontWeight: 700, textAlign: 'center' }}>Talk it over — watch the TV.</p>
         </div>
       )}
       {pd?.phase === 'VOTING' && (
         <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-          <div className="player-vote-prompt text-red text-center mb-4 font-bold">Vote out The Faker!</div>
-          {voted ? <div className="player-waiting">Voted!</div> : (
+          <div className="player-vote-prompt text-red text-center mb-4 font-bold">Who is The Faker?</div>
+          {hasVoted ? (
+            <div className="player-waiting">
+              <div className="player-waiting-title">Vote locked in ✓</div>
+              {pd.votedFor && <div className="player-waiting-sub">You picked {state.players[pd.votedFor]?.name}</div>}
+            </div>
+          ) : (
             <div className="player-faker-vote-grid">
-              {pd.activePlayers.filter((pid:string) => pid !== me.id).map((pid:string) => (
-                <button key={pid} className="player-faker-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_VOTE', votedFor: pid })}>{state.players[pid]?.name}</button>
+              {(pd.activePlayers || []).filter((pid: string) => pid !== me.id).map((pid: string) => (
+                <button key={pid} className="player-faker-vote-btn" onClick={() => submitOnce({ type: 'SUBMIT_VOTE', votedFor: pid })}>
+                  {state.players[pid]?.avatar} {state.players[pid]?.name}
+                </button>
               ))}
             </div>
           )}
@@ -171,14 +346,17 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
       )}
       {state.phase === 'RESULTS' && (
         <div className="player-result-screen" style={{ gap: '0.85rem' }}>
-          <div style={{ fontSize: '2.5rem' }}>{hd.fakerCaught ? '🎯' : '👻'}</div>
-          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.5rem', color: hd.fakerCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
-            {hd.fakerCaught ? 'Faker Caught!' : hd.fakerEliminated ? 'Wrong Person Eliminated!' : 'Faker Escaped!'}
+          <div style={{ fontSize: '2.5rem' }}>{hd.voided ? '🏃' : hd.fakerCaught ? '🎯' : '👻'}</div>
+          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.5rem', color: hd.voided ? 'var(--party-yellow)' : hd.fakerCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
+            {hd.voided ? 'The Faker Fled!' : hd.fakerCaught ? 'Faker Caught!' : 'Faker Escaped!'}
           </div>
-          {hd.eliminated && (
-            <div style={{ fontWeight: 800 }}>
-              {state.players[hd.eliminated]?.name} was voted out.
+          {pd?.message && (
+            <div className="party-card" style={{ width: '100%', padding: '0.9rem 1rem', textAlign: 'center', fontWeight: 900, fontSize: '1.15rem', border: `2px solid ${pd.points > 0 ? 'var(--party-green)' : 'var(--party-border)'}` }}>
+              {pd.message}
             </div>
+          )}
+          {!hd.voided && typeof hd.votesOnFaker === 'number' && (
+            <div style={{ fontWeight: 800, color: 'var(--party-text-muted)' }}>{hd.votesOnFaker} of {hd.eligibleCount} detectives voted for the Faker</div>
           )}
           <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
             <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>The Faker Was</div>
@@ -186,10 +364,12 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
               {state.players[hd.fakerId]?.avatar} {state.players[hd.fakerId]?.name}
             </div>
           </div>
-          {hd.task && (
-            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>The Hidden Task Was</div>
-              <div style={{ fontSize: '1.05rem', fontWeight: 800, marginTop: '0.25rem' }}>"{hd.task}"</div>
+          {hd.tasks?.length > 0 && (
+            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'left' }}>
+              <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800, textAlign: 'center' }}>This round’s tasks</div>
+              {hd.tasks.map((t: any, i: number) => (
+                <div key={i} style={{ fontSize: '0.95rem', fontWeight: 800, marginTop: '0.35rem' }}>{t.emoji} {t.text}</div>
+              ))}
             </div>
           )}
         </div>

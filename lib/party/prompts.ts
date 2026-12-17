@@ -5,6 +5,7 @@ import { BUILT_IN_PACKS } from './prompt-packs';
 import {
   DEFAULT_BLUFF_FACTS,
   DEFAULT_CLUE_CREW_WORDS,
+  DEFAULT_FAKER_TASKS,
   DEFAULT_HERD_PROMPTS,
   DEFAULT_SPYFALL_LOCATIONS,
   DEFAULT_TELEPHONE_PROMPTS,
@@ -107,28 +108,7 @@ const DEFAULT_PROMPTS: PromptLists = {
     "A bad excuse for being late",
     "What you don't want to see in the rearview mirror"
   ],
-  theFaker: [
-    "Raise your hand if you have ever broken a bone.",
-    "Raise your hand if you have peed in a pool.",
-    "Point to the person who is most likely to survive a zombie apocalypse.",
-    "Hold up the number of fingers for how many speeding tickets you've had.",
-    "Point to the person you think is the smartest in the room.",
-    "Make a face that shows how you feel about spicy food.",
-    "Raise your hand if you have gone skydiving.",
-    "Point to the person who takes the longest to get ready.",
-    "Show on your fingers how many cups of coffee you had today.",
-    "Raise your hand if you have ever eaten a bug.",
-    "Point to the person most likely to get arrested.",
-    "Show on your fingers how many siblings you have.",
-    "Make a face that shows how you feel about your boss.",
-    "Raise your hand if you have a tattoo.",
-    "Point to the person who is the worst driver.",
-    "Show on your fingers how many days a week you workout.",
-    "Raise your hand if you have ever cried at a movie.",
-    "Point to the person who is most likely to become internet famous.",
-    "Make a face that shows how you feel about waking up early.",
-    "Raise your hand if you have ever been on TV."
-  ],
+  theFaker: DEFAULT_FAKER_TASKS,
   triviaQuestions: [
     { question: "What is the capital of France?", choices: ["London", "Berlin", "Paris", "Madrid"], answer: 2, category: "Geography" },
     { question: "How many sides does a hexagon have?", choices: ["5", "6", "7", "8"], answer: 1, category: "Math" },

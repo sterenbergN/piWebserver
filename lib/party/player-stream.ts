@@ -34,12 +34,22 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'the-faker':
-      if (phase === 'RESULTS') {
-        out.fakerCaught = hd.fakerCaught;
-        out.fakerEliminated = hd.fakerEliminated;
-        out.eliminated = hd.eliminated;
-        out.fakerId = hd.fakerId;
+      // The category is public (the Faker sees it too); the task text only once it's been done.
+      for (const k of ['taskNumber', 'tasksPerRound', 'category', 'categoryEmoji']) {
+        if (hd[k] !== undefined) out[k] = hd[k];
+      }
+      if (phase === 'ACTION') {
+        out.goAt = hd.goAt;
+        out.freezeUntil = hd.freezeUntil;
+      } else if (phase === 'DISCUSSION' || phase === 'VOTING') {
         out.task = hd.task;
+        out.tasksSoFar = hd.tasksSoFar;
+      } else if (phase === 'RESULTS') {
+        for (const k of ['fakerCaught', 'voided', 'fakerId', 'task', 'tasks', 'votesOnFaker', 'eligibleCount', 'isGameOver']) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
+      } else if (phase === 'FINAL_RESULTS') {
+        out.roundHistory = hd.roundHistory;
       }
       break;
     case 'trivia-death':
@@ -77,20 +87,27 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'spyfall':
-      if (hd.locations) out.locations = hd.locations;
-      if (phase === 'VOTING') out.message = hd.message;
+      // Everything here is public by the time the TV shows it; the place stays out until RESULTS.
+      for (const k of [
+        'locations', 'message', 'subMessage', 'firstAskerName', 'samplePrompt', 'accusers', 'accuseOpensAt', 'lastAccusation',
+        'accuserId', 'accusedId', 'final', 'required', 'votersCount', 'discussionLeft', 'finalQueue', 'finalIndex', 'turnPlayerId',
+      ]) {
+        if (hd[k] !== undefined) out[k] = hd[k];
+      }
+      if (phase === 'SPY_LAST_CHANCE' || phase === 'RESULTS') out.spyId = hd.spyId;
       if (phase === 'RESULTS') {
-        out.headline = hd.headline;
-        out.spyId = hd.spyId;
-        out.location = hd.location;
-        out.locationEmoji = hd.locationEmoji;
+        for (const k of ['headline', 'outcome', 'spyCaught', 'location', 'locationEmoji', 'roles', 'points', 'spyGuess']) out[k] = hd[k];
       }
       break;
     case 'herd-mentality':
-      if (phase === 'ROUND_RESULTS') {
+      if (hd.pinkCowHolder !== undefined) out.pinkCowHolder = hd.pinkCowHolder;
+      if (phase === 'HERD_CHECK') {
         out.prompt = hd.prompt;
         out.groups = hd.groups;
-        out.pinkCowHolder = hd.pinkCowHolder;
+      } else if (phase === 'ROUND_RESULTS') {
+        for (const k of ['prompt', 'groups', 'loneWolves', 'noAnswer', 'splitHerd', 'newPinkCowId']) out[k] = hd[k];
+      } else if (phase === 'FINAL_RESULTS') {
+        out.pinkCowPenalty = hd.pinkCowPenalty;
       }
       break;
     case 'wavelength':

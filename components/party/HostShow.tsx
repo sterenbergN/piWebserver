@@ -56,7 +56,7 @@ function moodFor(state: HostState): Mood | null {
   if (state.phase === 'LOBBY') return 'lobby';
   if (state.phase === 'FINAL_RESULTS') return 'results';
   if (['KILLING_FLOOR', 'TIEBREAKER', 'FINAL_ESCAPE'].includes(state.phase)) return 'tense';
-  if ((state.gameType === 'the-faker' || state.gameType === 'spyfall') && ['VOTING', 'ACTION', 'DISCUSSION'].includes(state.phase)) return 'tense';
+  if ((state.gameType === 'the-faker' || state.gameType === 'spyfall') && ['VOTING', 'ACTION', 'DISCUSSION', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE'].includes(state.phase)) return 'tense';
   return 'play';
 }
 
@@ -123,12 +123,19 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
       return { sfx: 'ding', say: winners.length > 1 ? 'It’s a tie!' : line(['{name} wins that one!', 'The crowd goes for {name}!', 'Point to {name}!'], { name: names(state, winners) }) };
     }
     case 'the-faker:TASK_DELIVERY':
-      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Secret tasks incoming' }, sfx: 'whoosh', say: 'Everyone has a secret task. Except one of you. Don’t say it out loud!' };
+      // The next task of the same round: same Faker, so no round card.
+      if (prevPhase === 'DISCUSSION') {
+        return { card: { title: `Task ${h.taskNumber || ''} of ${h.tasksPerRound || ''}`, subtitle: h.category ? `${h.categoryEmoji || ''} ${h.category}` : undefined }, sfx: 'whoosh', say: line(['Same Faker. New task. Check your phones.', 'Another task. The Faker is still among you.']) };
+      }
+      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: h.category ? `${h.categoryEmoji || ''} ${h.category}` : 'Secret tasks incoming' }, sfx: 'whoosh', say: 'Everyone has a secret task. Except one of you. Don’t say it out loud!' };
     case 'the-faker:ACTION':
       return { sfx: 'slam', say: 'Three. Two. One. Go! And freeze!' };
+    case 'the-faker:DISCUSSION':
+      return { sfx: 'ding', say: h.task ? `The task was: ${h.task}. Who looked lost?` : 'Who looked lost? Talk it over.' };
     case 'the-faker:VOTING':
       return { sfx: 'whoosh', say: line(['Who’s faking it? Vote on your phones.', 'Point fingers. Vote out the faker.']) };
     case 'the-faker:RESULTS': {
+      if (h.voided) return { sfx: 'boo', say: 'The Faker fled the scene! No points this round.' };
       const faker = state.players[h.fakerId]?.name || 'someone';
       return h.fakerCaught
         ? { sfx: 'cheer', say: line(['Busted! {name} was the faker!', 'Caught red-handed! It was {name}!'], { name: faker }) }
@@ -161,15 +168,30 @@ function onPhase(state: HostState, prevPhase: string): { say?: string; card?: { 
     case 'ready-set-bet:RACE_RESULTS':
       return { sfx: 'fanfare', say: 'And that’s the race!' };
     case 'spyfall:DISCUSSION':
+      // Back from a failed accusation: the clock picks up where it stopped.
+      if (prevPhase === 'ACCUSATION') return { sfx: 'boo', say: line(['Not enough votes. Back to the questions!', 'The accusation fails. Keep asking.']) };
       return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Find the Spy' }, sfx: 'whoosh', say: 'Check your secret role. Question each other—one of you is the spy!' };
-    case 'spyfall:VOTING':
-      return { sfx: 'slam', say: 'Vote on your phones! Who is the spy?' };
+    case 'spyfall:ACCUSATION': {
+      const accuser = state.players[h.accuserId]?.name;
+      const accused = state.players[h.accusedId]?.name;
+      return { sfx: 'slam', say: accuser && accused ? `${accuser} accuses ${accused}! Everyone else, vote on your phones.` : 'An accusation! Vote on your phones.' };
+    }
+    case 'spyfall:ACCUSE_TURN': {
+      const who = state.players[h.turnPlayerId]?.name;
+      return { sfx: 'buzzer', say: prevPhase === 'DISCUSSION' ? `Time’s up! ${who || 'Someone'}, make your accusation.` : `${who || 'Next player'}, your turn to accuse.` };
+    }
+    case 'spyfall:SPY_LAST_CHANCE':
+      return { sfx: 'cheer', say: `${state.players[h.spyId]?.name || 'The Spy'} was the Spy! One last chance to name the place.` };
     case 'spyfall:RESULTS':
       return { sfx: h.spyCaught ? 'cheer' : 'boo', say: h.headline || '' };
     case 'herd-mentality:PROMPTING':
       return { card: intro || { title: `Question ${h.round || ''}` }, sfx: 'whoosh', say: h.prompt || 'Think like the herd!' };
+    case 'herd-mentality:HERD_CHECK':
+      return { sfx: 'ding', say: line(['Herd check! Did anyone mean the same thing?', 'Any answers that should count together? Merge them now.']) };
     case 'herd-mentality:ROUND_RESULTS':
-      return { sfx: h.newPinkCowId ? 'boo' : 'ding', say: h.newPinkCowId ? `Moo! ${state.players[h.newPinkCowId]?.name || 'Someone'} got the Pink Cow!` : 'Let’s see the herd!' };
+      if (h.newPinkCowId) return { sfx: 'boo', say: `Moo! ${state.players[h.newPinkCowId]?.name || 'Someone'} got the Pink Cow!` };
+      if (h.splitHerd) return { sfx: 'boo', say: 'Split herd! A tie at the top means nobody scores.' };
+      return { sfx: 'ding', say: 'Let’s see the herd!' };
     case 'wavelength:CLUE_GIVING':
       return { card: intro || { title: `Round ${h.round || ''}` }, sfx: 'whoosh', say: `${h.psychicName || 'The Psychic'} is thinking of a clue.` };
     case 'wavelength:DIALING':

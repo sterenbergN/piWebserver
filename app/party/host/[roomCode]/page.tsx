@@ -133,7 +133,6 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
 
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
-  const [showCountdown, setShowCountdown] = useState(false);
   const [showQuitDialog, setShowQuitDialog] = useState(false);
   const [showRulesModal, setShowRulesModal] = useState(false);
   const closingRef = useRef(false);
@@ -166,7 +165,6 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         setError(data.error);
         return;
       }
-      if (data.phase === 'ACTION' && phaseRef.current !== 'ACTION') setShowCountdown(true);
       phaseRef.current = data.phase;
       setState(data);
       setReactions(data.reactions);
@@ -671,7 +669,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         )}
 
         {/* ===== FAKER ===== */}
-        {state.gameType === 'the-faker' && <FakerHost state={state} pct={pct} showCountdown={showCountdown} setShowCountdown={setShowCountdown} />}
+        {state.gameType === 'the-faker' && <FakerHost state={state} pct={pct} />}
 
         {/* ===== TRIVIA DEATH — MURDER HOTEL ===== */}
 
@@ -689,7 +687,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
 
         {/* ===== HERD MENTALITY ===== */}
-        {state.gameType === 'herd-mentality' && <HerdMentalityHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
+        {state.gameType === 'herd-mentality' && <HerdMentalityHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}
 
         {/* ===== WAVELENGTH ===== */}
         {state.gameType === 'wavelength' && <WavelengthHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
