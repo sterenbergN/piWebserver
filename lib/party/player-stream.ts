@@ -99,10 +99,14 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'herd-mentality':
-      if (phase === 'ROUND_RESULTS') {
+      if (hd.pinkCowHolder !== undefined) out.pinkCowHolder = hd.pinkCowHolder;
+      if (phase === 'HERD_CHECK') {
         out.prompt = hd.prompt;
         out.groups = hd.groups;
-        out.pinkCowHolder = hd.pinkCowHolder;
+      } else if (phase === 'ROUND_RESULTS') {
+        for (const k of ['prompt', 'groups', 'loneWolves', 'noAnswer', 'splitHerd', 'newPinkCowId']) out[k] = hd[k];
+      } else if (phase === 'FINAL_RESULTS') {
+        out.pinkCowPenalty = hd.pinkCowPenalty;
       }
       break;
     case 'wavelength':
