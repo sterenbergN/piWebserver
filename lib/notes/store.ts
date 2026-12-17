@@ -143,14 +143,14 @@ export async function readPageElements(userId: string, notebook: string, page: s
   return Object.values(file.items ?? {}).filter((element) => !element.deleted);
 }
 
-export type PageInk = { strokes: { id: string; p: number[]; width: number; updatedAt: number }[]; seq: number };
+export type PageInk = { strokes: { id: string; p: number[]; width: number; createdAt: number; updatedAt: number }[]; seq: number };
 
 /** A page's pen strokes, as stored: the writing to read. Highlighter, tape and shapes aren't writing. */
 export async function readPageInk(userId: string, notebook: string, page: string): Promise<PageInk> {
   const file = await readJson<RecordFile<PageElement>>(pagePath(userId, notebook, page), emptyFile<PageElement>());
   const strokes = Object.values(file.items)
     .filter((element): element is StrokeElement => element.kind === 'stroke' && !element.deleted && (element.style === 'ball' || element.style === 'fountain' || element.style === 'brush'))
-    .map(({ id, p, width, updatedAt }) => ({ id, p, width, updatedAt }));
+    .map(({ id, p, width, createdAt, updatedAt }) => ({ id, p, width, createdAt, updatedAt }));
   return { strokes, seq: file.seq };
 }
 
@@ -167,6 +167,31 @@ export async function saveInkText(userId: string, notebook: string, record: Omit
     file.items[record.page] = { ...record, updatedAt: now, seq: file.seq };
   });
   await bumpRev(userId, notebook);
+}
+
+/**
+ * Put right one line of what was read, by the key of the strokes it came from. Reading keeps the
+ * text of lines whose strokes haven't changed, so the correction stays until the writing does.
+ */
+export async function editInkLine(userId: string, notebook: string, page: string, key: string, text: string, now: number) {
+  if (!(await hasNotebook(userId, notebook))) return false;
+  const done = await updateJson<RecordFile<InkText & { keys?: string[] }>, boolean>(inkTextPath(userId, notebook), emptyFile(), (file) => {
+    const held = file.items[page];
+    const at = held?.keys?.indexOf(key) ?? -1;
+    if (!held || at < 0 || !held.lines[at]) return false;
+    const lines = held.lines.map((line, i) => (i === at ? { ...line, text } : line));
+    file.seq += 1;
+    file.items[page] = { ...held, lines, text: lines.map((line) => line.text).filter(Boolean).join('\n'), updatedAt: now, seq: file.seq };
+    return true;
+  });
+  if (done) await bumpRev(userId, notebook);
+  return done;
+}
+
+/** What's on a page and how far it has got, read once. */
+export async function readPageFile(userId: string, notebook: string, page: string) {
+  const file = await readJson<RecordFile<PageElement>>(pagePath(userId, notebook, page), emptyFile<PageElement>());
+  return { seq: file.seq ?? 0, elements: Object.values(file.items ?? {}).filter((element) => !element.deleted) };
 }
 
 /** Every page whose writing has changed since it was last read. */

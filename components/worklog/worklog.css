@@ -1,0 +1,87 @@
+/* The work log's formatted day: on its own page, and beside the page in Notes. */
+.wl { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; color: var(--foreground); }
+.wl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
+.wl-date { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.wl-date h2 { margin: 0; font-size: 1.35rem; line-height: 1.2; }
+.wl.is-compact .wl-date h2 { font-size: 1.05rem; }
+.wl-step {
+  width: 2rem; height: 2rem; flex-shrink: 0; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--surface-border);
+  background: var(--surface-glass); color: var(--foreground); font-size: 1.2rem; line-height: 1; cursor: pointer;
+}
+.wl-step:hover { background: var(--surface-hover); }
+.wl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.wl-pill {
+  padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--surface-glass); color: var(--foreground);
+  font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; white-space: nowrap;
+}
+.wl-pill:hover:not(:disabled) { border-color: var(--accent-light); }
+.wl-pill:disabled { opacity: 0.5; cursor: default; }
+.wl-jump { width: auto; padding: 0.35rem 0.6rem; border-radius: 999px; font-size: 0.82rem; }
+.wl-write { white-space: nowrap; }
+
+.wl-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem 1.1rem 1.1rem; border-radius: 18px; border: 1px solid var(--surface-border); background: var(--surface-glass); }
+.wl.is-compact .wl-card { padding: 0.75rem 0.8rem 0.85rem; border-radius: 14px; }
+.wl-card h3 { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.wl-count { font-size: 0.8rem; letter-spacing: 0; text-transform: none; font-weight: 600; color: var(--muted); }
+.wl-empty { align-items: flex-start; }
+.wl-empty p { margin: 0; }
+
+.wl-todos, .wl-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.wl-todo, .wl-entry { display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.35rem 0.4rem; border-radius: 10px; }
+.wl-todo:hover, .wl-entry:hover { background: var(--surface-hover); }
+.wl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.05rem; }
+.wl-text { margin: 0; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: 0.97rem; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: text; border-radius: 4px; }
+.wl-text:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.wl-text.is-unread { color: var(--muted); font-style: italic; }
+.wl-meta { font-size: 0.75rem; color: var(--muted); }
+.wl-todo.is-done .wl-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
+.wl-entry.is-struck { opacity: 0.55; }
+.wl-entry.is-struck .wl-text { text-decoration: line-through; }
+
+/* A round tick box, drawn the same on every browser (Safari on iPhone included). */
+input.wl-check {
+  -webkit-appearance: none; appearance: none; flex-shrink: 0; position: relative; width: 1.3rem; height: 1.3rem; margin: 0.12rem 0 0;
+  border-radius: 50%; border: 2px solid var(--muted); background: transparent; cursor: pointer; transition: background 0.15s, border-color 0.15s;
+}
+input.wl-check:hover { border-color: var(--accent-light); }
+input.wl-check:checked { background: var(--success); border-color: var(--success); }
+input.wl-check:checked::after {
+  content: ''; position: absolute; left: 0.36rem; top: 0.14rem; width: 0.3rem; height: 0.6rem;
+  border: solid var(--background); border-width: 0 2px 2px 0; transform: rotate(45deg);
+}
+input.wl-check:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+
+/* The log: times down the left, a line joining them, each entry's length on the right. */
+.wl-log { position: relative; }
+.wl-entry { position: relative; }
+.wl-entry time {
+  flex-shrink: 0; width: 4.6rem; padding-top: 0.1rem; white-space: nowrap; font-size: 0.88rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent-light); text-align: right;
+}
+.wl-entry time.is-written { font-weight: 600; color: var(--muted); }
+.wl-entry::before { content: ''; position: absolute; left: 5.55rem; top: 0.85rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-light); transform: translateX(-50%); }
+.wl-entry:not(:last-child)::after { content: ''; position: absolute; left: 5.55rem; top: 1.3rem; bottom: -0.6rem; width: 2px; background: var(--surface-border); transform: translateX(-50%); }
+.wl-entry .wl-body { padding-left: 0.9rem; }
+.wl-span { flex-shrink: 0; padding: 0.1rem 0.5rem; border-radius: 999px; background: rgba(var(--accent-rgb), 0.16); color: var(--foreground); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+.wl-add { display: flex; gap: 0.5rem; padding-top: 0.2rem; }
+.wl-add input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; }
+input.wl-edit { padding: 0.3rem 0.5rem; font-size: 0.97rem; }
+
+.wl-carry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.6rem 0.8rem; border-radius: 12px; border: 1px dashed var(--surface-border); font-size: 0.88rem; color: var(--muted); }
+.wl-quiet { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.wl-reading { animation: wl-pulse 1.4s ease-in-out infinite; }
+@keyframes wl-pulse { 50% { opacity: 0.45; } }
+.wl-alert { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; color: var(--danger); background: rgba(var(--danger-rgb), 0.12); }
+.wl-link { padding: 0; border: 0; background: none; color: var(--accent-light); font: inherit; text-decoration: underline; cursor: pointer; }
+
+.wl-page { max-width: 760px; margin: 0 auto; padding: 1.5rem 0 4rem; display: flex; flex-direction: column; gap: 1rem; }
+.wl-page-head h1 { margin: 0; display: flex; align-items: center; gap: 0.5rem; }
+.wl-page-head p { margin: 0.35rem 0 0; color: var(--muted); max-width: 40rem; }
+
+@media (max-width: 640px) {
+  .wl-add input, input.wl-edit, .wl-jump { font-size: 16px; }
+  .wl-card { padding: 0.8rem 0.7rem 0.9rem; border-radius: 14px; }
+  .wl-entry time { font-size: 0.82rem; }
+  .wl-page { padding-top: 1rem; }
+}
+@media (hover: none) { .wl-add input, input.wl-edit { font-size: 16px; } }

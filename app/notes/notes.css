@@ -321,6 +321,8 @@ label.nt-menu-title .nt-input { margin-top: 0.45rem; font-weight: 400; }
 .nt-sheet { display: flex; flex-direction: column; width: min(100vw, 430px); height: 100%; box-sizing: border-box; background: var(--nt-bg); color: var(--nt-fg); user-select: text; -webkit-user-select: text; box-shadow: -10px 0 30px rgba(0, 0, 0, 0.3); padding-top: var(--nt-top); }
 .nt-sheet.is-left { box-shadow: 10px 0 30px rgba(0, 0, 0, 0.3); }
 .nt-sheet-head { display: flex; align-items: center; gap: 0.5rem; flex: none; padding: 0.4rem 0.4rem 0.4rem 0.9rem; border-bottom: 1px solid var(--nt-line); }
+/* The work log's day beside its page, in the Notes colours. */
+.nt-worklog { --foreground: var(--nt-fg); --muted: var(--nt-muted); --surface-border: var(--nt-line); }
 .nt-sheet-body { flex: 1; min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; padding: 0.9rem 0.9rem calc(var(--nt-bottom) + 1.5rem); }
 @media (max-width: 560px) {
   .nt-sheet-wrap:not(.is-center) { align-items: flex-end; }

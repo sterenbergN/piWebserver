@@ -232,13 +232,13 @@ export class NotebookDoc {
 
   // ── Pages ────────────────────────────────────────────────────────────────────
 
-  newPage(fields: { order: number; w: number; h: number; template: TemplateId; paper: string; pdf?: PageRecord['pdf']; title?: string }): PageRecord {
+  newPage(fields: { order: number; w: number; h: number; template: TemplateId; paper: string; pdf?: PageRecord['pdf']; title?: string; day?: string }): PageRecord {
     const now = Date.now();
     return { id: newId(), kind: 'page', createdAt: now, updatedAt: now, ...fields };
   }
 
   /** Add a page after another (or at the end), like it unless told otherwise. */
-  addPage(after: string | null, like: Partial<Pick<PageRecord, 'w' | 'h' | 'template' | 'paper'>> = {}) {
+  addPage(after: string | null, like: Partial<Pick<PageRecord, 'w' | 'h' | 'template' | 'paper' | 'day' | 'title'>> = {}) {
     const index = after ? this.pages.findIndex((page) => page.id === after) : this.pages.length - 1;
     const model = this.pages[index] ?? this.pages[this.pages.length - 1];
     const page = this.newPage({
@@ -247,6 +247,8 @@ export class NotebookDoc {
       h: like.h ?? model?.h ?? 792,
       template: like.template ?? (model && !model.pdf ? model.template : 'ruled'),
       paper: like.paper ?? (model && !model.pdf ? model.paper : '#ffffff'),
+      ...(like.day ? { day: like.day } : {}),
+      ...(like.title ? { title: like.title } : {}),
     });
     this.apply([{ type: 'book', before: null, after: page }]);
     return page;

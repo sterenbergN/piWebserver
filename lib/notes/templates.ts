@@ -1,3 +1,4 @@
+import { worklogMarks } from '@/lib/worklog/layout';
 import { isDark, type TemplateId } from './items';
 
 // What's printed on the paper, as plain lines, dots and labels in points, so the same marks
@@ -27,6 +28,7 @@ export const TEMPLATES: { id: TemplateId; label: string }[] = [
   { id: 'music', label: 'Music' },
   { id: 'daily', label: 'Daily plan' },
   { id: 'weekly', label: 'Week' },
+  { id: 'worklog', label: 'Work log' },
 ];
 
 export const PAPER_COLORS: { color: string; label: string }[] = [
@@ -145,6 +147,7 @@ export function templateMarks(id: TemplateId, w: number, h: number): TemplateMar
       marks.labels.push({ x: middle + 8, y: top + 3 * row + 15, text: 'Notes', size: 10 });
       break;
     }
+    case 'worklog': worklogMarks(w, h, marks); break;
     default: break;
   }
   return marks;

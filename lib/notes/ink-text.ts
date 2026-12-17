@@ -1,7 +1,9 @@
 import { unpackPoints } from './geometry';
 import { findLines, lineKey, type InkStroke } from './handwriting';
 import { readerStatus, readLines } from './recognizer';
-import { pagesToRead, readInkText, readPageInk, saveInkText } from './store';
+import { splitWorklogInk } from '@/lib/worklog/ink';
+import { worklogLayout } from '@/lib/worklog/layout';
+import { pagesToRead, readBookItems, readInkText, readPageInk, saveInkText } from './store';
 
 // Reading handwriting in the background, so it can be searched. A page is read about a minute
 // after it was last written on, so a page being filled isn't read over and over. Only lines
@@ -65,17 +67,21 @@ async function work() {
   }
 }
 
-export async function readPage(userId: string, notebook: string, page: string) {
+/** Read what's new on a page. `urgent` goes ahead of the background queue: someone is waiting on it (the work log). */
+export async function readPage(userId: string, notebook: string, page: string, urgent = false) {
   const ink = await readPageInk(userId, notebook, page);
   const held = await readInkText(userId, notebook, page);
   if (held && held.pageSeq >= ink.seq) return;
-  const strokes: InkStroke[] = ink.strokes.map((stroke) => ({ id: stroke.id, pts: unpackPoints(stroke.p), width: stroke.width }));
+  let strokes: InkStroke[] = ink.strokes.map((stroke) => ({ id: stroke.id, pts: unpackPoints(stroke.p), width: stroke.width }));
+  // A work log page's ticks and strike-throughs aren't words: lib/worklog reads them itself.
+  const record = (await readBookItems(userId, notebook)).find((item) => item.id === page);
+  if (record?.kind === 'page' && record.template === 'worklog') strokes = splitWorklogInk(strokes, worklogLayout(record.w, record.h)).words;
   const stamps = new Map(ink.strokes.map((stroke) => [stroke.id, stroke.updatedAt]));
   const lines = findLines(strokes);
   const keys = lines.map((line) => lineKey(line, stamps));
   const known = new Map((held?.keys ?? []).map((key, i) => [key, held!.lines[i]?.text ?? '']));
   const fresh = lines.filter((_, i) => !known.has(keys[i]));
-  const texts = fresh.length ? await readLines(strokes, fresh) : [];
+  const texts = fresh.length ? await readLines(strokes, fresh, urgent) : [];
   const read = new Map(fresh.map((line, i) => [line, texts[i]]));
   const out = lines.map((line, i) => ({ text: known.get(keys[i]) ?? read.get(line) ?? '', box: roundBox(line.box) }));
   await saveInkText(userId, notebook, {

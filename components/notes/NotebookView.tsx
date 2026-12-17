@@ -18,13 +18,19 @@ import { RecordingBar, RecordingsPanel, useRecorder } from './Recorder';
 import { keepNewFile, newFileId, scheduleSync, syncNow, watchNews, watchSync, type SyncState } from './sync';
 import { TemplateGrid, PaperSwatches } from './TemplatePicker';
 import FeedbackLink from '@/components/tickets/FeedbackLink';
+import WorkLogDay from '@/components/worklog/WorkLogDay';
+import { localToday } from '@/lib/habits/dates';
 import { keepsTextFocus } from '@/lib/notes/fields';
 import { TEXT_FILLS } from '@/lib/notes/text-frame';
 
 // A notebook, full screen: the canvas (engine.ts), with the toolbar, tool settings and panels
 // around it. The canvas draws outside React and tells this what's changed through its events.
 
-type Panel = 'pages' | 'search' | 'export' | 'settings' | 'recordings' | 'add-page' | 'links-here' | null;
+type Panel = 'pages' | 'search' | 'export' | 'settings' | 'recordings' | 'add-page' | 'links-here' | 'worklog' | null;
+
+/** The work log day a page is for (lib/worklog): its own, or the day it was made. */
+const worklogDay = (page: PageRecord) => page.day ?? localToday(new Date(page.createdAt));
+const dayTitle = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** Where you were before following a link, to come back to. */
 export type Place = { notebook: string; page: string };
@@ -495,7 +501,9 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   };
 
   const addPage = (like: Partial<Pick<PageRecord, 'template' | 'paper' | 'w' | 'h'>> = {}) => {
-    const made = doc.addPage(here?.id ?? null, like);
+    // In the work log, a page added is for today (a second page when today's is full).
+    const today = info?.worklog ? localToday() : null;
+    const made = doc.addPage(here?.id ?? null, today ? { ...like, day: today, title: dayTitle(today) } : like);
     setPanel(null);
     setTimeout(() => engine?.goToPageId(made.id), 0);
     say(`Page ${doc.pages.findIndex((p) => p.id === made.id) + 1} of ${doc.pages.length}`);
@@ -742,6 +750,9 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
           {here?.questions?.filter((link) => untitled.includes(link.id)).map((link) => (
             <a key={link.id} className="nt-chip is-question" href={questionHref(link)} target="_blank" rel="noopener" title="Open the daily question"><Icon name="tests" /> {link.title}</a>
           ))}
+          {here?.template === 'worklog' && (
+            <button type="button" className="nt-chip" onClick={() => setPanel('worklog')} title="This day’s to-dos and log, read as text"><Icon name="list" /> Log</button>
+          )}
           <button type="button" className="nt-chip" onClick={() => setPanel('pages')} aria-label={`Page ${pageIndex + 1} of ${totalPages}. Open pages.`}>{pageIndex + 1} / {totalPages}</button>
           <button type="button" className="nt-chip" aria-label={chrome ? 'Hide the toolbar' : 'Show the toolbar'} aria-pressed={!chrome} onClick={() => setChrome((on) => !on)}><Icon name={chrome ? 'expand' : 'shrink'} /></button>
         </div>
@@ -796,6 +807,12 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
                     </button>
                   ))}
                 </div>
+              </>
+            )}
+            {panel === 'worklog' && here && (
+              <>
+                <div className="nt-sheet-head"><strong>Work log</strong><span className="nt-grow" /><button type="button" className="nt-icon-btn" aria-label="Close" onClick={() => setPanel(null)}><Icon name="x" /></button></div>
+                <div className="nt-sheet-body nt-worklog"><WorkLogDay date={worklogDay(here)} compact beforeLoad={syncNow} /></div>
               </>
             )}
             {panel === 'export' && <ExportPanel doc={doc} notebook={notebook} title={title} current={here} onClose={() => setPanel(null)} />}

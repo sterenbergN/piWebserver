@@ -66,12 +66,14 @@ export type Notebook = Synced & {
   size?: { w: number; h: number };
   /** Where working for the daily questions goes, made the first time it's needed. */
   daily?: boolean;
+  /** The work log: a page a day of to-dos and what got done when (lib/worklog). */
+  worklog?: boolean;
 };
 
 export type LibraryRecord = Folder | Notebook;
 
 export const TEMPLATE_IDS = [
-  'blank', 'ruled-narrow', 'ruled', 'ruled-wide', 'grid-small', 'grid', 'engineering', 'dots', 'isometric', 'cornell', 'checklist', 'music', 'daily', 'weekly',
+  'blank', 'ruled-narrow', 'ruled', 'ruled-wide', 'grid-small', 'grid', 'engineering', 'dots', 'isometric', 'cornell', 'checklist', 'music', 'daily', 'weekly', 'worklog',
 ] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 
@@ -92,6 +94,8 @@ export type PageRecord = Synced & {
   questions?: QuestionLink[];
   /** A page of a PDF underneath everything. `page` counts from 0. */
   pdf?: { file: string; page: number };
+  /** In the work log, the day (YYYY-MM-DD) this page is for. A day can run over several pages. */
+  day?: string;
 };
 
 /** Sound recorded while writing. Ink carries the time it was written, which is what links the two. */
@@ -260,6 +264,7 @@ export function cleanLibraryRecord(raw: unknown, now: number): LibraryRecord | n
     ...(isColor(r.paper) ? { paper: r.paper } : {}),
     ...(size ? { size } : {}),
     ...(r.daily === true ? { daily: true } : {}),
+    ...(r.worklog === true ? { worklog: true } : {}),
   };
 }
 
@@ -314,6 +319,7 @@ export function cleanBookRecord(raw: unknown, now: number): BookRecord | null {
     ...(tags.length ? { tags } : {}),
     ...(questions.length ? { questions } : {}),
     ...(pdf && isId(pdf.file) && finite(pdf.page) && pdf.page >= 0 ? { pdf: { file: pdf.file, page: Math.floor(pdf.page) } } : {}),
+    ...(typeof r.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.day) ? { day: r.day } : {}),
   };
 }
 
