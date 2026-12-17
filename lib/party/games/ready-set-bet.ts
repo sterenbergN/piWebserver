@@ -153,6 +153,29 @@ export function finishChances(race: Race, propId: PropId | null, rollouts = ODDS
 /** The starting line is always the same, so its chances are worked out once, closely. */
 const OPENING_ROLLOUTS = 60_000;
 const openingChances = new Map<string, ReturnType<typeof finishChances>>();
+/**
+ * At the start, horses rolled equally often with the same bonus (2/3, 4, 10 and 11/12; 5 and 9; 6 and 8)
+ * have exactly the same chances, so their sampled chances are averaged. Sampled apart, random noise had
+ * them paying up to 9% differently on the opening board ($1,950 vs $2,120 for a WIN).
+ */
+const ROLL_WEIGHT = HORSES.map((_, i) => ROLL_TABLE.filter((h) => h === i).length);
+const TWIN_GROUPS: string[][] = Object.values(
+  HORSES.reduce<Record<string, string[]>>((groups, h, i) => {
+    (groups[`${ROLL_WEIGHT[i]}:${BONUS[h]}`] ||= []).push(h);
+    return groups;
+  }, {}),
+);
+function evenOutTwins(c: ReturnType<typeof finishChances>): ReturnType<typeof finishChances> {
+  const even = (shares: Record<string, number>) => {
+    const out = { ...shares };
+    for (const group of TWIN_GROUPS) {
+      const mean = group.reduce((sum, h) => sum + shares[h], 0) / group.length;
+      for (const h of group) out[h] = mean;
+    }
+    return out;
+  };
+  return { win: even(c.win), place: even(c.place), show: even(c.show), propYes: c.propYes };
+}
 const atStart = (race: Race) => race.lastRollHorse === null && !race.finishers.length && HORSES.every((h) => !race.positions[h]);
 
 /** The live odds board: every bet's payout at the current price step. */
@@ -161,7 +184,7 @@ export function liveOdds(race: Race, propId: PropId | null, rollouts = ODDS_ROLL
   let c: ReturnType<typeof finishChances>;
   if (atStart(race) && rng === Math.random) {
     const key = propId ?? '';
-    if (!openingChances.has(key)) openingChances.set(key, finishChances(race, propId, OPENING_ROLLOUTS));
+    if (!openingChances.has(key)) openingChances.set(key, evenOutTwins(finishChances(race, propId, OPENING_ROLLOUTS)));
     c = openingChances.get(key)!;
   } else {
     c = finishChances(race, propId, rollouts, rng);

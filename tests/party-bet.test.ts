@@ -77,6 +77,12 @@ test('opening odds: horses as likely as each other pay the same, and no bet beat
   assert.equal(odds.step, 0);
   // 2/3, 4, 10 and 11/12 are each rolled 3 times in 36 with the same bonus: once 4 and 10 paid less.
   const longshots = ['2/3', '4', '10', '11/12'].map((h) => odds.horses[h][0]);
+  // Sampled apart, noise made them differ by up to 9% (about 1 run in 30), so twins are averaged: exactly equal now.
+  for (const [k, type] of rsb.BET_TYPES.entries()) {
+    for (const twins of [['2/3', '4', '10', '11/12'], ['5', '9'], ['6', '8']]) {
+      assert.equal(new Set(twins.map((h) => odds.horses[h][k])).size, 1, `${type} payouts for ${twins}: ${twins.map((h) => odds.horses[h][k])}`);
+    }
+  }
   assert.ok(Math.max(...longshots) / Math.min(...longshots) < 1.08, `long-shot WIN payouts ${longshots}`);
   const truth = rsb.finishChances(start, 'odd_win', 100_000);
   const evs: number[] = [];
