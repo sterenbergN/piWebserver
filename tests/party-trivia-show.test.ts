@@ -41,6 +41,22 @@ async function answer(s: GameState) {
   return q;
 }
 
+/**
+ * Skip the Killing Floor to its results. The mini-game is random, and skipping the Séance's memorize
+ * step goes to its question first, so one skip left this test in KILLING_FLOOR whenever it drew the Séance.
+ */
+async function skipKillingFloor(s: GameState) {
+  for (let i = 0; i < 3 && s.phase === 'KILLING_FLOOR'; i++) await act(s, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
+}
+
+test('a skipped Séance still reaches the Killing Floor results', async () => {
+  const s = await started(4);
+  s.gameData.killingFloorPlayers = ['p1', 'p2'];
+  T.startKillingFloor(s, 'memory');
+  await skipKillingFloor(s);
+  assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
+});
+
 test('each question is worth more than the last, and the TV and phones say how much', async () => {
   assert.deepEqual([1, 2, 7].map(T.questionStake), [500, 600, 1100]);
   const s = await started();
@@ -49,7 +65,7 @@ test('each question is worth more than the last, and the TV and phones say how m
   await answer(s);
   assert.equal(s.gameData.money.p0 - before, 500, 'question 1 pays $500');
   await act(s, 'host', { type: 'PROCEED_TO_KILLING_FLOOR' });
-  await act(s, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
+  await skipKillingFloor(s);
   assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
   await act(s, 'host', { type: 'NEXT_TRIVIA_ROUND' });
   assert.equal(s.phase, 'QUESTION');
