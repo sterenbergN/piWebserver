@@ -95,6 +95,8 @@ export interface GameState {
     rounds?: number;
     /** A host's own study questions are in play: what the room may know about them. */
     study?: { count: number; seconds: number };
+    /** Games this room has begun, so the rules moment on Start plays only the first time (see engine.ts). */
+    playedGames?: GameType[];
   };
   /** Whose AI access the room's games may use (who created it; see lib/party/clue-ai.ts). Never leaves the server. */
   aiOwner?: { key: string; who: { userId: string | null; isAdmin: boolean } };
