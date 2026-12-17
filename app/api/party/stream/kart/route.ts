@@ -1,14 +1,24 @@
 import { normalizeRoomCode } from '@/lib/party/engine';
 import { partyEmitter } from '@/lib/party/emitter';
-import { getKartSimulation, getKartSnapshot } from '@/lib/party/kart-physics';
+import { getKartSimulation } from '@/lib/party/kart-physics';
+import { recoverStrandedKartRace } from '@/lib/party/kart-recovery';
+import { KartTickFrame } from '@/lib/party/kart-wire';
 import { latestFrameStream } from '@/lib/party/sse';
 
 export const dynamic = 'force-dynamic';
+
+/**
+ * How long after connecting (or a new race starting) frames carry the roster. The stream only holds
+ * the newest frame, so the first one can be skipped; a client that never got it reconnects.
+ */
+const STATIC_STICKY_MS = 2000;
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
   const roomCode = normalizeRoomCode(url.searchParams.get('roomCode'));
   const role = url.searchParams.get('role') === 'player' ? 'player' : 'host';
+  // A phone's public id: telemetry isn't secret (the TV shows all of it), it just picks whose kart is sent in full
+  const playerId = (url.searchParams.get('pid') || '').slice(0, 64);
 
   if (!roomCode) {
     return new Response('Missing roomCode', { status: 400 });
@@ -19,11 +29,22 @@ export async function GET(request: Request) {
   let cleanup = () => {};
   const frames = latestFrameStream(() => cleanup());
 
-  // The sim serializes each tick once, so a room full of phones doesn't multiply the work
-  const onTick = (json: string, tickCount: number) => {
+  let staticUntil = Date.now() + STATIC_STICKY_MS;
+  let lastRaceId = '';
+  const textFor = (frame: KartTickFrame) => {
+    if (frame.raceId !== lastRaceId) {
+      lastRaceId = frame.raceId;
+      staticUntil = Date.now() + STATIC_STICKY_MS;
+    }
+    const withStatic = Date.now() < staticUntil;
+    return role === 'host' ? frame.host(withStatic) : frame.phone(playerId, withStatic);
+  };
+
+  // The sim serializes each tick once per role (and once per phone), however many screens watch
+  const onTick = (frame: KartTickFrame | string, tickCount: number) => {
     // Host TV gets full 30Hz stream; phones get 10Hz (every 3rd tick) to save mobile battery/bandwidth
     if (role === 'player' && tickCount % 3 !== 0) return;
-    frames.send(`data: ${json}\n\n`);
+    frames.send(`data: ${typeof frame === 'string' ? frame : textFor(frame)}\n\n`);
   };
 
   const heartbeat = setInterval(() => frames.keepAlive(), 15000);
@@ -37,7 +58,12 @@ export async function GET(request: Request) {
   request.signal.addEventListener('abort', () => cleanup());
 
   const currentSim = getKartSimulation(roomCode);
-  if (currentSim) frames.send(`data: ${JSON.stringify(getKartSnapshot(currentSim))}\n\n`);
+  if (currentSim) {
+    frames.send(`data: ${textFor(new KartTickFrame(currentSim))}\n\n`);
+  } else {
+    // The TV reconnects after a server restart: a room left racing with no race running gets one
+    recoverStrandedKartRace(roomCode);
+  }
 
   return new Response(frames.stream, {
     headers: {

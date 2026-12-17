@@ -4,13 +4,16 @@ import { bumpStat } from '../awards';
 import { emitStateUpdate } from '../emitter';
 import { waitingFor } from '../presence';
 import { KART_TRACKS, TRACK_LIST, TrackId } from '../kart-tracks';
+import { defaultKartLaps } from '../kart-shared';
 import {
   ChaosEffect,
   KartRaceSim,
   KartSpeedClass,
   KartItemsMode,
   KartBotLevel,
+  KartBotEntry,
   buildKartRacers,
+  pickBotRoster,
   createKartSimulation,
   forceStartCountdown,
   getKartSimulation,
@@ -109,7 +112,8 @@ function getKartConfig(state: GameState) {
   const itemsMode: KartItemsMode = gd.itemsMode === 'frantic' || gd.itemsMode === 'shells-only' || gd.itemsMode === 'pure'
     ? gd.itemsMode
     : 'normal';
-  const laps = gd.laps === 2 || gd.laps === 5 ? gd.laps : 3;
+  // Unless the host picked, short races at the slow classes and three laps at the fast ones
+  const laps = gd.laps === 2 || gd.laps === 3 || gd.laps === 5 ? gd.laps : defaultKartLaps(speedClass);
   const botLevel: KartBotLevel = gd.botLevel === 'chill' || gd.botLevel === 'mean' ? gd.botLevel : 'normal';
   return { format, totalRaces, heatSize, aiBots, speedClass, itemsMode, laps, botLevel };
 }
@@ -277,11 +281,21 @@ function chooseWinningTrack(state: GameState): TrackId {
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
-function launchRace(state: GameState, trackId: TrackId) {
+/** The bots for the whole Grand Prix or tournament (one roster, so their points add up by name). */
+function botRoster(state: GameState): KartBotEntry[] {
+  const gd = state.gameData;
+  if (!Array.isArray(gd.botRoster) || gd.botRoster.length === 0) {
+    gd.botRoster = pickBotRoster(activeRoomPlayers(state).map((pid) => state.players[pid]));
+  }
+  return gd.botRoster;
+}
+
+/** `restart`: the same race again on the same track, after a server restart lost it. */
+function launchRace(state: GameState, trackId: TrackId, restart = false) {
   const cfg = getKartConfig(state);
   state.phase = 'RACING';
   state.gameData.currentTrackId = trackId;
-  state.gameData.playedTracks = [...(state.gameData.playedTracks || []), trackId];
+  if (!restart) state.gameData.playedTracks = [...(state.gameData.playedTracks || []), trackId];
 
   const activeRacerIds: string[] = state.gameData.activeRacers || activeRoomPlayers(state).slice(0, 8);
   const humanPlayers = activeRacerIds
@@ -302,7 +316,7 @@ function launchRace(state: GameState, trackId: TrackId) {
 
   // Bots fill out the grid so a two-player heat still has a pack to fight through
   const targetGridSize = Math.max(humanPlayers.length, cfg.format === 'tournament' ? Math.max(cfg.heatSize, 6) : 8);
-  const racers = buildKartRacers(humanPlayers, cfg.aiBots, targetGridSize);
+  const racers = buildKartRacers(humanPlayers, cfg.aiBots, targetGridSize, botRoster(state));
   const track = KART_TRACKS[trackId] || KART_TRACKS['sunny-circuit'];
   const raceId = `${state.roomCode}_R${state.gameData.raceNumber}_${Date.now()}`;
 
@@ -327,11 +341,13 @@ function launchRace(state: GameState, trackId: TrackId) {
   startKartSimulationLoop(sim);
   const initialSnapshot = getKartSnapshot(sim);
 
-  openAudienceVote(state, {
-    key: `kart-race-${state.gameData.raceNumber}`,
-    prompt: `Who wins ${String(state.gameData.activeHeatName).replace(/^🏆\s*/u, '')}?`,
-    choices: humanPlayers.map((p) => ({ id: p.id, label: `${p.avatar || '🏎️'} ${p.name}` })),
-  });
+  if (!restart) {
+    openAudienceVote(state, {
+      key: `kart-race-${state.gameData.raceNumber}`,
+      prompt: `Who wins ${String(state.gameData.activeHeatName).replace(/^🏆\s*/u, '')}?`,
+      choices: humanPlayers.map((p) => ({ id: p.id, label: `${p.avatar || '🏎️'} ${p.name}` })),
+    });
+  }
 
   state.hostData = {
     phase: 'RACING',
@@ -346,6 +362,8 @@ function launchRace(state: GameState, trackId: TrackId) {
     trackId: track.id,
     trackName: track.name,
     trackEmoji: track.emoji,
+    laps: cfg.laps,
+    restarted: restart || undefined,
     activeRacers: activeRacerIds,
     initialSnapshot,
   };
@@ -391,7 +409,7 @@ function buildRaceHighlights(
     detail: (n: number) => string;
   }[] = [
     { emoji: '💨', label: 'Drift King', map: sim.stats.drifts, detail: (n) => `${n} drift${n === 1 ? '' : 's'}` },
-    { emoji: '🎯', label: 'Shell Sniper', map: sim.stats.hits, detail: (n) => `${n} hit${n === 1 ? '' : 's'}` },
+    { emoji: '🎯', label: 'Sharpshooter', map: sim.stats.hits, detail: (n) => `${n} hit${n === 1 ? '' : 's'}` },
     { emoji: '🪙', label: 'Coin Magnet', map: sim.stats.coinsCollected, detail: (n) => `${n} coin${n === 1 ? '' : 's'}` },
     { emoji: '🤸', label: 'Stunt Pro', map: sim.stats.tricks, detail: (n) => `${n} trick${n === 1 ? '' : 's'}` },
   ];
@@ -642,6 +660,7 @@ export const kartClashLogic = {
       raceNumber: 0,
       playedTracks: [],
       botScores: {},
+      botRoster: pickBotRoster(players.map((pid) => state.players[pid])),
       stats: state.gameData?.stats || {},
     };
 
@@ -657,6 +676,19 @@ export const kartClashLogic = {
 
   processAction: async (state: GameState, playerId: string, action: any) => {
     const isHost = playerId === state.hostId;
+
+    // A server restart loses the race (it lives in memory) but the room is saved as RACING. Any
+    // race action finds that out and runs the race again rather than leaving everyone stranded.
+    if (
+      state.phase === 'RACING' &&
+      !getKartSimulation(state.roomCode) &&
+      action.type !== 'FINISH_KART_RACE' &&
+      action.type !== 'END_TOURNAMENT' &&
+      KART_TRACKS[state.gameData?.currentTrackId as TrackId]
+    ) {
+      launchRace(state, state.gameData.currentTrackId, true);
+      if (action.type === 'RECOVER_KART_RACE') return;
+    }
 
     switch (action.type) {
       case 'SET_KART_CONFIG': {

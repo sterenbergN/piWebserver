@@ -2532,3 +2532,22 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .cc-summary.compact .cc-summary-head { font-size: 0.95rem; }
 .cc-ai.compact { font-size: 0.9rem; }
 .cc-history.compact table { font-size: 0.82rem; }
+
+/* ===== Kart Clash (wave 1) ===== */
+/* The race sidebar is read from a couch: sizes follow the screen height, not 0.75rem */
+.kart-race-root { grid-template-columns: minmax(0, 1fr) clamp(260px, 21vw, 440px); }
+.kart-side-tv { gap: 0.8vh; padding: 1vh 0.8vh; }
+.kart-side-tv .kart-side-card { padding: 0.7vh 0.8vh; }
+.kart-tv-track { font-weight: 900; font-size: max(1rem, 2.2vh); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kart-tv-lapline { display: flex; justify-content: space-between; align-items: baseline; font-weight: 800; font-size: max(0.85rem, 1.8vh); color: #94a3b8; margin-top: 0.2vh; }
+.kart-tv-clock { font-family: monospace; font-size: max(1.05rem, 2.4vh); color: #f8fafc; }
+.kart-side-tv .kart-rank-row { font-size: max(0.85rem, 2vh); grid-template-columns: 1.4em 1.5em minmax(0, 1fr) auto; gap: 0.3em; padding: 0.25vh 0.4em; }
+.kart-side-tv .kart-feed-ticker { font-size: max(0.8rem, 1.7vh); padding: 0.6vh 0.6em; }
+.kart-tv-fastest { display: flex; justify-content: space-between; gap: 0.4rem; font-weight: 800; font-size: max(0.8rem, 1.7vh); }
+.kart-side-tv .kart-side-btn { font-size: max(0.78rem, 1.5vh); padding: 0.6vh 0.3em; }
+.kart-tv-soundtap { background: #facc15; color: #000; flex: none; }
+.kart-tv-drawer-toggle { flex: none; opacity: 0.75; }
+.kart-tv-drawer { display: flex; flex-direction: column; gap: 0.5vh; padding: 0.7vh 0.8vh; border-radius: 12px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.12); animation: kartFade 200ms ease; }
+.kart-tv-drawer-label { font-size: max(0.7rem, 1.3vh); font-weight: 900; letter-spacing: 0.08em; text-transform: uppercase; color: #94a3b8; }
+.kart-side-tv .kart-voice-select { font-size: max(0.78rem, 1.5vh); }
+@media (max-width: 760px) { .kart-race-root { grid-template-columns: minmax(0, 1fr); } }

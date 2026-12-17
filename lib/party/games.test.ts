@@ -2165,7 +2165,7 @@ test('Kart Clash Stage 1: coin spawns across all 6 tracks, collection, top speed
 
 test('Kart Clash Stage 1: drift hop, drift_tier events, countdown launchRev, slipstream event, and highlights', async () => {
   const { KART_STAT_BARS, DRIFT_TIER_LABELS } = await import('./kart-shared');
-  assert.equal(DRIFT_TIER_LABELS[3], 'ULTRA TURBO');
+  assert.equal(DRIFT_TIER_LABELS[3], 'NOVA BOOST');
   assert.equal(KART_STAT_BARS.rocket.speed, 5);
   assert.equal(KART_STAT_BARS.bruiser.weight, 5);
 
