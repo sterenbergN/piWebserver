@@ -61,9 +61,17 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'bracket-battles':
+      // Entries carry an opaque key, never their author, until a match is decided.
       if (phase === 'MATCH_RESULT') {
         out.winner = hd.winner;
+        out.loser = hd.loser;
+        out.winnerAuthor = hd.winnerAuthor;
+        out.loserAuthor = hd.loserAuthor;
         out.votes = hd.votes;
+      } else if (phase === 'CHAMPION') {
+        out.champion = hd.champion;
+        out.championAuthor = hd.championAuthor;
+        out.predictors = hd.predictors;
       }
       break;
     case 'ready-set-bet':

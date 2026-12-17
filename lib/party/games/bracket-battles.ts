@@ -4,11 +4,34 @@ import { getRandomPrompts } from '../prompts';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
 
-const BOT_ANSWERS = [
-  "A potato", "My mom", "Nothing at all", "Just a guy named Greg",
-  "A very angry goose", "Taxes", "A wet sock", "The lingering feeling of dread",
-  "Beans", "A single slice of cheese", "Shrek", "The entire internet"
-];
+// Bracket Battles: everyone answers a prompt (two players share each prompt), the answers go into a
+// knockout bracket sized to the room (2, 4, 8 or 16 slots; empty slots are byes, never bot answers),
+// everyone predicts the champion, then the room votes match by match until one answer is left.
+//
+// Answers are known by an opaque entry key (E0, E1…) everywhere the TV or a phone can see, and votes
+// name a slot ('a'/'b') of the match on screen, so nobody learns who wrote what before the reveal.
+// Each answer keeps the prompt it was written for and is shown with it in every round.
+
+/** A phone sends its running tap count about twice a second; more than this in a 5 s mash is a script. */
+export const MAX_TIEBREAK_TAPS = 150;
+const SLOTS = ['a', 'b'] as const;
+type Slot = (typeof SLOTS)[number];
+
+export type BracketEntry = { key: string; answer: string; prompt: string };
+export type BracketMatch = {
+  id: number;
+  answer1: BracketEntry | null;
+  answer2: BracketEntry | null;
+  winnerKey: string | null;
+  resolved: boolean;
+  /** Round one slot with nobody against it: the entry goes straight through. */
+  bye?: boolean;
+  /** An author left: the other entry went through without a vote. */
+  walkover?: boolean;
+};
+
+const ORACLE_POINTS = 750;
+const POINTS_PER_VOTE = 100;
 
 function shuffle<T>(array: T[]): T[] {
   for (let i = array.length - 1; i > 0; i--) {
@@ -18,34 +41,79 @@ function shuffle<T>(array: T[]): T[] {
   return array;
 }
 
+const seated = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
+const authorOf = (state: GameState, entry: BracketEntry | null | undefined): string | undefined =>
+  entry ? state.gameData.authors?.[entry.key] : undefined;
+const authorGone = (state: GameState, entry: BracketEntry) => {
+  const pid = authorOf(state, entry);
+  return !pid || !state.players[pid] || !!state.players[pid].left;
+};
+
+/** Smallest bracket that holds everyone: 4 slots for 3–4 players, 8 for 5–8, 16 for 9–16. */
+export function bracketSizeFor(entries: number): number {
+  if (entries <= 2) return 2;
+  if (entries <= 4) return 4;
+  if (entries <= 8) return 8;
+  return 16;
+}
+
+/** Matches in each round, first round first: a match's round is found from its index. */
+function roundOf(size: number, matchId: number): { matches: number; index: number } {
+  let offset = 0;
+  let count = size / 2;
+  let index = 0;
+  while (matchId >= offset + count && count > 1) {
+    offset += count;
+    count /= 2;
+    index++;
+  }
+  return { matches: count, index };
+}
+
+export function roundLabel(size: number, matchId: number): string {
+  const { matches } = roundOf(size, matchId);
+  if (matches === 1) return '🏆 The Final';
+  if (matches === 2) return 'Semi-Finals';
+  if (matches === 4) return 'Quarter-Finals';
+  return 'Round of 16';
+}
+
+/** Points for winning a match: 1,250 in the final, 750 in a semi-final, 500 before that. */
+export function matchPoints(size: number, matchId: number): number {
+  const { matches } = roundOf(size, matchId);
+  return matches === 1 ? 1250 : matches === 2 ? 750 : 500;
+}
+
 // Players who wrote an answer in this match sit it out; everyone else votes.
-function matchVoters(state: GameState, match: any): string[] {
-  const ids = [match.answer1?.id, match.answer2?.id];
-  return state.playerOrder.filter((pid) => !ids.includes(pid));
+function matchVoters(state: GameState, match: BracketMatch): string[] {
+  const authors = [authorOf(state, match.answer1), authorOf(state, match.answer2)];
+  return seated(state).filter((pid) => !authors.includes(pid));
+}
+
+/** Send the winner on to its next match (match i feeds match floor(i/2) + size/2). */
+function advance(state: GameState, matchId: number, winner: BracketEntry) {
+  const size = state.gameData.bracketSize;
+  if (matchId >= size - 2) return; // the final
+  const next = state.gameData.bracket[Math.floor(matchId / 2) + size / 2];
+  if (matchId % 2 === 0) next.answer1 = winner;
+  else next.answer2 = winner;
 }
 
 export const bracketBattlesLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
 
-    const bracketSize = state.playerOrder.length <= 8 ? 8 : 16;
-    const promptsNeeded = Math.ceil(bracketSize / 2) + 10;
-    const prompts = await getRandomPrompts('bracket-battles', promptsNeeded, state.settings?.packs, state);
-    
+    // Players are paired in this order: the two who share a prompt meet in round one.
+    const pairOrder = shuffle(seated(state));
+    const prompts = await getRandomPrompts('bracket-battles', Math.ceil(pairOrder.length / 2), state.settings?.packs, state);
+    const playerPrompts: Record<string, string> = {};
+    pairOrder.forEach((pid, i) => { playerPrompts[pid] = prompts[Math.floor(i / 2)] ?? prompts[0]; });
+
     state.phase = 'PROMPTING';
     const timerDuration = 60;
-    
-    const playerPrompts: Record<string, string> = {};
-    const shuffledPlayers = shuffle([...state.playerOrder]);
-    
-    for (let i = 0; i < shuffledPlayers.length; i++) {
-      const promptIndex = Math.floor(i / 2);
-      playerPrompts[shuffledPlayers[i]] = prompts[promptIndex];
-    }
-    
     state.hostData = {
       message: 'Check your devices!',
-      subMessage: 'Everyone write an answer to your unique prompt:',
+      subMessage: 'Everyone write an answer to your prompt. Two of you share each one: beat your rival!',
       timerStart: Date.now(),
       timerDuration,
       autoAdvanceAt: Date.now() + timerDuration * 1000,
@@ -53,70 +121,61 @@ export const bracketBattlesLogic = {
     };
 
     state.gameData = {
+      ...state.gameData,
       prompts,
-      nextPromptIndex: Math.ceil(bracketSize / 2),
       playerPrompts,
-      // Players are paired in this order: the two who share a prompt meet in round one.
-      pairOrder: shuffledPlayers,
+      pairOrder,
       answers: {}, // playerId -> answer
-      predictions: {}, // playerId -> matchNodeId
-      bracketSize,
-      bracket: [], // Array of match nodes
+      predictions: {}, // playerId -> entry key
+      authors: {}, // entry key -> playerId
+      bracketSize: 0,
+      bracket: [] as BracketMatch[],
       currentMatchId: null,
-      votes: {}, // playerId -> votedForAnswerId
+      slots: [] as string[], // entry keys of the current match, in slot order a, b
+      votes: {}, // playerId -> entry key
     };
 
-    for (const pid of state.playerOrder) {
-      state.playerData[pid] = {
-        phase: 'PROMPTING',
-        prompt: playerPrompts[pid],
-      };
+    for (const pid of pairOrder) {
+      state.playerData[pid] = { phase: 'PROMPTING', prompt: playerPrompts[pid] };
     }
   },
 
   processAction: async (state: GameState, playerId: string, action: any) => {
     switch (action.type) {
       case 'SUBMIT_ANSWER': {
-        if (state.phase !== 'PROMPTING') return;
+        if (state.phase !== 'PROMPTING' || !state.players[playerId]) return;
         const answer = typeof action.answer === 'string' ? action.answer.trim() : '';
         if (!answer || state.gameData.answers[playerId]) return;
         state.gameData.answers[playerId] = answer;
-        state.playerData[playerId].phase = 'WAITING';
-        
-        // Check if all connected players answered
-        const targets = waitingFor(state, state.playerOrder);
-        if (targets.every((pid) => state.gameData.answers[pid])) {
-          for (const pid of state.playerOrder) {
-            if (!state.gameData.answers[pid]) state.gameData.answers[pid] = 'Too slow!';
-          }
-          setupBracketAndPredictions(state);
-        }
+        state.playerData[playerId] = {
+          phase: 'WAITING',
+          message: 'Answer locked in! Waiting for everyone else…',
+          myAnswer: answer,
+          myPrompt: state.gameData.playerPrompts[playerId],
+        };
+        if (everyoneAnswered(state)) setupBracketAndPredictions(state);
         break;
       }
-      
+
       case 'FORCE_PREDICTION': {
         if (state.phase !== 'PROMPTING') return;
-        // Fill in missing answers
-        for (const pid of state.playerOrder) {
-          if (!state.gameData.answers[pid]) {
-            state.gameData.answers[pid] = "Too slow!";
-          }
-        }
         setupBracketAndPredictions(state);
         break;
       }
 
       case 'SUBMIT_PREDICTION': {
-        if (state.phase !== 'PREDICTION') return;
-        const entryIds = (state.hostData.entries || []).map((e: any) => e.id);
-        if (!entryIds.includes(action.predictionId)) return;
-        state.gameData.predictions[playerId] = action.predictionId;
-        state.playerData[playerId].phase = 'WAITING';
-        
-        const targets = waitingFor(state, state.playerOrder);
-        if (targets.every((pid) => state.gameData.predictions[pid])) {
-          startNextMatch(state);
-        }
+        if (state.phase !== 'PREDICTION' || !state.players[playerId]) return;
+        const key = String(action.key ?? '');
+        if (!state.gameData.authors[key]) return;
+        state.gameData.predictions[playerId] = key;
+        const picked = findEntry(state, key);
+        state.playerData[playerId] = {
+          phase: 'WAITING',
+          message: 'Prediction locked in! The matches start soon.',
+          predicted: picked,
+          ...ownAnswer(state, playerId),
+        };
+        if (everyonePredicted(state)) startNextMatch(state);
         break;
       }
 
@@ -128,15 +187,13 @@ export const bracketBattlesLogic = {
 
       case 'SUBMIT_VOTE': {
         if (state.phase !== 'MATCHUP') return;
-        const match = state.gameData.bracket[state.gameData.currentMatchId];
-        const voters = matchVoters(state, match);
-        if (!voters.includes(playerId)) return;
-        if (action.voteId !== match.answer1.id && action.voteId !== match.answer2.id) return;
-        state.gameData.votes[playerId] = action.voteId;
-        const targetVoters = waitingFor(state, voters);
-        if (targetVoters.every((pid) => state.gameData.votes[pid])) {
-          resolveMatch(state);
-        }
+        const match: BracketMatch = state.gameData.bracket[state.gameData.currentMatchId];
+        if (!matchVoters(state, match).includes(playerId)) return;
+        const slot = SLOTS.indexOf(action.slot as Slot);
+        if (slot < 0) return;
+        state.gameData.votes[playerId] = state.gameData.slots[slot];
+        if (state.playerData[playerId]) state.playerData[playerId].voted = SLOTS[slot];
+        checkVotesDone(state);
         break;
       }
 
@@ -147,9 +204,14 @@ export const bracketBattlesLogic = {
       }
 
       case 'SUBMIT_TIEBREAKER': {
+        // Phones count their own taps and send the running total about twice a second (one room
+        // write per tap flooded the Pi's SD card). Keep the highest total each voter has sent.
         if (state.phase !== 'TIEBREAKER' || !state.gameData.votes[playerId]) return;
-        state.gameData.tiebreakerTaps = state.gameData.tiebreakerTaps || {};
-        state.gameData.tiebreakerTaps[playerId] = (state.gameData.tiebreakerTaps[playerId] || 0) + 1;
+        const taps = (state.gameData.tiebreakerTaps ||= {});
+        const prev = taps[playerId] || 0;
+        const sent = action.taps === undefined ? prev + 1 : Math.floor(Number(action.taps));
+        if (!Number.isFinite(sent) || sent <= prev) return;
+        taps[playerId] = Math.min(sent, MAX_TIEBREAK_TAPS);
         break;
       }
 
@@ -164,63 +226,122 @@ export const bracketBattlesLogic = {
         startNextMatch(state);
         break;
       }
+
+      case 'FINISH_BRACKET': {
+        if (state.phase !== 'CHAMPION') return;
+        endBracketGame(state);
+        break;
+      }
     }
-  }
+  },
+
+  onPlayerLeft: (state: GameState, playerId: string) => {
+    switch (state.phase) {
+      case 'PROMPTING':
+        if (everyoneAnswered(state)) setupBracketAndPredictions(state);
+        return;
+      case 'PREDICTION':
+        if (everyonePredicted(state)) startNextMatch(state);
+        return;
+      case 'MATCHUP':
+      case 'TIEBREAKER': {
+        const match: BracketMatch = state.gameData.bracket[state.gameData.currentMatchId];
+        const [a1, a2] = [authorOf(state, match.answer1), authorOf(state, match.answer2)];
+        if (playerId === a1 || playerId === a2) {
+          // An author walked out mid-match: the other answer goes through.
+          closeAudienceVote(state, `bracket-${match.id}`);
+          walkover(state, match);
+          startNextMatch(state);
+        } else if (state.phase === 'MATCHUP') {
+          checkVotesDone(state);
+        }
+        return;
+      }
+    }
+  },
 };
 
+function everyoneAnswered(state: GameState) {
+  return waitingFor(state, seated(state)).every((pid) => state.gameData.answers[pid]);
+}
+
+function everyonePredicted(state: GameState) {
+  return waitingFor(state, seated(state)).every((pid) => state.gameData.predictions[pid]);
+}
+
+function checkVotesDone(state: GameState) {
+  const match: BracketMatch = state.gameData.bracket[state.gameData.currentMatchId];
+  if (waitingFor(state, matchVoters(state, match)).every((pid) => state.gameData.votes[pid])) resolveMatch(state);
+}
+
+function findEntry(state: GameState, key: string): BracketEntry | null {
+  for (const m of state.gameData.bracket as BracketMatch[]) {
+    if (m.answer1?.key === key) return m.answer1;
+    if (m.answer2?.key === key) return m.answer2;
+  }
+  return null;
+}
+
+/** A player's own answer for their waiting screen (their own, so no secret). */
+function ownAnswer(state: GameState, pid: string) {
+  const myAnswer = state.gameData.answers?.[pid];
+  return myAnswer ? { myAnswer, myPrompt: state.gameData.playerPrompts?.[pid] } : {};
+}
+
 function setupBracketAndPredictions(state: GameState) {
+  const gd = state.gameData;
+  // Only answers from players still here go in: a missing answer is out, not a "Too slow!" entry.
+  const answered: string[] = gd.pairOrder.filter((pid: string) => gd.answers[pid] && state.players[pid] && !state.players[pid].left);
+  if (answered.length < 2) {
+    state.phase = 'FINAL_RESULTS';
+    state.audienceVote = null;
+    state.hostData = { message: 'Not enough answers for a bracket!' };
+    for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
+    return;
+  }
+  const size = bracketSizeFor(answered.length);
+
+  // Round one pairs the two players who answered the same prompt. The bracket needs exactly
+  // (players − size/2) full matches; everyone else gets a bye.
+  const full: string[][] = [];
+  const singles: string[] = [];
+  for (let i = 0; i < gd.pairOrder.length; i += 2) {
+    const members = [gd.pairOrder[i], gd.pairOrder[i + 1]].filter((pid) => pid && answered.includes(pid));
+    if (members.length === 2) full.push(members);
+    else singles.push(...members);
+  }
+  const needFull = answered.length - size / 2;
+  shuffle(full);
+  while (full.length > needFull) singles.push(...full.pop()!);
+  shuffle(singles);
+  while (full.length < needFull) full.push([singles.pop()!, singles.pop()!]);
+
+  // Entry keys are handed out in a shuffled order so they say nothing about who wrote what.
+  const authors: Record<string, string> = {};
+  const keyOf: Record<string, string> = {};
+  shuffle([...answered]).forEach((pid, i) => { authors[`E${i}`] = pid; keyOf[pid] = `E${i}`; });
+  const entry = (pid: string): BracketEntry => ({ key: keyOf[pid], answer: gd.answers[pid], prompt: gd.playerPrompts[pid] });
+
+  const bracket: BracketMatch[] = Array.from({ length: size - 1 }, (_, id) => ({ id, answer1: null, answer2: null, winnerKey: null, resolved: false }));
+  gd.bracket = bracket;
+  gd.bracketSize = size;
+  gd.authors = authors;
+
+  const roundOne = shuffle([...full.map((pair) => shuffle(pair)), ...singles.map((pid) => [pid])]);
+  roundOne.forEach((pids, i) => {
+    bracket[i].answer1 = entry(pids[0]);
+    if (pids[1]) {
+      bracket[i].answer2 = entry(pids[1]);
+    } else {
+      bracket[i].bye = true;
+      bracket[i].resolved = true;
+      bracket[i].winnerKey = bracket[i].answer1!.key;
+      advance(state, i, bracket[i].answer1!);
+    }
+  });
+
+  const entries = Object.keys(authors).map((key) => findEntry(state, key)!);
   state.phase = 'PREDICTION';
-  const size = state.gameData.bracketSize; // 8 or 16
-  
-  // Round one pairs the two players who answered the same prompt; an odd
-  // player out and the remaining slots are filled with bot answers.
-  const shuffledBots = shuffle([...BOT_ANSWERS]);
-  let botIdx = 0;
-  const bot = () => {
-    const entry = { id: `bot-${botIdx}`, answer: shuffledBots[botIdx % shuffledBots.length], isBot: true };
-    botIdx++;
-    return entry;
-  };
-  const order: string[] = (state.gameData.pairOrder || state.playerOrder).filter((pid: string) => state.players[pid]);
-  const player = (pid: string | undefined) =>
-    pid ? { id: pid, answer: state.gameData.answers[pid] || 'Too slow!', isBot: false } : bot();
-  const pairs = Array.from({ length: size / 2 }, (_, i) => ({
-    entries: [player(order[i * 2]), player(order[i * 2 + 1])],
-    prompt: state.gameData.prompts[i] as string,
-  }));
-  shuffle(pairs);
-  const entries = pairs.flatMap((p) => p.entries);
-
-  // Build bracket tree. 
-  // Node IDs:
-  // For 8 items: 
-  // QF: 0,1,2,3
-  // SF: 4,5
-  // F: 6
-  // Match `i` feeds into math `Math.floor(i/2) + (size/2)`
-  
-  const bracket: any[] = [];
-  const numMatches = size - 1; // 7 or 15
-  for (let i = 0; i < numMatches; i++) {
-    bracket.push({
-      id: i,
-      answer1: null as any,
-      answer2: null as any,
-      winnerId: null as string | null,
-      prompt: null as string | null,
-      resolved: false
-    });
-  }
-
-  // Populate first round
-  for (let i = 0; i < size / 2; i++) {
-    [bracket[i].answer1, bracket[i].answer2] = pairs[i].entries;
-    bracket[i].prompt = pairs[i].prompt;
-  }
-
-  state.gameData.bracket = bracket;
-
-  // Give predictions
   state.hostData = {
     message: 'The Bracket is set!',
     subMessage: 'Look at your device and predict the champion!',
@@ -234,57 +355,55 @@ function setupBracketAndPredictions(state: GameState) {
   };
 
   for (const pid of state.playerOrder) {
-    state.playerData[pid] = {
-      phase: 'PREDICTION',
-      entries,
-    };
+    state.playerData[pid] = { phase: 'PREDICTION', entries };
   }
 }
 
+function walkover(state: GameState, match: BracketMatch) {
+  const gone1 = authorGone(state, match.answer1!);
+  const gone2 = authorGone(state, match.answer2!);
+  const winner = gone1 && !gone2 ? match.answer2! : !gone1 && gone2 ? match.answer1! : shuffle([match.answer1!, match.answer2!])[0];
+  match.resolved = true;
+  match.walkover = true;
+  match.winnerKey = winner.key;
+  advance(state, match.id, winner);
+}
+
 function startNextMatch(state: GameState) {
-  const bracket = state.gameData.bracket;
-  // Find first unresolved match where both answers are ready
-  let nextMatchIdx = -1;
-  for (let i = 0; i < bracket.length; i++) {
-    if (!bracket[i].resolved && bracket[i].answer1 && bracket[i].answer2) {
-      nextMatchIdx = i;
-      break;
+  const bracket: BracketMatch[] = state.gameData.bracket;
+  for (;;) {
+    const match = bracket.find((m) => !m.resolved && m.answer1 && m.answer2);
+    if (!match) return startChampion(state);
+    // A match with a departed author goes through without a vote.
+    if (authorGone(state, match.answer1!) || authorGone(state, match.answer2!)) {
+      walkover(state, match);
+      continue;
     }
+    return showMatch(state, match);
   }
+}
 
-  if (nextMatchIdx === -1) {
-    endBracketGame(state);
-    return;
-  }
-
+function showMatch(state: GameState, match: BracketMatch) {
+  const gd = state.gameData;
   state.phase = 'MATCHUP';
-  state.gameData.currentMatchId = nextMatchIdx;
-  state.gameData.votes = {};
+  gd.currentMatchId = match.id;
+  gd.votes = {};
+  gd.tiebreakerTaps = {};
 
-  const match = bracket[nextMatchIdx];
-
-  if (!match.prompt) {
-     match.prompt = state.gameData.prompts[state.gameData.nextPromptIndex] || "Which of these is simply greater?";
-     state.gameData.nextPromptIndex++;
-  }
-
-  // Randomize ordering on screen
-  const answers = shuffle([match.answer1, match.answer2]);
-
-  let roundName = 'Round';
-  const size = state.gameData.bracketSize;
-  const numMatches = size - 1;
-  if (nextMatchIdx === numMatches - 1) roundName = 'The Championship Phase!';
-  else if (nextMatchIdx >= numMatches - 3) roundName = 'Semi-Finals';
-  else if (nextMatchIdx >= size / 2) roundName = 'Quarter-Finals';
+  // Random sides on screen; votes name the side.
+  const order = shuffle([match.answer1!, match.answer2!]);
+  gd.slots = order.map((e) => e.key);
+  const answers = order.map((e, i) => ({ slot: SLOTS[i], answer: e.answer, prompt: e.prompt }));
+  const samePrompt = order[0].prompt === order[1].prompt ? order[0].prompt : null;
+  const label = roundLabel(gd.bracketSize, match.id);
 
   state.hostData = {
-    message: roundName,
-    matchId: nextMatchIdx,
-    prompt: match.prompt,
+    message: label,
+    matchId: match.id,
+    prompt: samePrompt,
     answers,
-    bracketSize: size,
-    bracket,
+    bracketSize: gd.bracketSize,
+    bracket: gd.bracket,
     timerStart: Date.now(),
     timerDuration: 15,
     autoAdvanceAt: Date.now() + 15_000,
@@ -292,159 +411,164 @@ function startNextMatch(state: GameState) {
   };
 
   openAudienceVote(state, {
-    key: `bracket-${nextMatchIdx}`,
-    prompt: match.prompt,
-    choices: answers.map((a: any) => ({ id: a.id, label: a.answer })),
+    key: `bracket-${match.id}`,
+    prompt: samePrompt || 'Which answer should go through?',
+    choices: answers.map((a) => ({ id: a.slot, label: a.answer })),
   });
 
-  const voters = matchVoters(state, match);
+  const authors = [authorOf(state, match.answer1), authorOf(state, match.answer2)];
   for (const pid of state.playerOrder) {
-    if (!voters.includes(pid)) {
-      state.playerData[pid] = { phase: 'WAITING', message: 'Your answer is on screen! Let the crowd decide.' };
-      continue;
-    }
-    state.playerData[pid] = {
-      phase: 'MATCHUP',
-      matchId: nextMatchIdx,
-      prompt: match.prompt,
-      answers,
-    };
+    state.playerData[pid] = authors.includes(pid)
+      ? { phase: 'WAITING', message: 'Your answer is on screen now! Let the crowd decide.', onScreen: true, ...ownAnswer(state, pid) }
+      : { phase: 'MATCHUP', matchId: match.id, roundLabel: label, prompt: samePrompt, answers, voted: null };
   }
 }
 
 function resolveMatch(state: GameState) {
-  const matchId = state.gameData.currentMatchId;
-  const match = state.gameData.bracket[matchId];
-  const votes = state.gameData.votes;
+  const gd = state.gameData;
+  const match: BracketMatch = gd.bracket[gd.currentMatchId];
+  const [k1, k2] = [match.answer1!.key, match.answer2!.key];
+  const votes: Record<string, string> = gd.votes;
 
-  let v1 = 0;
-  let v2 = 0;
+  let p1 = 0;
+  let p2 = 0;
   for (const pid in votes) {
-    if (votes[pid] === match.answer1.id) v1++;
-    if (votes[pid] === match.answer2.id) v2++;
+    if (votes[pid] === k1) p1++;
+    if (votes[pid] === k2) p2++;
   }
-  // The audience's majority counts as one extra vote.
-  const audience = closeAudienceVote(state, `bracket-${matchId}`);
-  if (audience.winner === match.answer1.id) v1++;
-  else if (audience.winner === match.answer2.id) v2++;
-  state.gameData.audienceTally = audience.total > 0 ? audience.tally : null;
+  // The audience voted for a side; its majority counts as one extra vote.
+  const audience = closeAudienceVote(state, `bracket-${match.id}`);
+  const audienceByKey: Record<string, number> = { [gd.slots[0]]: audience.tally.a || 0, [gd.slots[1]]: audience.tally.b || 0 };
+  const audienceWinner = audience.winner ? gd.slots[SLOTS.indexOf(audience.winner as Slot)] : null;
+  const v1 = p1 + (audienceWinner === k1 ? 1 : 0);
+  const v2 = p2 + (audienceWinner === k2 ? 1 : 0);
+  gd.audienceTally = audience.total > 0 ? audienceByKey : null;
 
-  if (v1 === v2 && v1 > 0) {
-    startTiebreaker(state, match, v1, v2);
-    return;
+  if (v1 !== v2) {
+    const [winner, loser] = v1 > v2 ? [match.answer1!, match.answer2!] : [match.answer2!, match.answer1!];
+    return finalizeMatchWinner(state, winner, loser, v1, v2, 'votes');
   }
-  if (v1 === v2) {
-    // Nobody voted: coin flip.
-    const [winner, loser] = shuffle([match.answer1, match.answer2]);
-    finalizeMatchWinner(state, matchId, winner, loser, votes, 0, 0);
-    return;
-  }
-
-  const winner = v1 > v2 ? match.answer1 : match.answer2;
-  const loser = v1 > v2 ? match.answer2 : match.answer1;
-  finalizeMatchWinner(state, matchId, winner, loser, votes, v1, v2);
+  // A tie both sides' voters can mash out goes to a button-mash.
+  if (p1 > 0 && p2 > 0) return startTiebreaker(state, match, v1, v2);
+  // A tie only the audience made (or no votes at all): only players can mash, so a mash would always
+  // go to the side with player voters. The audience's margin decides instead, else a coin flip.
+  const margin = (audienceByKey[k1] || 0) - (audienceByKey[k2] || 0);
+  const firstWins = margin > 0 || (margin === 0 && Math.random() < 0.5);
+  const [winner, loser] = firstWins ? [match.answer1!, match.answer2!] : [match.answer2!, match.answer1!];
+  finalizeMatchWinner(state, winner, loser, v1, v2, margin !== 0 ? 'audience' : 'coin');
 }
 
-function startTiebreaker(state: GameState, match: any, v1: number, v2: number) {
+function startTiebreaker(state: GameState, match: BracketMatch, v1: number, v2: number) {
+  const gd = state.gameData;
   state.phase = 'TIEBREAKER';
-  state.gameData.tiebreakerTaps = {};
-  state.gameData.tiebreakerVotes = { v1, v2 };
-  
+  gd.tiebreakerTaps = {};
+  gd.tiebreakerVotes = { v1, v2 };
+  const answers = gd.slots.map((key: string, i: number) => {
+    const e = key === match.answer1!.key ? match.answer1! : match.answer2!;
+    return { slot: SLOTS[i], answer: e.answer, prompt: e.prompt };
+  });
+  const samePrompt = answers[0].prompt === answers[1].prompt ? answers[0].prompt : null;
+
   state.hostData = {
     message: 'TIEBREAKER!',
-    subMessage: 'Mash the button on your device to break the tie!',
-    answers: [match.answer1, match.answer2],
+    subMessage: 'Voters: mash the button on your phone for your side!',
+    roundLabel: roundLabel(gd.bracketSize, match.id),
+    matchId: match.id,
+    prompt: samePrompt,
+    answers,
+    bracketSize: gd.bracketSize,
+    bracket: gd.bracket,
     timerStart: Date.now(),
     timerDuration: 5,
     autoAdvanceAt: Date.now() + 5_000,
     autoAdvanceAction: 'RESOLVE_TIEBREAKER',
   };
 
+  const authors = [authorOf(state, match.answer1), authorOf(state, match.answer2)];
   for (const pid of state.playerOrder) {
-    state.playerData[pid] = state.gameData.votes[pid]
-      ? { phase: 'TIEBREAKER', answers: [match.answer1, match.answer2] }
-      : { phase: 'WAITING', message: 'Tiebreaker! The voters are mashing…' };
+    const side = gd.slots.indexOf(gd.votes[pid]);
+    state.playerData[pid] = side >= 0
+      ? { phase: 'TIEBREAKER', matchId: match.id, answers, mySide: SLOTS[side] }
+      : {
+          phase: 'WAITING',
+          message: 'Tiebreaker! The voters are mashing…',
+          onScreen: authors.includes(pid),
+          ...(authors.includes(pid) ? ownAnswer(state, pid) : {}),
+        };
   }
 }
 
 function resolveTiebreaker(state: GameState) {
-  const matchId = state.gameData.currentMatchId;
-  const match = state.gameData.bracket[matchId];
-  const taps = state.gameData.tiebreakerTaps;
-  const votes = state.gameData.votes;
+  const gd = state.gameData;
+  const match: BracketMatch = gd.bracket[gd.currentMatchId];
+  const taps: Record<string, number> = gd.tiebreakerTaps || {};
+  const votes: Record<string, string> = gd.votes;
 
-  // sum taps for people who voted for 1 vs 2
   let t1 = 0;
   let t2 = 0;
-
   for (const pid of state.playerOrder) {
-    if (votes[pid] === match.answer1.id) t1 += (taps[pid] || 0);
-    if (votes[pid] === match.answer2.id) t2 += (taps[pid] || 0);
+    if (votes[pid] === match.answer1!.key) t1 += taps[pid] || 0;
+    if (votes[pid] === match.answer2!.key) t2 += taps[pid] || 0;
   }
-
-  // if STILL tied, pick random
-  let winner, loser;
-  if (t1 > t2) { winner = match.answer1; loser = match.answer2; }
-  else if (t2 > t1) { winner = match.answer2; loser = match.answer1; }
-  else {
-    winner = Math.random() > 0.5 ? match.answer1 : match.answer2;
-    loser = winner === match.answer1 ? match.answer2 : match.answer1;
-  }
-
-  finalizeMatchWinner(state, matchId, winner, loser, votes, state.gameData.tiebreakerVotes.v1, state.gameData.tiebreakerVotes.v2);
+  const firstWins = t1 > t2 || (t1 === t2 && Math.random() < 0.5);
+  const [winner, loser] = firstWins ? [match.answer1!, match.answer2!] : [match.answer2!, match.answer1!];
+  finalizeMatchWinner(state, winner, loser, gd.tiebreakerVotes.v1, gd.tiebreakerVotes.v2, t1 === t2 ? 'coin' : 'mash');
 }
 
-function finalizeMatchWinner(state: GameState, matchId: number, winner: any, loser: any, votes: any, v1: number, v2: number) {
+function finalizeMatchWinner(
+  state: GameState,
+  winner: BracketEntry,
+  loser: BracketEntry,
+  v1: number,
+  v2: number,
+  decidedBy: 'votes' | 'mash' | 'audience' | 'coin',
+) {
+  const gd = state.gameData;
+  const match: BracketMatch = gd.bracket[gd.currentMatchId];
   state.phase = 'MATCH_RESULT';
-  const bracket = state.gameData.bracket;
-  
-  bracket[matchId].resolved = true;
-  bracket[matchId].winnerId = winner.id;
+  match.resolved = true;
+  match.winnerKey = winner.key;
+  advance(state, match.id, winner);
 
-  // Advance winner to next round
-  // match `i` feeds into `Math.floor(i/2) + (size/2)`
-  const size = state.gameData.bracketSize;
-  const numMatches = size - 1;
-  if (matchId < numMatches - 1) {
-    const nextMatchId = Math.floor(matchId / 2) + (size / 2);
-    if (matchId % 2 === 0) bracket[nextMatchId].answer1 = winner;
-    else bracket[nextMatchId].answer2 = winner;
+  const points = matchPoints(gd.bracketSize, match.id);
+  const winVotes = winner.key === match.answer1!.key ? v1 : v2;
+  const loseVotes = loser.key === match.answer1!.key ? v1 : v2;
+  const winnerAuthor = authorOf(state, winner)!;
+  const loserAuthor = authorOf(state, loser)!;
+
+  if (state.players[winnerAuthor]) {
+    state.players[winnerAuthor].score += points + winVotes * POINTS_PER_VOTE;
+    bumpStat(state, 'matchWins', winnerAuthor);
+    bumpStat(state, 'votesReceived', winnerAuthor, winVotes);
+  }
+  if (state.players[loserAuthor]) {
+    state.players[loserAuthor].score += loseVotes * POINTS_PER_VOTE;
+    bumpStat(state, 'votesReceived', loserAuthor, loseVotes);
   }
 
-  let roundValue = 500;
-  if (matchId >= numMatches - 3) roundValue = 750;
-  if (matchId === numMatches - 1) roundValue = 1250;
-
-  const winVotes = winner === bracket[matchId].answer1 ? v1 : v2;
-  const loseVotes = loser === bracket[matchId].answer1 ? v1 : v2;
-
-  // Award points to the AUTHOR of the winning answer (if not a bot) plus per-vote bonus
-  if (!winner.isBot && state.players[winner.id]) {
-    state.players[winner.id].score += roundValue + winVotes * 100;
-    bumpStat(state, 'matchWins', winner.id);
-  }
-  if (!loser.isBot && state.players[loser.id]) {
-    state.players[loser.id].score += loseVotes * 100;
-  }
-  if (!winner.isBot) bumpStat(state, 'votesReceived', winner.id, winVotes);
-  if (!loser.isBot) bumpStat(state, 'votesReceived', loser.id, loseVotes);
-
+  const votes: Record<string, string> = gd.votes || {};
+  // Both answers stay on screen in the order they were shown.
+  const answers = gd.slots.map((key: string, i: number) => ({ slot: SLOTS[i], ...(key === winner.key ? winner : loser) }));
   state.hostData = {
     message: 'Winner Advances!',
-    // Keep both answers on screen for the result (in the order they were shown).
-    answers: [bracket[matchId].answer1, bracket[matchId].answer2],
-    prompt: bracket[matchId].prompt,
-    matchId,
+    roundLabel: roundLabel(gd.bracketSize, match.id),
+    answers,
+    prompt: answers[0].prompt === answers[1].prompt ? answers[0].prompt : null,
+    matchId: match.id,
     winner,
     loser,
-    votes: {
-      [winner.id]: winVotes,
-      [loser.id]: loseVotes
-    },
+    winnerAuthor,
+    loserAuthor,
+    points,
+    decidedBy,
+    votes: { [winner.key]: winVotes, [loser.key]: loseVotes },
     voters: {
-      [winner.id]: Object.keys(votes || {}).filter((pid) => votes[pid] === winner.id),
-      [loser.id]: Object.keys(votes || {}).filter((pid) => votes[pid] === loser.id),
+      [winner.key]: Object.keys(votes).filter((pid) => votes[pid] === winner.key),
+      [loser.key]: Object.keys(votes).filter((pid) => votes[pid] === loser.key),
     },
+    audienceTally: gd.audienceTally ?? null,
+    bracketSize: gd.bracketSize,
+    bracket: gd.bracket,
     timerStart: Date.now(),
     timerDuration: 6,
     autoAdvanceAt: Date.now() + 6_000,
@@ -452,39 +576,59 @@ function finalizeMatchWinner(state: GameState, matchId: number, winner: any, los
   };
 
   for (const pid of state.playerOrder) {
+    state.playerData[pid] = { phase: 'MATCH_RESULT', winner, loser, winnerAuthor, loserAuthor };
+  }
+}
+
+/** The champion's moment: the winning answer, its author and who called it, before the final scores. */
+function startChampion(state: GameState) {
+  const gd = state.gameData;
+  const finalMatch: BracketMatch = gd.bracket[gd.bracketSize - 2];
+  const champion = [finalMatch?.answer1, finalMatch?.answer2].find((e) => e && e.key === finalMatch.winnerKey) ?? null;
+  if (!champion) return endBracketGame(state);
+  const championAuthor = authorOf(state, champion)!;
+
+  const predictors = state.playerOrder.filter((pid) => gd.predictions[pid] === champion.key);
+  for (const pid of predictors) {
+    if (!state.players[pid]) continue;
+    state.players[pid].score += ORACLE_POINTS;
+    bumpStat(state, 'oracle', pid);
+  }
+  gd.champion = champion;
+  gd.championAuthor = championAuthor;
+
+  state.phase = 'CHAMPION';
+  state.audienceVote = null;
+  state.hostData = {
+    message: 'Tournament Champion!',
+    champion,
+    championAuthor,
+    predictors,
+    oraclePoints: ORACLE_POINTS,
+    bracketSize: gd.bracketSize,
+    bracket: gd.bracket,
+    timerStart: Date.now(),
+    timerDuration: 8,
+    autoAdvanceAt: Date.now() + 8_000,
+    autoAdvanceAction: 'FINISH_BRACKET',
+  };
+
+  for (const pid of state.playerOrder) {
     state.playerData[pid] = {
-      phase: 'MATCH_RESULT',
-      winner,
-      loser
+      phase: 'CHAMPION',
+      champion,
+      championAuthor,
+      isChampion: pid === championAuthor,
+      predicted: Boolean(gd.predictions[pid]),
+      predictedCorrectly: predictors.includes(pid),
     };
   }
 }
 
 function endBracketGame(state: GameState) {
+  const gd = state.gameData;
   state.phase = 'FINAL_RESULTS';
-  const size = state.gameData.bracketSize;
-  const championId = state.gameData.bracket[size - 2].winnerId;
-  const champion = state.gameData.bracket[size - 2].answer1.id === championId ? state.gameData.bracket[size - 2].answer1 : state.gameData.bracket[size - 2].answer2;
-
-  // Award prediction points
-  for (const pid of state.playerOrder) {
-    if (state.gameData.predictions[pid] === championId) {
-      state.players[pid].score += 750;
-      bumpStat(state, 'oracle', pid);
-    }
-  }
-
-  state.hostData = {
-    message: 'Tournament Champion!',
-    champion,
-    predictions: state.gameData.predictions,
-  };
-
-  for (const pid of state.playerOrder) {
-    state.playerData[pid] = {
-      phase: 'FINAL_RESULTS',
-      champion,
-      predictedCorrectly: state.gameData.predictions[pid] === championId
-    };
-  }
+  state.audienceVote = null;
+  state.hostData = { message: 'Tournament Champion!', champion: gd.champion ?? null, championAuthor: gd.championAuthor ?? null };
+  for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
 }
