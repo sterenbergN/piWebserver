@@ -3,6 +3,8 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { VoterFaces } from './HostShow';
 import { CONVERT_POINTS, MAX_SWITCH_WORD, WINNING_SIDE_POINTS, cleanSwitchWord, floorSpot, isSwitchable, type FloorGroup } from '@/lib/party/debate-words';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 
 // Debate Duel's screens: the TV for each phase, the phone for writing a hot
 // take, debating, picking a side, switching a word and heckling, and the heckle
@@ -105,17 +107,7 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
           A goofy opinion someone will have to defend. Type it on your phone! Short on takes? The house brings its own.
         </p>
         <Timer secondsLeft={secondsLeft} pct={pct} width={600} />
-        <div className="host-player-status-grid">
-          {seated.map((p) => {
-            const done = Boolean(state.done?.[p.id]);
-            return (
-              <div key={p.id} className="host-player-status">
-                <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                <span>{p.name}</span>
-              </div>
-            );
-          })}
-        </div>
+        <PlayerStatusGrid players={seated} done={state.done} />
       </div>
     );
   }
@@ -416,7 +408,9 @@ function SidePicker({ current, onPick, lockLabel }: { current: Side | null; onPi
   );
 }
 
-export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sendAction }: {
+export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sendAction, waitingOn }: {
+  /** Names the phase still waits on (the page's `state.waitingOn`). */
+  waitingOn?: string[];
   phase: string;
   pd: any;
   hd: any;
@@ -446,11 +440,14 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
   if (pd?.phase === 'TOPIC') {
     if (pd.topic) {
       return (
-        <div className="debate-phone-center">
-          <div className="debate-phone-heading">🔥 Your hot take is in</div>
-          <div className="player-prompt-box debate-phone-prop">{pd.topic}</div>
-          <p className="player-waiting-sub">Someone might have to defend it. Maybe you.</p>
-        </div>
+        <PhoneWaiting
+          title="🔥 Hot take in ✓"
+          detail={pd.topic}
+          waitingOn={waitingOn}
+          players={players}
+          meId={meId}
+          tip="Someone might have to defend it. Maybe you."
+        />
       );
     }
     return (
@@ -557,9 +554,12 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
         <div className="debate-phone-heading">🔀 Switch it up!</div>
         {pd?.proposed && !editing ? (
           <>
-            <div className="debate-arg-label" style={{ textAlign: 'center' }}>{mine === 'pass' ? 'You’re leaving it as it is' : 'Your edit'}</div>
-            {mine && mine !== 'pass' ? <div className="player-prompt-box debate-phone-prop">{mine.text}</div> : topicBox}
-            <p className="player-waiting-sub" style={{ textAlign: 'center' }}>You’re in! Then the room votes for the best edit…</p>
+            <PhoneWaiting
+              title={mine === 'pass' ? 'Leaving it as it is ✓' : 'Edit sent ✓'}
+              detail={mine && mine !== 'pass' ? mine.text : hd.words.join(' ')}
+              waitingOn={waitingOn}
+              tip="Then the room votes for the best edit."
+            />
             <button type="button" className="party-btn party-btn-outline" onClick={() => { setEditing(true); setPickedWord(null); setReplacement(''); }}>✏️ Change it</button>
           </>
         ) : (
@@ -641,7 +641,9 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
                 onClick={() => rate(n)} aria-label={`${n} star${n === 1 ? '' : 's'}`}>★</button>
             ))}
           </div>
-          <p className="player-waiting-sub">{chosen !== null ? 'Rated! Waiting for theirs…' : 'You both get points for every star either of you gives.'}</p>
+          {chosen !== null
+            ? <PhoneWaiting title="Rated ✓" detail={'★'.repeat(chosen)} waitingOn={waitingOn} tip="You both get points for every star either of you gives." />
+            : <p className="player-waiting-sub">You both get points for every star either of you gives.</p>}
         </div>
       );
     }
@@ -649,8 +651,17 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
       const lock = async (side: Side) => { setPending(side); if (!(await sendAction({ type: 'SUBMIT_VOTE', side }))) setPending(null); };
       return (
         <div className="debate-phone-center">
-          <div className="debate-phone-heading">{chosen !== null ? `🔒 Locked in: ${SIDE_LABEL[chosen as Side].toUpperCase()}` : '⚖️ Final call! Who won you over?'}</div>
-          {topicBox}
+          {chosen !== null ? (
+            <PhoneWaiting
+              title="Vote locked in ✓"
+              detail={`You backed ${SIDE_LABEL[chosen as Side].toUpperCase()}`}
+              waitingOn={waitingOn}
+              players={players}
+              meId={meId}
+              tip="Back the winning side for bonus points."
+            />
+          ) : <div className="debate-phone-heading">⚖️ Final call! Who won you over?</div>}
+          {chosen === null && topicBox}
           {chosen === null && (
             <>
               <p className="player-waiting-sub">{standing !== null ? `You’re standing with ${SIDE_LABEL[standing].toUpperCase()}.` : 'You haven’t picked a side yet.'}</p>
@@ -661,10 +672,14 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
       );
     }
     return (
-      <div className="debate-phone-center">
-        <div className="player-look-tv-icon">⚖️</div>
-        <div className="debate-phone-heading">{mySide !== null ? 'The room is making up its mind…' : 'The debaters are rating the debate…'}</div>
-      </div>
+      <PhoneWaiting
+        title="⚖️ Watch the TV"
+        detail={mySide !== null ? 'The room is making up its mind…' : 'The debaters are rating the debate…'}
+        waitingOn={waitingOn}
+        players={players}
+        meId={meId}
+        tip={mySide !== null ? 'Every convert to your side scores you points.' : 'Next debate, it could be you up there.'}
+      />
     );
   }
 
@@ -673,13 +688,18 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
     const iBacked = mySide === null && hd.mode === 'vote' ? (bonus?.ids.includes(meId) ? 'won' : 'lost') : null;
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-        {topicBox}
-        {hd.winnerSide === null && <div className="debate-phone-heading">{hd.mode === 'rate' ? '⭐ You rated it together' : '🤝 Dead heat!'}</div>}
+        {mySide !== null && (
+          <div className="debate-phone-heading" style={{ color: hd.winnerSide === mySide ? 'var(--party-green)' : 'var(--party-text)' }}>
+            {hd.winnerSide === mySide ? '🏆 You won the debate!' : hd.winnerSide === null ? (hd.mode === 'rate' ? '⭐ You rated it together' : '🤝 Dead heat!') : '😤 They won this one'} +{(hd.points?.[mySide] ?? 0).toLocaleString()}
+          </div>
+        )}
         {iBacked && (
           <div className="debate-phone-heading" style={{ color: iBacked === 'won' ? 'var(--party-green)' : 'var(--party-text-muted)' }}>
             {iBacked === 'won' ? `🎯 You backed the winner! +${bonus?.points ?? WINNING_SIDE_POINTS}` : hd.winnerSide === null ? 'No winner, no bonus this time' : 'You backed the other side'}
           </div>
         )}
+        {mySide === null && hd.winnerSide === null && <div className="debate-phone-heading">{hd.mode === 'rate' ? '⭐ They rated it together' : '🤝 Dead heat!'}</div>}
+        {topicBox}
         {([0, 1] as Side[]).map((s) => {
           const p = players[debaters[s]];
           const won = hd.winnerSide === s;

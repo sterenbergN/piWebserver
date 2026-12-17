@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { partyAudio } from './audio';
 import { MAX_CLUE_COUNT, MAX_CLUE_LENGTH, TEAMS, clueProblem, countProblem, type CardOwner, type Team } from '@/lib/party/clue-words';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 
 // Clue Crew's screens: the board and team panels on the TV, and on the phone the
 // clue box for clue-givers and the tap-to-guess board for their teams. The game
@@ -319,7 +320,9 @@ function ClueForm({ s, pd, sendAction }: { s: Shared; pd: PhoneData; sendAction:
   );
 }
 
-export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction, sendHostAction }: {
+export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction, sendHostAction, waitingOn }: {
+  /** Names the phase still waits on (the page's `state.waitingOn`). */
+  waitingOn?: string[];
   phase: string;
   pd: PhoneData | null;
   hd: Shared;
@@ -389,7 +392,12 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
       {phase === 'CLUE' && (
         pd.phase === 'CLUE'
           ? <div className="cc-phone-note strong">Your turn: link some of your <span style={{ color: TEAMS[active].color }}>{TEAMS[active].name}</span> words with one word, and say how many. Avoid the others, and never the 💣.</div>
-          : <div className="cc-phone-note">{active === myTeam ? 'Your' : `${TEAMS[active].emoji} ${TEAMS[active].name}’`} clue-giver {hd.giverName} is thinking…</div>
+          : <PhoneWaiting
+              title={`🤔 ${hd.giverName || 'The clue-giver'} is thinking…`}
+              detail={active === myTeam ? 'Your clue-giver is linking your words.' : `${TEAMS[active].emoji} ${TEAMS[active].name}’ clue-giver is up.`}
+              waitingOn={waitingOn}
+              tip={active === myTeam ? 'Study the board: which of your words could go together?' : 'Spot the words they’ll be after, and the 💣 they must dodge.'}
+            />
       )}
       {phase === 'GUESSING' && (
         <div className="cc-phone-clue" style={teamStyle(active)}>
@@ -407,7 +415,9 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
               : (hd.needed ?? 1) > 1 ? `Tap a word. It locks in when ${hd.needed} of your ${guessers} guessers agree.` : 'Tap a word to guess it.'}
         </div>
       )}
-      {phase === 'GUESSING' && !guessing && <div className="cc-phone-note">{pd.isGiver && active === myTeam ? 'Your crew is guessing. No hints!' : active === myTeam ? 'Your crew is guessing.' : `${TEAMS[active].emoji} ${TEAMS[active].name} are guessing.`}</div>}
+      {phase === 'GUESSING' && !guessing && (pd.isGiver && active === myTeam
+        ? <PhoneWaiting title="Clue sent ✓" detail={<>{hd.clue} {hd.count}</>} waitingOn={waitingOn} tip="Your crew is guessing. No hints, poker face!" />
+        : <div className="cc-phone-note">{active === myTeam ? 'Your crew is guessing.' : `${TEAMS[active].emoji} ${TEAMS[active].name} are guessing.`}</div>)}
 
       <Board
         cards={hd.board}

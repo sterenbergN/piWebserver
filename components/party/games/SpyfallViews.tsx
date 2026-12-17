@@ -3,6 +3,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { VoterFaces } from '@/components/party/HostShow';
 import { EmojiText } from './shared';
+import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
+import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 
 // Spyfall's screens: on the TV the places, the clock, accusations and their votes, the final
 // accusation turns, the caught Spy's last chance and the reveal (with everyone's roles); on
@@ -86,17 +88,7 @@ export function SpyfallHost({ state, secondsLeft, pct, seated }: { state: any; s
           <p className="host-prompting-sub">{hd.subMessage}</p>
           <div style={{ fontSize: '1.3rem', fontWeight: 900, marginBottom: '0.75rem' }}>Needs {hd.required} of {hd.votersCount} to agree</div>
           <TimerRow secondsLeft={secondsLeft} pct={pct} max={500} />
-          <div className="host-player-status-grid">
-            {seated.filter((p: any) => p.id !== hd.accusedId).map((p: any) => {
-              const done = state.done?.[p.id];
-              return (
-                <div key={p.id} className="host-player-status">
-                  <div className={`host-player-status-dot ${done ? 'done' : 'waiting'}`}>{done ? '✓' : p.name.charAt(0)}</div>
-                  <span>{p.name}</span>
-                </div>
-              );
-            })}
-          </div>
+          <PlayerStatusGrid players={seated.filter((p: any) => p.id !== hd.accusedId)} done={state.done} />
           {!hd.final && hd.discussionLeft > 0 && (
             <div className="text-muted" style={{ marginTop: '1rem', fontWeight: 800 }}>⏸️ Clock stopped at {clock(hd.discussionLeft)}</div>
           )}
@@ -268,12 +260,14 @@ function PickPlayer({ state, me, exclude, onPick, label }: { state: any; me: any
 export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean> }) {
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<'none' | 'places' | 'accuse'>('none');
+  const [myVote, setMyVote] = useState<boolean | null>(null);
   const [, setTick] = useState(0);
 
   // A new screen starts fresh.
   useEffect(() => {
     setBusy(false);
     setSheet('none');
+    setMyVote(null);
   }, [state?.phase, state?.data?.phase, state?.data?.round, hd?.turnPlayerId, hd?.accusedId]);
   useEffect(() => {
     if (pd?.phase !== 'DISCUSSION') return;
@@ -339,18 +333,29 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1 }}>
           <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-red)', fontSize: '1.2rem' }}>{hd.message || '☝️ Accusation!'}</div>
           {hd.accusedId === me.id ? (
-            <div className="player-waiting">
-              <div className="player-waiting-title">You’re accused! 😱</div>
-              <div className="player-waiting-sub">Make your case out loud — everyone else is voting.</div>
-            </div>
+            <PhoneWaiting
+              title="You’re accused! 😱"
+              detail="Make your case out loud: everyone else is voting."
+              waitingOn={state.waitingOn}
+              players={state.players}
+              meId={me.id}
+              tip={pd.isSpy ? 'Stay calm. It only passes if (nearly) everyone agrees.' : 'Ask them a question only someone at the place could answer.'}
+            />
           ) : hasVoted ? (
-            <div className="player-waiting"><div className="player-waiting-title">Vote locked in ✓</div></div>
+            <PhoneWaiting
+              title="Vote locked in ✓"
+              detail={myVote === null ? (hd.accuserId === me.id ? <>You accused {face(state, hd.accusedId)} {name(state, hd.accusedId)}</> : undefined) : <>{myVote ? '👍 Agree' : '👎 Disagree'}: {face(state, hd.accusedId)} {name(state, hd.accusedId)} is the Spy</>}
+              waitingOn={state.waitingOn}
+              players={state.players}
+              meId={me.id}
+              tip={`It needs ${hd.required} of ${hd.votersCount} to agree.`}
+            />
           ) : (
             <>
               <div style={{ textAlign: 'center', fontWeight: 800 }}>Is {name(state, hd.accusedId)} the Spy? It needs {hd.required} of {hd.votersCount} to agree.</div>
               <div style={{ display: 'flex', gap: '0.75rem' }}>
-                <button type="button" className="party-btn" style={{ flex: 1, background: 'var(--party-green)', color: '#0b0b12', fontWeight: 900, padding: '1.1rem' }} onClick={() => send({ type: 'SUBMIT_ACCUSATION_VOTE', agree: true })}>👍 Agree</button>
-                <button type="button" className="party-btn" style={{ flex: 1, background: 'var(--party-red)', color: '#fff', fontWeight: 900, padding: '1.1rem' }} onClick={() => send({ type: 'SUBMIT_ACCUSATION_VOTE', agree: false })}>👎 Disagree</button>
+                <button type="button" className="party-btn" style={{ flex: 1, background: 'var(--party-green)', color: '#0b0b12', fontWeight: 900, padding: '1.1rem' }} onClick={() => { setMyVote(true); send({ type: 'SUBMIT_ACCUSATION_VOTE', agree: true }); }}>👍 Agree</button>
+                <button type="button" className="party-btn" style={{ flex: 1, background: 'var(--party-red)', color: '#fff', fontWeight: 900, padding: '1.1rem' }} onClick={() => { setMyVote(false); send({ type: 'SUBMIT_ACCUSATION_VOTE', agree: false }); }}>👎 Disagree</button>
               </div>
             </>
           )}
@@ -364,19 +369,27 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
             <PlacesSheet pd={pd} hd={hd} canGuess onGuess={guess} busy={busy} title="Last chance — pick the place and lock it in" />
           </div>
         ) : (
-          <div className="player-waiting">
-            <div className="player-waiting-title">🎯 {name(state, hd.spyId)} was the Spy!</div>
-            <div className="player-waiting-sub">They get one guess at the place. Don’t give it away!</div>
-          </div>
+          <PhoneWaiting
+            title={`🎯 ${name(state, hd.spyId)} was the Spy!`}
+            detail="They get one guess at the place."
+            waitingOn={state.waitingOn}
+            players={state.players}
+            meId={me.id}
+            tip="Don’t give the place away. Poker faces!"
+          />
         )
       )}
       {phase === 'RESULTS' && (
         <div className="player-result-screen" style={{ gap: '0.85rem' }}>
-          <div style={{ fontSize: '2.8rem' }}>{pd.spyCaught ? '🎉' : '🕵️‍♀️'}</div>
-          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.35rem', textAlign: 'center', color: pd.spyCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
-            {pd.headline || hd.headline}
+          {pd.message && (
+            <div className="party-card mind-my-outcome" style={{ color: pd.points ? 'var(--party-green)' : 'var(--party-text-muted)', border: `2px solid ${pd.points ? 'var(--party-green)' : 'var(--party-border)'}` }}>
+              <div style={{ fontSize: '2.2rem' }}>{pd.points ? '🎉' : '🤷'}</div>
+              {pd.message}
+            </div>
+          )}
+          <div style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: '1.25rem', textAlign: 'center', color: pd.spyCaught ? 'var(--party-green)' : 'var(--party-red)' }}>
+            {pd.spyCaught ? '🎉' : '🕵️‍♀️'} {pd.headline || hd.headline}
           </div>
-          {pd.message && <div style={{ fontWeight: 900, fontSize: '1.15rem', color: pd.points ? 'var(--party-green)' : 'var(--party-text-muted)' }}>{pd.message}</div>}
           <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
             <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>The Spy Was</div>
             <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--party-red)', marginTop: '0.25rem' }}>{face(state, hd.spyId)} {pd.spyName || name(state, hd.spyId)}</div>
