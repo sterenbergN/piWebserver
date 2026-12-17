@@ -10,20 +10,30 @@ import { EmojiText } from './shared';
 /** The emoji picker's tabs. A phone's own emoji keyboard works too. */
 const EMOJI_GROUPS: { label: string; icon: string; emojis: string[] }[] = [
   { label: 'Faces', icon: '😀', emojis: ['😀','😂','🤣','😊','😍','🥰','😘','😎','🤓','🧐','🤔','🤨','😐','🙄','😏','😴','🤤','😷','🤒','🤢','🤮','🥵','🥶','🥴','😵','🤯','🤠','🥳','😕','😟','😮','😲','😳','🥺','😢','😭','😱','😤','😡','🤬','😈','💀','☠️','💩','🤡','👹','👻','👽','🤖','🎃','😺','🙈','🙉','🙊'] },
-  { label: 'People', icon: '🧑', emojis: ['👶','🧒','👦','👧','🧑','👨','👩','🧓','👴','👵','👮','🕵️','💂','👷','🤴','👸','👰','🤵','🎅','🦸','🦹','🧙','🧚','🧛','🧜','🧞','🧟','👨‍🍳','👩‍⚕️','👨‍🚀','👩‍🚒','👨‍🎤','👩‍🏫','👨‍🌾','💃','🕺','🏃','🚶','🧘','🏋️','🤸','🏊','🚴','👫','👪','💑','🙋','🤷','🙏','👋','👍','👎','👏','🙌','💪','🦵','👀','👂','👃','👄','🧠','🦷'] },
-  { label: 'Animals', icon: '🐶', emojis: ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦅','🦉','🦇','🐺','🐗','🐴','🦄','🐝','🐛','🦋','🐌','🐞','🐜','🕷️','🦂','🐢','🐍','🦎','🦖','🦕','🐙','🦑','🦐','🦀','🐡','🐠','🐟','🐬','🐳','🦈','🐊','🐅','🦓','🦍','🐘','🦛','🦒','🐪','🦘','🐑','🐐','🦌','🐕','🐈','🐓','🦃','🦚','🦜','🦢','🐁','🐿️','🦔'] },
-  { label: 'Nature', icon: '🌳', emojis: ['🌵','🎄','🌲','🌳','🌴','🌱','🌿','☘️','🍀','🍁','🍂','🍄','🌷','🌹','🥀','🌺','🌸','🌼','🌻','🌞','🌝','🌚','🌙','⭐','🌟','✨','⚡','☄️','💥','🔥','🌪️','🌈','☀️','⛅','☁️','🌧️','⛈️','🌩️','❄️','☃️','⛄','🌬️','💨','💧','💦','🌊','🌍','🪐','🌋','🏔️','🏝️','🏜️'] },
-  { label: 'Food', icon: '🍔', emojis: ['🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥕','🌽','🌶️','🥒','🥔','🧅','🧄','🥐','🥖','🍞','🥨','🧀','🥚','🍳','🥞','🧇','🥓','🍗','🍖','🌭','🍔','🍟','🍕','🥪','🌮','🌯','🥗','🍝','🍜','🍲','🍣','🍤','🍙','🍚','🥟','🍦','🍩','🍪','🎂','🍰','🧁','🍫','🍬','🍭','🍿','☕','🍵','🥤','🍺','🍷','🍸','🍾','🥛','🧂'] },
-  { label: 'Places', icon: '🚗', emojis: ['🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚚','🚜','🛵','🏍️','🚲','🛴','🚂','🚆','🚇','🚁','✈️','🛩️','🚀','🛸','⛵','🚤','🛳️','⚓','🚦','🗺️','🗽','🗼','🏰','🏯','🏟️','🎡','🎢','🎠','⛲','⛺','🏠','🏡','🏢','🏥','🏦','🏨','🏫','⛪','🕌','🏛️','🌆','🌃','🌉','🏖️','🏕️','🛤️','🗻'] },
-  { label: 'Fun', icon: '⚽', emojis: ['⚽','🏀','🏈','⚾','🎾','🏐','🏉','🎱','🏓','🏸','🏒','⛳','🏹','🎣','🥊','🥋','⛸️','🎿','🛷','🏂','🏆','🥇','🎖️','🎪','🎭','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🎷','🎺','🎸','🎻','🎲','♟️','🎯','🎳','🎮','🕹️','🧩','🎰','🎁','🎈','🎉','🎊','🎀','🎆','🎇','🧨','🎟️'] },
-  { label: 'Things', icon: '💡', emojis: ['⌚','📱','💻','⌨️','🖥️','🖨️','💾','📷','📸','📹','🎥','📺','📻','⏰','⌛','📡','🔋','🔌','💡','🔦','🕯️','💸','💵','💰','💳','💎','⚖️','🔧','🔨','🛠️','⛏️','🔩','⚙️','🧲','🔫','💣','🔪','🗡️','⚔️','🛡️','🔮','💊','💉','🩹','🧬','🔬','🔭','🧹','🧻','🚽','🛁','🧼','🔑','🗝️','🚪','🛏️','🛋️','🪑','🧸','🖼️','🛒','👓','🕶️','👔','👕','👖','🧣','🧤','🧥','👗','👙','👠','👟','👑','🎩','🎓','💄','💍','💼','🎒','☂️','📚','📖','✏️','✂️','📌','📎','🔒','📦','✉️','📝','🗑️'] },
-  { label: 'Symbols', icon: '❤️', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','❣️','💕','💯','💢','💬','💭','💤','🔔','🎵','➕','➖','✖️','➗','❓','❗','‼️','⁉️','⚠️','🚫','⛔','❌','⭕','✅','✔️','♻️','⚛️','☮️','☯️','🆗','🆒','🆕','🆘','🔝','🔙','🔜','🔄','➡️','⬅️','⬆️','⬇️','↩️','🔀','🔁','▶️','⏸️','⏩','⏪','🔊','🔇','💲','🏁','🚩','🏳️','🏴','🏳️‍🌈','🏴‍☠️'] },
+  { label: 'People', icon: '🧑', emojis: ['👶','🧒','👦','👧','🧑','👨','👩','🧓','👴','👵','👮','🕵️','💂','👷','🤴','👸','👰','🤵','🎅','🦸','🦹','🧙','🧚','🧛','🧜','🧞','🧟','👨‍🍳','👩‍⚕️','👨‍🚀','👩‍🚒','👨‍🎤','👩‍🏫','👨‍🌾','💃','🕺','🏃','🚶','🧘','🏋️','🤸','🏊','🚴','👫','👪','💑','🙋','🤷','🙏','👋','👍','👎','👏','🙌','💪','🦵','👀','👂','👃','👄','🧠','🦷','👣','🧌','👽'] },
+  { label: 'Animals', icon: '🐶', emojis: ['🐶','🐱','🐭','🐹','🐰','🦊','🐻','🐼','🐨','🐯','🦁','🐮','🐷','🐸','🐵','🐔','🐧','🐦','🦆','🦅','🦉','🦇','🐺','🐗','🐴','🦄','🐝','🐛','🦋','🐌','🐞','🐜','🕷️','🦂','🐢','🐍','🦎','🦖','🦕','🐙','🦑','🦐','🦀','🐡','🐠','🐟','🐬','🐳','🦈','🐊','🐅','🦓','🦍','🐘','🦛','🦒','🐪','🦘','🐑','🐐','🦌','🐕','🐈','🐓','🦃','🦚','🦜','🦢','🐁','🐿️','🦔','🦝','🪿','🐄','🦭','🦫','🦬','🦤'] },
+  { label: 'Nature', icon: '🌳', emojis: ['🌵','🎄','🌲','🌳','🌴','🌱','🌿','☘️','🍀','🍁','🍂','🍄','🌷','🌹','🥀','🌺','🌸','🌼','🌻','🌞','🌝','🌚','🌙','⭐','🌟','✨','⚡','☄️','💥','🔥','🌪️','🌈','☀️','⛅','☁️','🌧️','⛈️','🌩️','❄️','☃️','⛄','🌬️','💨','💧','💦','🌊','🌍','🪐','🌋','🏔️','🏝️','🏜️','🌑'] },
+  { label: 'Food', icon: '🍔', emojis: ['🍏','🍎','🍐','🍊','🍋','🍌','🍉','🍇','🍓','🍒','🍑','🥭','🍍','🥥','🥝','🍅','🍆','🥑','🥦','🥕','🌽','🌶️','🥒','🥔','🧅','🧄','🥐','🥖','🍞','🥨','🧀','🥚','🍳','🥞','🧇','🥓','🍗','🍖','🌭','🍔','🍟','🍕','🥪','🌮','🌯','🥗','🍝','🍜','🍲','🍣','🍤','🍙','🍚','🥟','🍦','🍩','🍪','🎂','🍰','🧁','🍫','🍬','🍭','🍿','☕','🍵','🥤','🍺','🍷','🍸','🍾','🥛','🧂','🧈','🫖'] },
+  { label: 'Places', icon: '🚗', emojis: ['🚗','🚕','🚙','🚌','🚎','🏎️','🚓','🚑','🚒','🚚','🚜','🛵','🏍️','🚲','🛴','🚂','🚆','🚇','🚁','✈️','🛩️','🚀','🛸','⛵','🚤','🛳️','⚓','🚦','🗺️','🗽','🗼','🏰','🏯','🏟️','🎡','🎢','🎠','⛲','⛺','🏠','🏡','🏢','🏥','🏦','🏨','🏫','⛪','🕌','🏛️','🌆','🌃','🌉','🏖️','🏕️','🛤️','🗻','🅿️','🗳️','💒','🏗️'] },
+  { label: 'Fun', icon: '⚽', emojis: ['⚽','🏀','🏈','⚾','🎾','🏐','🏉','🎱','🏓','🏸','🏒','⛳','🏹','🎣','🥊','🥋','⛸️','🎿','🛷','🏂','🏆','🥇','🎖️','🎪','🎭','🎨','🎬','🎤','🎧','🎼','🎹','🥁','🎷','🎺','🎸','🎻','🎲','♟️','🎯','🎳','🎮','🕹️','🧩','🎰','🎁','🎈','🎉','🎊','🎀','🎆','🎇','🧨','🎟️','🃏','🎫'] },
+  { label: 'Things', icon: '💡', emojis: ['⌚','📱','💻','⌨️','🖥️','🖨️','💾','📷','📸','📹','🎥','📺','📻','⏰','⌛','📡','🔋','🔌','💡','🔦','🕯️','💸','💵','💰','💳','💎','⚖️','🔧','🔨','🛠️','⛏️','🔩','⚙️','🧲','🔫','💣','🔪','🗡️','⚔️','🛡️','🔮','💊','💉','🩹','🧬','🔬','🔭','🧹','🧻','🚽','🛁','🧼','🔑','🗝️','🚪','🛏️','🛋️','🪑','🧸','🖼️','🛒','👓','🕶️','👔','👕','👖','🧣','🧤','🧥','👗','👙','👠','👟','👑','🎩','🎓','💄','💍','💼','🎒','☂️','📚','📖','✏️','✂️','📌','📎','🔒','📦','✉️','📝','🗑️','🪥','📶','🕒','🧯','🪤','🛸'] },
+  { label: 'Symbols', icon: '❤️', emojis: ['❤️','🧡','💛','💚','💙','💜','🖤','🤍','💔','❣️','💕','💯','💢','💬','💭','💤','🔔','🎵','➕','➖','✖️','➗','❓','❗','‼️','⁉️','⚠️','🚫','⛔','❌','⭕','✅','✔️','♻️','⚛️','☮️','☯️','🆗','🆒','🆕','🆘','🔝','🔙','🔜','🔄','➡️','⬅️','⬆️','⬇️','↩️','🔀','🔁','▶️','⏸️','⏩','⏪','🔊','🔇','💲','🏁','🚩','🏳️','🏴','🏳️‍🌈','🏴‍☠️','0️⃣','1️⃣','2️⃣','3️⃣','4️⃣','5️⃣','6️⃣','7️⃣','8️⃣','9️⃣','🔟','#️⃣'] },
 ];
 
 /** Trim to `max` user-visible characters without splitting multi-codepoint emoji. */
 function capGraphemes(text: string, max: number) {
   const parts = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (g) => g.segment);
   return parts.length > max ? parts.slice(0, max).join('') : text;
+}
+
+/**
+ * Drop letters and numbers in any script while typing, keeping emoji (and keycaps like 1️⃣) whole.
+ * The server does the same (sanitizeEmojiClue in lib/party/games/emoji-telephone.ts).
+ */
+function stripLetters(text: string) {
+  return Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text), (g) => g.segment)
+    .map((g) => (/\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u.test(g) ? g : g.replace(/[\p{L}\p{N}\p{M}]/gu, '')))
+    .join('');
 }
 
 export function EmojiTelephoneHost({ state, secondsLeft, pct, seated }: { state: any; secondsLeft: number | null; pct: number; seated: any[] }) {
@@ -145,7 +155,7 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
                 <input
                   type="text"
                   value={inputValue}
-                  onChange={(e) => setInputValue(capGraphemes(e.target.value.replace(/[a-zA-Z0-9]/g, ''), 20))}
+                  onChange={(e) => setInputValue(capGraphemes(stripLetters(e.target.value), 20))}
                   placeholder="Tap or type emojis…"
                   aria-label="Your emoji clue"
                   style={{ background: 'transparent', border: 'none', color: '#fff', fontSize: '1.6rem', width: '100%', minWidth: 0, outline: 'none' }}
@@ -166,20 +176,20 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
                     aria-label={g.label}
                     title={g.label}
                     onClick={() => setEmojiTab(i)}
-                    style={{ flex: '1 0 auto', fontSize: '1.2rem', padding: '0.3rem 0.45rem', borderRadius: '10px', border: `1px solid ${emojiTab === i ? 'var(--party-yellow)' : 'var(--party-border)'}`, background: emojiTab === i ? 'rgba(250, 204, 21, 0.2)' : 'rgba(255,255,255,0.04)', cursor: 'pointer' }}
+                    style={{ flex: '1 0 auto', minWidth: '44px', minHeight: '44px', fontSize: '1.3rem', padding: '0.3rem 0.45rem', borderRadius: '10px', border: `1px solid ${emojiTab === i ? 'var(--party-yellow)' : 'var(--party-border)'}`, background: emojiTab === i ? 'rgba(250, 204, 21, 0.2)' : 'rgba(255,255,255,0.04)', cursor: 'pointer' }}
                   >
                     {g.icon}
                   </button>
                 ))}
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(8, minmax(0, 1fr))', gap: '0.25rem', maxHeight: '230px', overflowY: 'auto', overflowX: 'hidden', padding: '0.4rem', background: 'rgba(0,0,0,0.25)', borderRadius: '12px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(44px, 1fr))', gap: '0.3rem', maxHeight: '260px', overflowY: 'auto', overflowX: 'hidden', padding: '0.4rem', background: 'rgba(0,0,0,0.25)', borderRadius: '12px' }}>
                 {(EMOJI_GROUPS[emojiTab] ?? EMOJI_GROUPS[0]).emojis.map((em) => (
                   <button
                     key={em}
                     type="button"
                     onClick={() => setInputValue((prev) => capGraphemes(prev + em, 20))}
                     aria-label={`Add ${em}`}
-                    style={{ fontSize: '1.3rem', lineHeight: 1.2, background: 'rgba(255,255,255,0.05)', border: 'none', borderRadius: '8px', padding: '0.3rem 0', cursor: 'pointer', minWidth: 0 }}
+                    style={{ fontSize: '1.6rem', lineHeight: 1, minHeight: '44px', background: 'rgba(255,255,255,0.05)', border: 'none', borderRadius: '8px', padding: 0, cursor: 'pointer', minWidth: 0, touchAction: 'manipulation' }}
                   >
                     {em}
                   </button>
@@ -238,7 +248,7 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
               <button type="submit" disabled={!inputValue.trim()} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
                 Submit Guess 🔗
               </button>
-              <div style={{ textAlign: 'center', fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>The exact phrase scores 1,000; part of it scores too.</div>
+              <div style={{ textAlign: 'center', fontSize: '0.8rem', color: 'var(--party-text-muted)' }}>The exact phrase scores 1,000; part of it scores too, but wrong extra words cost.</div>
             </form>
           )}
         </div>

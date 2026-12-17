@@ -226,7 +226,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
       'Step 3: The phrase and every guess are revealed, with points for the closest.',
     ],
     scoring: [
-      '+1,000 pts for the exact phrase, up to +600 for getting part of it',
+      '+1,000 pts for the phrase (small typos and word forms are fine), up to +600 for part of it; wrong extra words cost points',
       '+250 pts to a clue’s author for each player who gets at least half of it',
       '+200 pts for writing your clue',
     ],

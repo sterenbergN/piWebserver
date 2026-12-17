@@ -523,7 +523,8 @@ test('Emoji Telephone: a guess scores by how much of the phrase it gets', async 
   const { guessCloseness, guessPoints } = await import('./games/emoji-telephone');
   assert.equal(guessCloseness('snakes on a plane', 'Snakes on a Plane'), 1);
   assert.equal(guessCloseness('snake plane', 'Snakes on a Plane'), 1, 'small words and plurals don’t matter');
-  assert.equal(guessCloseness('a plane', 'Snakes on a Plane'), 0.5);
+  // Scored by F1 now (tests/party-emoji.test.ts): one right word of two, nothing wrong added.
+  assert.ok(Math.abs(guessCloseness('a plane', 'Snakes on a Plane') - 2 / 3) < 1e-9);
   assert.equal(guessCloseness('jurassic world', 'Jurassic Park'), 0.5);
   assert.equal(guessCloseness('banana', 'Jurassic Park'), 0);
   assert.equal(guessPoints(1), 1000);
