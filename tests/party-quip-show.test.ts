@@ -150,6 +150,13 @@ test('Final Round voting: three votes each, never on your own, by opaque id, the
   for (const pid of state.playerOrder) assert.ok(!shown.includes(`"${pid}"`), `${pid} is not named`);
   assert.ok(!state.playerData.p0.answers.some((a: any) => a.id === idOf('p0')), 'your own answer is not on your ballot');
 
+  // The TV and the ballot say what a vote is worth in this room (4 players: 1,000).
+  assert.equal(state.hostData.voteValue, 1000);
+  const tv = renderToStaticMarkup(createElement(views.QuipClashHost, { state, secondsLeft: 30, pct: 50, seated: Object.values(state.players) }));
+  assert.match(tv, /1,000 pts a vote/);
+  const phone = renderToStaticMarkup(createElement(views.QuipClashPhone, { state, pd: state.playerData.p0, hd: state.hostData, sendAction: async () => true }));
+  assert.match(phone, /1,000 pts each/);
+
   // Bad ballots are refused.
   for (const votes of [{ [idOf('p0')]: 3 }, { [idOf('p1')]: 2 }, { [idOf('p1')]: 4 }, { nope: 3 }, { [idOf('p1')]: 1.5, [idOf('p2')]: 1.5 }, { [idOf('p1')]: -1, [idOf('p2')]: 4 }]) {
     await act(state, 'p0', { type: 'SUBMIT_FINAL_VOTES', votes });
@@ -168,9 +175,10 @@ test('Final Round voting: three votes each, never on your own, by opaque id, the
   await act(state, 'p3', { type: 'SUBMIT_FINAL_VOTES', votes: { [idOf('p1')]: 1, [idOf('p0')]: 1, [idOf('p2')]: 1 } });
   assert.equal(state.phase, 'FINAL_ROUND_RESULTS');
 
-  // p1: 6 votes, p2: 3, p0: 2, p3: 1 — worth 500 ×3 each.
+  // p1: 6 votes, p2: 3, p0: 2, p3: 1. With 4 players a final vote is worth 1,000, not 500 ×3:
+  // at 1,500 the final paid 18,000, four and a half first rounds, and decided the game alone.
   const gained = (pid: string) => state.players[pid].score - before[pid];
-  assert.deepEqual(['p1', 'p2', 'p0', 'p3'].map(gained), [6, 3, 2, 1].map((v) => v * 1500));
+  assert.deepEqual(['p1', 'p2', 'p0', 'p3'].map(gained), [6, 3, 2, 1].map((v) => v * 1000));
   const results: any[] = state.hostData.results;
   assert.deepEqual(results.map((r) => r.pid), ['p3', 'p0', 'p2', 'p1'], 'revealed fewest votes first');
   assert.deepEqual(state.hostData.winners, ['p1']);
@@ -237,4 +245,15 @@ test('TV status dots show each player’s avatar, with a tick once they are done
   assert.ok(html.includes('🐙'));
   assert.equal((html.match(/comedy-status-tick/g) || []).length, 1);
   assert.ok(!html.includes('>P<'), 'no first letters');
+});
+
+test('the Final Round never pays more than three first rounds, at any size', () => {
+  for (let n = 3; n <= 16; n++) {
+    const firstRound = n * (n - 2) * quip.POINTS_PER_VOTE; // n prompts, n - 2 voters each, ×1
+    const finalPool = n * quip.FINAL_VOTES_EACH * quip.finalVoteValue(n);
+    assert.ok(finalPool <= 3 * firstRound, `${n} players: final ${finalPool} vs first round ${firstRound}`);
+    assert.ok(quip.finalVoteValue(n) <= quip.POINTS_PER_VOTE * 3, 'never more than ×3 a vote');
+    assert.ok(quip.finalVoteValue(n) >= quip.POINTS_PER_VOTE, 'a vote is always worth something');
+  }
+  assert.deepEqual([3, 4, 5, 8].map((n) => quip.finalVoteValue(n)), [500, 1000, 1500, 1500]);
 });

@@ -28,6 +28,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         // Answers by opaque id only: authors stay hidden until the reveal.
         out.prompt = hd.prompt;
         out.votesEach = hd.votesEach;
+        out.voteValue = hd.voteValue;
         out.answers = Array.isArray(hd.answers) ? hd.answers.map((a: any) => ({ id: a.id, answer: a.answer })) : undefined;
       } else if (phase === 'FINAL_ROUND_RESULTS') {
         out.prompt = hd.prompt;

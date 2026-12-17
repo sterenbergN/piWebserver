@@ -131,7 +131,7 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     }
     case 'quip-clash:PROMPTING':
       if (h.finalRound && !intro) {
-        return { card: { title: 'Final Round!', subtitle: 'One prompt for everyone' }, sfx: 'slam', say: 'It’s the Final Round! One prompt, everyone answers. Every vote is worth triple!' };
+        return { card: { title: 'Final Round!', subtitle: 'One prompt for everyone' }, sfx: 'slam', say: 'It’s the Final Round! One prompt, everyone answers, and you each get three votes to spread!' };
       }
       if ((h.multiplier ?? 1) > 1 && !intro) {
         return { card: { title: `Round ${h.round || ''}`, subtitle: 'Double points!' }, sfx: 'whoosh', say: `Round ${h.round || ''}. Every vote is now worth double!` };

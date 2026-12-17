@@ -25,6 +25,17 @@ const FINAL_PROMPT_TIME = 45;
 const VOTE_TIME = 30;
 const FINAL_VOTE_TIME = 40;
 
+/**
+ * What one Final Round vote is worth. Everyone spreads FINAL_VOTES_EACH votes, so the final hands out
+ * players x 3 votes, while round 1 hands out players x (players - 2) votes at 500. At 500 x 3 a vote the
+ * final paid 4.5x a whole first round with 4 players (9x with 3) and decided the game by itself. A vote
+ * is worth 500 x (players - 2), at most x3, so the final pays at most three first rounds: 500 a vote
+ * with 3 players, 1,000 with 4, 1,500 from 5 up (where it was already under the cap).
+ */
+export function finalVoteValue(players: number, multiplier = 3): number {
+  return POINTS_PER_VOTE * Math.max(1, Math.min(multiplier, players - 2));
+}
+
 /** The last round of a game of 2+ rounds is the Final Round: one prompt for everyone. */
 export function isFinalRound(roundIndex: number, targetRounds: number): boolean {
   return targetRounds >= 2 && roundIndex === targetRounds - 1;
@@ -472,7 +483,7 @@ function calculateRoundVotes(state: GameState) {
 
 // ─── The Final Round ─────────────────────────────────────────────────────────
 // One prompt, everyone answers. Each voter then spreads FINAL_VOTES_EACH votes over the other
-// answers (several on one is fine), and each vote is worth POINTS_PER_VOTE × the multiplier.
+// answers (several on one is fine), and each vote is worth finalVoteValue (at most ×3).
 
 type FinalEntry = { id: string; pid: string; answer: string };
 
@@ -490,6 +501,7 @@ function startFinalVoting(state: GameState) {
   const entries: FinalEntry[] = shuffled.map((pid, i) => ({ id: `F${i}`, pid, answer: gd.answers[0][pid] as string }));
   gd.finalEntries = entries;
   gd.finalVotes = {};
+  gd.finalVoteValue = finalVoteValue(seated(state).length, gd.multiplier ?? 3);
   // One answer has nothing to vote against: it wins outright.
   if (entries.length === 1) return resolveFinalRound(state);
 
@@ -500,6 +512,7 @@ function startFinalVoting(state: GameState) {
     prompt,
     answers: shown,
     votesEach: FINAL_VOTES_EACH,
+    voteValue: gd.finalVoteValue,
     ...roundInfo(state),
     timerStart: Date.now(),
     timerDuration: FINAL_VOTE_TIME,
@@ -515,6 +528,7 @@ function startFinalVoting(state: GameState) {
       finalRound: true,
       multiplier: gd.multiplier ?? 3,
       votesEach: FINAL_VOTES_EACH,
+      voteValue: gd.finalVoteValue,
       prompt,
       answers: shown.filter((a) => a.id !== own?.id),
       myAnswer: own?.answer ?? null,
@@ -550,6 +564,7 @@ function resolveFinalRound(state: GameState) {
   const entries: FinalEntry[] = gd.finalEntries || [];
   const allVotes: Record<string, Record<string, number>> = gd.finalVotes || {};
   const multiplier: number = gd.multiplier ?? 3;
+  const voteValue: number = gd.finalVoteValue ?? finalVoteValue(seated(state).length, multiplier);
   const forfeit = entries.length === 1;
   const audience = closeAudienceVote(state, pollKey(state));
   const favoriteId = audience.winner;
@@ -559,7 +574,7 @@ function resolveFinalRound(state: GameState) {
       .filter((v) => allVotes[v][e.id])
       .map((v) => ({ pid: v, count: allVotes[v][e.id] }));
     const votes = voters.reduce((sum, v) => sum + v.count, 0);
-    let points = forfeit ? FORFEIT_POINTS * multiplier : votes * POINTS_PER_VOTE * multiplier;
+    let points = forfeit ? FORFEIT_POINTS * multiplier : votes * voteValue;
     const audienceFavorite = favoriteId === e.id;
     if (audienceFavorite) points += AUDIENCE_FAVORITE_BONUS;
     if (state.players[e.pid]) state.players[e.pid].score += points;

@@ -71,7 +71,7 @@ export function QuipClashHost({ state, secondsLeft, pct, seated }: { state: any;
       {state.phase === 'FINAL_VOTING' && (
         <div className="phase-enter comedy-stack comedy-wide">
           <div className="host-phase-title comedy-final-title comedy-title-sm"><EmojiText text="🔥 Final Round" /></div>
-          <p className="host-prompting-sub comedy-sub-tight">Spread your {hd.votesEach || 3} votes on your phone · never on your own · ×{hd.multiplier || 3} points</p>
+          <p className="host-prompting-sub comedy-sub-tight">Spread your {hd.votesEach || 3} votes on your phone · never on your own · {(hd.voteValue || 1500).toLocaleString()} pts a vote</p>
           <TimerRow secondsLeft={secondsLeft} pct={pct} max={500} small />
           <div className="host-prompt-display comedy-prompt-tight">
             <div className="host-prompt-text">&ldquo;{hd.prompt}&rdquo;</div>
@@ -295,7 +295,7 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
           detail={(pd.prompts || []).map((p: string, i: number) => (
             <div key={i} className="comedy-wait-pair"><span className="comedy-wait-prompt">“{p}”</span><span>{pd.answers[i]}</span></div>
           ))}
-          tip={pd.finalRound ? 'Final Round: everyone gets 3 votes to spread, and every vote is worth ×3.' : 'Short and specific beats long and clever.'}
+          tip={pd.finalRound ? 'Final Round: everyone gets 3 votes to spread, and they count for big points.' : 'Short and specific beats long and clever.'}
         />
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
@@ -330,7 +330,7 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
           />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', flex: 1 }}>
-            <div className="comedy-phone-final">🔥 Final Round: spread {pd.votesEach || 3} votes</div>
+            <div className="comedy-phone-final">🔥 Final Round: spread {pd.votesEach || 3} votes · {(pd.voteValue || 1500).toLocaleString()} pts each</div>
             <div className="player-vote-prompt-text text-center">&ldquo;{pd.prompt}&rdquo;</div>
             <FinalBallot key={pd.prompt} pd={pd} sendAction={sendAction} />
           </div>
