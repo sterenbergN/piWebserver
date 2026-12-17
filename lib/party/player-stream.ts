@@ -46,7 +46,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.task = hd.task;
         out.tasksSoFar = hd.tasksSoFar;
       } else if (phase === 'RESULTS') {
-        for (const k of ['fakerCaught', 'voided', 'fakerId', 'task', 'tasks', 'votesOnFaker', 'eligibleCount', 'isGameOver']) {
+        for (const k of ['fakerCaught', 'voided', 'fakerId', 'task', 'tasks', 'votesOnFaker', 'eligibleCount', 'isGameOver', 'revealMs']) {
           if (hd[k] !== undefined) out[k] = hd[k];
         }
       } else if (phase === 'FINAL_RESULTS') {
@@ -59,6 +59,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.choices = hd.choices;
         out.correctAnswer = hd.correctAnswer;
         out.killingFloorPlayers = hd.killingFloorPlayers;
+        out.stake = hd.stake;
+        out.revealMs = hd.revealMs;
       } else if (phase === 'KILLING_FLOOR') {
         out.miniGame = hd.miniGame;
         out.miniGameName = hd.miniGameName;
@@ -79,6 +81,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.dead = hd.dead;
         out.answer = hd.answer;
         out.reserve = hd.reserve;
+        out.revealMs = hd.revealMs;
       } else if (phase === 'FINAL_ESCAPE' || phase === 'ESCAPE_RESULTS') {
         for (const k of ['escapeRacers', 'escapeProgress', 'escapeStepsNeeded', 'escapeNumber']) {
           if (hd[k] !== undefined) out[k] = hd[k];
@@ -135,15 +138,17 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.prompt = hd.prompt;
         out.groups = hd.groups;
       } else if (phase === 'ROUND_RESULTS') {
-        for (const k of ['prompt', 'groups', 'loneWolves', 'noAnswer', 'splitHerd', 'newPinkCowId']) out[k] = hd[k];
+        for (const k of ['prompt', 'groups', 'loneWolves', 'noAnswer', 'splitHerd', 'newPinkCowId', 'revealMs']) out[k] = hd[k];
       } else if (phase === 'FINAL_RESULTS') {
         out.pinkCowPenalty = hd.pinkCowPenalty;
       }
       break;
     case 'wavelength':
       if (hd.psychicId) out.psychicId = hd.psychicId;
+      if (typeof hd.multiplier === 'number') out.multiplier = hd.multiplier;
       if (phase === 'ROUND_RESULTS') {
         out.results = hd.results;
+        out.revealMs = hd.revealMs;
         if (hd.voided) {
           out.voided = true;
           out.voidReason = hd.voidReason;

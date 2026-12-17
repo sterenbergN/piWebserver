@@ -162,7 +162,8 @@ test('the phone results show your own result', async () => {
   assert.equal(state.phase, 'RESULTS');
   const detective = state.playerOrder.find((p) => p !== fakerId)!;
   const payload = playerStream.buildPlayerPayload(state, detective);
-  const html = renderToStaticMarkup(createElement(views.FakerPhone, { state: payload, pd: payload.data, hd: payload.publicData, me: payload.me, sendAction: async () => true }));
+  // Once the TV's reveal has landed (revealMs: 0). The hold before it: tests/party-faker-show.test.ts.
+  const html = renderToStaticMarkup(createElement(views.FakerPhone, { state: payload, pd: payload.data, hd: { ...payload.publicData, revealMs: 0 }, me: payload.me, sendAction: async () => true }));
   assert.ok(payload.data.message.includes('You caught the Faker'));
   assert.ok(html.includes('You caught the Faker'), 'your own result is on your phone');
   assert.ok(payload.publicData.tasks.length === faker.TASKS_PER_ROUND, 'and the round recap');

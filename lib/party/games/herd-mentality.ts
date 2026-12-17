@@ -2,6 +2,7 @@ import { GameState } from '../types';
 import { waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
+import { herdReveal, revealSeconds } from '../reveal-timelines';
 
 // Herd Mentality: everyone answers the same question and scores by matching the biggest
 // group. Answers are grouped by meaning, not spelling (fries = fry, café = cafe, one typo
@@ -17,7 +18,6 @@ const PROMPT_TIME = 35;
 export const HERD_CHECK_TIME = 15;
 /** A merge gives at least this long to make the next one. */
 const MERGE_GRACE_MS = 6_000;
-const RESULTS_TIME = 14;
 /** Points for each player in the herd (the one biggest group). */
 export const HERD_POINTS = 600;
 /** What the Pink Cow costs whoever holds it when the game ends. */
@@ -289,6 +289,9 @@ function resolveHerdRound(state: GameState) {
   // Smallest first so the herd lands last; lone answers fold into one row.
   const lone = groups.filter((g) => g.playerIds.length === 1);
   const shown = groups.filter((g) => g.playerIds.length > 1).sort((a, b) => a.playerIds.length - b.playerIds.length);
+  // The TV lands them one at a time (lib/party/reveal-timelines.ts); the phase lasts that long plus time to read.
+  const reveal = herdReveal({ lone: lone.length, groups: shown.length, herd: Boolean(herd), splitHerd, newCow: Boolean(newPinkCowId) });
+  const resultsTime = revealSeconds(reveal.timeline);
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
@@ -299,9 +302,11 @@ function resolveHerdRound(state: GameState) {
     splitHerd,
     pinkCowHolder: holder,
     newPinkCowId,
+    herdPoints: HERD_POINTS,
+    revealMs: reveal.timeline[reveal.timeline.length - 1],
     timerStart: Date.now(),
-    timerDuration: RESULTS_TIME,
-    autoAdvanceAt: Date.now() + RESULTS_TIME * 1000,
+    timerDuration: resultsTime,
+    autoAdvanceAt: Date.now() + resultsTime * 1000,
     autoAdvanceAction: 'NEXT_HERD_ROUND',
   };
 

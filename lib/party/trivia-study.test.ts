@@ -4,6 +4,7 @@ import { triviaDeathLogic } from './games/trivia-death';
 import { hostView } from './engine';
 import { canPause, pauseGame, resumeGame } from './pause';
 import type { GameState } from './types';
+import { triviaResultsSeconds } from './reveal-timelines';
 
 // Trivia Death with a host's own study questions.
 
@@ -62,7 +63,8 @@ test('a regular game is unchanged', async () => {
   await triviaDeathLogic.onStart(state);
   assert.equal(state.hostData.timerDuration, 15);
   await triviaDeathLogic.processAction(state, 'h', { type: 'FORCE_TRIVIA_REVEAL' });
-  assert.equal(state.hostData.timerDuration, 6);
+  // The answer reveal's length (lib/party/reveal-timelines.ts), not a study question's reading time.
+  assert.equal(state.hostData.timerDuration, triviaResultsSeconds(4, false));
   assert.equal(state.hostData.explanation, undefined);
   assert.equal(state.playerData.a.study, undefined);
 });

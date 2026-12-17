@@ -4,6 +4,7 @@ import { getRandomPrompts } from '../prompts';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
 import { FAKER_CATEGORIES } from '../faker-categories';
+import { fakerReveal, revealSeconds } from '../reveal-timelines';
 
 // The Faker: everyone but one player gets a secret task (raise your hand if…, point at…).
 // Every task has a category that everyone sees, the Faker included, so the Faker knows
@@ -23,8 +24,6 @@ export const COUNTDOWN_MS = 3_200;
 export const FREEZE_MS = 6_000;
 const DISCUSSION_TIME = 30;
 const VOTING_TIME = 45;
-const RESULTS_TIME = 12;
-
 /** Points: each detective who votes for the Faker. */
 export const DETECTIVE_POINTS = 1000;
 /** Points: the Faker, for each detective whose vote isn't on them. */
@@ -362,6 +361,10 @@ function calculateFakerRoundResult(state: GameState) {
   });
 
   const isGameOver = state.gameData.round >= state.gameData.totalRounds;
+  const voters = Object.fromEntries(players.map((pid) => [pid, Object.keys(votes).filter((v) => votes[v] === pid)]));
+  // The TV reveals the votes one by one (lib/party/reveal-timelines.ts); the phase lasts that long plus time to read.
+  const reveal = fakerReveal(Object.values(voters).reduce((n, ids) => n + ids.length, 0));
+  const resultsTime = revealSeconds(reveal.timeline);
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
@@ -372,12 +375,14 @@ function calculateFakerRoundResult(state: GameState) {
     votesOnFaker,
     eligibleCount: eligible.length,
     fakerPoints: points[fakerId],
+    detectivePoints: DETECTIVE_POINTS,
     voteCounts,
-    voters: Object.fromEntries(players.map((pid) => [pid, Object.keys(votes).filter((v) => votes[v] === pid)])),
+    voters,
+    revealMs: reveal.timeline[reveal.beats.verdict],
     isGameOver,
     timerStart: Date.now(),
-    timerDuration: RESULTS_TIME,
-    autoAdvanceAt: Date.now() + RESULTS_TIME * 1000,
+    timerDuration: resultsTime,
+    autoAdvanceAt: Date.now() + resultsTime * 1000,
     autoAdvanceAction: isGameOver ? 'END_FAKER_GAME' : 'NEXT_FAKER_ROUND',
   };
 

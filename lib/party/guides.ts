@@ -71,7 +71,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
       'Final Escape: 5 steps to the door, starting 0–2 steps in by your cash (Ghosts start one step back). Each right answer moves you a step; first out wins.',
     ],
     scoring: [
-      '+$500 per correct answer ($200 as a Ghost, +$500 for coming back to life)',
+      'A right answer pays $500 on question 1 and $100 more each question ($1,100 on the 7th). The TV shows the stake. ($200 as a Ghost, +$500 for coming back to life)',
       '+$300 per correct Final Escape answer, +$1,000 for escaping first',
       'Cash above your starting $500 is your score',
     ],
@@ -177,6 +177,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     scoring: [
       '🎯 Bullseye (±4%): +800 pts · 🔥 Close (±10%): +550 pts · 👍 Warm (±18%): +300 pts',
       '🔮 The Psychic scores 60% of the guessers’ average',
+      '⚡ The last round is worth double points, for guessers and the Psychic',
     ],
     tip: 'Psychics: numbers and % signs aren’t allowed in clues. Paint a picture instead!',
   },
