@@ -377,6 +377,7 @@ async function saveVideo(userId: string, job: YouTubeJob) {
       await fs.mkdir(group, { recursive: true });
       await fs.rename(out, path.join(group, `${job.id}.m4a`));
       await fs.writeFile(path.join(group, `${job.id}.json`), JSON.stringify(details));
+      await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); // before "done": see joinVideos
       await patchJob(userId, job.id, { status: 'done', step: undefined, fraction: undefined });
       await wakeJoin(userId, job.group);
       return;
@@ -384,6 +385,7 @@ async function saveVideo(userId: string, job: YouTubeJob) {
     const cover = details.thumbnail ? await coverFrom(details.thumbnail) : null;
     const book = bookFor(details, newId(), size, !!cover, job.folder);
     await addMadeBook(userId, out, book, cover);
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); // before "done": see joinVideos
     await patchJob(userId, job.id, { status: 'done', bookId: book.id, step: undefined, fraction: undefined });
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
@@ -487,13 +489,15 @@ async function joinVideos(userId: string, job: YouTubeJob) {
     audio: made.audio, link: job.url, ...(job.folder ? { folder: job.folder } : {}),
   };
   await addMadeBook(userId, out, book, cover);
+  // Clear the work folder before saying it's done: anything watching for "done" (the page, a
+  // test) would otherwise find the videos still there, as the full test run did now and then.
+  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   // Its videos have done their part.
   await updateJobs(userId, (list) => {
     for (let at = list.length - 1; at >= 0; at--) if (list[at].group === group && list[at].kind === 'video') list.splice(at, 1);
     const held = list.find((j) => j.id === job.id);
     if (held) Object.assign(held, { status: 'done', bookId: book.id, step: undefined, fraction: undefined, updatedAt: Date.now() });
   });
-  await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
 }
 
 /** A video of a join came down: if the join had stopped for want of it and nothing else is on its way, try the join again. */
@@ -529,6 +533,7 @@ async function combineBooks(userId: string, job: YouTubeJob) {
     };
     await addMadeBook(userId, out, book, cover);
     if (job.removeParts) for (const b of books) await removeBook(userId, b.id);
+    await fs.rm(dir, { recursive: true, force: true }).catch(() => {}); // before "done": see joinVideos
     await patchJob(userId, job.id, { status: 'done', bookId: book.id, step: undefined, fraction: undefined });
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
