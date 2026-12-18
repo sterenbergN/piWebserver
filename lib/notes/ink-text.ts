@@ -2,7 +2,7 @@ import { unpackPoints } from './geometry';
 import { findLines, lineKey, type InkStroke } from './handwriting';
 import { readerStatus, readLines } from './recognizer';
 import { splitWorklogInk } from '@/lib/worklog/ink';
-import { worklogLayout } from '@/lib/worklog/layout';
+import { isWorklogTemplate, layoutOf } from '@/lib/worklog/layout';
 import { pagesToRead, readBookItems, readInkText, readPageInk, saveInkText } from './store';
 
 // Reading handwriting in the background, so it can be searched. A page is read about a minute
@@ -75,7 +75,7 @@ export async function readPage(userId: string, notebook: string, page: string, u
   let strokes: InkStroke[] = ink.strokes.map((stroke) => ({ id: stroke.id, pts: unpackPoints(stroke.p), width: stroke.width }));
   // A work log page's ticks and strike-throughs aren't words: lib/worklog reads them itself.
   const record = (await readBookItems(userId, notebook)).find((item) => item.id === page);
-  if (record?.kind === 'page' && record.template === 'worklog') strokes = splitWorklogInk(strokes, worklogLayout(record.w, record.h)).words;
+  if (record?.kind === 'page' && isWorklogTemplate(record.template)) strokes = splitWorklogInk(strokes, layoutOf(record)).words;
   const stamps = new Map(ink.strokes.map((stroke) => [stroke.id, stroke.updatedAt]));
   const lines = findLines(strokes);
   const keys = lines.map((line) => lineKey(line, stamps));

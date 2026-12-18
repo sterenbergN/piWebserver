@@ -165,6 +165,8 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     ...posts,
     { entry: 'habits.json', file: perUserFile('habits', userId) },
     { entry: 'quick-notes.json', file: perUserFile('quick-notes', userId) },
+    // The work log's pages are in the notebooks; this is which log entries go with which to-do.
+    { entry: 'worklog-ties.json', file: perUserFile('worklog', userId) },
     // The lists only: who's getting what (claims) belongs to the givers, not the list's owner.
     { entry: 'wishlist.json', file: perUserFile(path.join('wishlist', 'lists'), userId) },
     { entry: 'food/diary.json', file: perUserFile(path.join('food', 'logs'), userId) },

@@ -34,6 +34,11 @@ export class NotebookDoc {
   /** Writes in order, so a page reloaded from the database always sees the ones made before it. */
   private writes: Promise<unknown> = Promise.resolve();
   private touched = false;
+  /**
+   * Adds to a change as it's made, in the same undo step: the work log stamps the time beside a
+   * log line's first writing, and undoing the writing takes the time away with it.
+   */
+  extend: ((steps: Step[]) => Step[]) | null = null;
 
   constructor(readonly notebook: string) {}
 
@@ -163,8 +168,9 @@ export class NotebookDoc {
   /** Make a change. It's written down for undo unless `undoable` is false, or the caller is adding it up itself. */
   apply(steps: Step[], undoable = true) {
     if (!steps.length) return;
-    this.store(steps);
-    if (undoable) this.pushUndo(steps);
+    const all = this.extend ? [...steps, ...this.extend(steps)] : steps;
+    this.store(all);
+    if (undoable) this.pushUndo(all);
   }
 
   pushUndo(steps: Step[]) {

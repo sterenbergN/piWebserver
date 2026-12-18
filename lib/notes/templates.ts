@@ -29,6 +29,7 @@ export const TEMPLATES: { id: TemplateId; label: string }[] = [
   { id: 'daily', label: 'Daily plan' },
   { id: 'weekly', label: 'Week' },
   { id: 'worklog', label: 'Work log' },
+  { id: 'worklog-more', label: 'Work log, continued' },
 ];
 
 export const PAPER_COLORS: { color: string; label: string }[] = [
@@ -148,6 +149,7 @@ export function templateMarks(id: TemplateId, w: number, h: number): TemplateMar
       break;
     }
     case 'worklog': worklogMarks(w, h, marks); break;
+    case 'worklog-more': worklogMarks(w, h, marks, true); break;
     default: break;
   }
   return marks;

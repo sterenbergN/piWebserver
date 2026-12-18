@@ -8,9 +8,10 @@
 html:has(.notes-space), body:has(.notes-space) { overflow: hidden; overscroll-behavior: none; height: 100%; }
 body:has(.notes-space) { padding-bottom: 0 !important; }
 body:has(.notes-space) .site-dock,
-body:has(.notes-space) nav:not(.nt-crumbs),
+/* The site's own chrome, not the work log's header and page list in its panel. */
+body:has(.notes-space) nav:not(.nt-crumbs):not(.wl-pages),
 body:has(.notes-space) footer,
-body:has(.notes-space) header:not(.nt-bar):not(.nt-lib-head) { display: none !important; }
+body:has(.notes-space) header:not(.nt-bar):not(.nt-lib-head):not(.wl-head) { display: none !important; }
 
 .notes-signin { padding: 2rem 1rem; }
 

@@ -7,7 +7,7 @@ import { useWakeLock } from '@/components/useWakeLock';
 import type { ShapeKind } from '@/lib/notes/geometry';
 import { isDark, TEXT_FONTS, type MarkElement, type MarkRole, type Notebook, type PageRecord, type StrokeElement, type TextFont } from '@/lib/notes/items';
 import { getKv, getLibraryRecord, placeKey, putKv } from './db';
-import { NotebookDoc } from './doc';
+import { NotebookDoc, newId } from './doc';
 import { GESTURE_ACTIONS, GESTURES, KEY_TOOLS, NoteCanvas, noteClipboard, type EngineSettings, type GestureAction, type GestureName, type SelectionInfo, type TextStyle, type ToolName, type Tools } from './engine';
 import { exportPdf, exportPng, parsePageRange, safeFileName, shareOrSave } from './export';
 import { ConnectDialog, Glyph, type ConnectRequest } from './Connect';
@@ -20,6 +20,9 @@ import { TemplateGrid, PaperSwatches } from './TemplatePicker';
 import FeedbackLink from '@/components/tickets/FeedbackLink';
 import WorkLogDay from '@/components/worklog/WorkLogDay';
 import { localToday } from '@/lib/habits/dates';
+import { isWorklogTemplate } from '@/lib/worklog/layout';
+import { dayOfPage, headingBox, nextWorklogPage } from '@/lib/worklog/pages';
+import { pageFull, stampFor } from '@/lib/worklog/rows';
 import { keepsTextFocus } from '@/lib/notes/fields';
 import { TEXT_FILLS } from '@/lib/notes/text-frame';
 
@@ -28,9 +31,6 @@ import { TEXT_FILLS } from '@/lib/notes/text-frame';
 
 type Panel = 'pages' | 'search' | 'export' | 'settings' | 'recordings' | 'add-page' | 'links-here' | 'worklog' | null;
 
-/** The work log day a page is for (lib/worklog): its own, or the day it was made. */
-const worklogDay = (page: PageRecord) => page.day ?? localToday(new Date(page.createdAt));
-const dayTitle = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
 /** Where you were before following a link, to come back to. */
 export type Place = { notebook: string; page: string };
@@ -384,6 +384,33 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
 
   const here: PageRecord | undefined = doc.pages[pageIndex] ?? doc.pages[0];
 
+  // The work log: the time goes beside a log line's first writing, in the same undo step
+  // (lib/worklog/rows.ts), and a full page offers the day's next one.
+  useEffect(() => {
+    doc.extend = (steps) => {
+      const [step] = steps;
+      if (steps.length !== 1 || step.type !== 'element' || step.before || step.after?.kind !== 'stroke' || step.after.deleted) return [];
+      const page = doc.pages.find((p) => p.id === step.page);
+      if (!page || !isWorklogTemplate(page.template)) return [];
+      const stamp = stampFor(page, doc.elementsOf(step.page), step.after);
+      if (!stamp) return [];
+      return [{ type: 'element', page: step.page, before: null, after: { ...stamp, id: newId(), kind: 'text', createdAt: step.after.createdAt, updatedAt: Date.now() } }];
+    };
+    return () => { doc.extend = null; };
+  }, [doc]);
+  const worklogVersion = here && isWorklogTemplate(here.template) && doc.isLoaded(here.id) ? doc.version(here.id) : -1;
+  /** The number the day's next page would have, when this is the day's last page and it's full; else 0. */
+  const worklogFull = useMemo(() => {
+    if (!here || worklogVersion < 0) return 0;
+    const day = dayOfPage(here);
+    const ofDay = doc.pages.filter((page) => isWorklogTemplate(page.template) && dayOfPage(page) === day);
+    if (ofDay[ofDay.length - 1]?.id !== here.id) return 0;
+    const full = pageFull(here, doc.elementsOf(here.id));
+    return full.log || full.todo ? ofDay.length + 1 : 0;
+  }, [here?.id, worklogVersion, doc.pages.length]);
+  /** Carry the page's day on over its next page. */
+  const worklogNext = () => addPage({ template: 'worklog-more' });
+
   // A page's daily question is linked from its title. Pages from before then get that link
   // now; a question whose title has gone keeps a way back at the foot of the screen.
   const [untitled, setUntitled] = useState<string[]>([]);
@@ -501,9 +528,16 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
   };
 
   const addPage = (like: Partial<Pick<PageRecord, 'template' | 'paper' | 'w' | 'h'>> = {}) => {
-    // In the work log, a page added is for today (a second page when today's is full).
-    const today = info?.worklog ? localToday() : null;
-    const made = doc.addPage(here?.id ?? null, today ? { ...like, day: today, title: dayTitle(today) } : like);
+    // In the work log a page added is today's day page, or (today has one) its next page, kept
+    // with the day's other pages and headed with the day: lib/worklog/pages.ts.
+    const log = info?.worklog ? nextWorklogPage(doc.pages, here, localToday(), like.template) : null;
+    const made = log
+      ? doc.addPage(log.after, { w: 612, h: 792, paper: '#ffffff', template: log.template, day: log.day, title: log.title })
+      : doc.addPage(here?.id ?? null, like);
+    if (log) {
+      const { size, ...box } = headingBox(made);
+      void doc.addText(made.id, { ...box, text: log.heading, size, color: '#1f2937', font: 'sans', bold: true });
+    }
     setPanel(null);
     setTimeout(() => engine?.goToPageId(made.id), 0);
     say(`Page ${doc.pages.findIndex((p) => p.id === made.id) + 1} of ${doc.pages.length}`);
@@ -750,7 +784,12 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
           {here?.questions?.filter((link) => untitled.includes(link.id)).map((link) => (
             <a key={link.id} className="nt-chip is-question" href={questionHref(link)} target="_blank" rel="noopener" title="Open the daily question"><Icon name="tests" /> {link.title}</a>
           ))}
-          {here?.template === 'worklog' && (
+          {here && isWorklogTemplate(here.template) && worklogFull && (
+            <button type="button" className="nt-chip is-back" onClick={() => worklogNext()} title="This page is full: carry the day on over a new page">
+              <Icon name="plus" /> Page {worklogFull}
+            </button>
+          )}
+          {here && isWorklogTemplate(here.template) && (
             <button type="button" className="nt-chip" onClick={() => setPanel('worklog')} title="This day’s to-dos and log, read as text"><Icon name="list" /> Log</button>
           )}
           <button type="button" className="nt-chip" onClick={() => setPanel('pages')} aria-label={`Page ${pageIndex + 1} of ${totalPages}. Open pages.`}>{pageIndex + 1} / {totalPages}</button>
@@ -812,7 +851,7 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
             {panel === 'worklog' && here && (
               <>
                 <div className="nt-sheet-head"><strong>Work log</strong><span className="nt-grow" /><button type="button" className="nt-icon-btn" aria-label="Close" onClick={() => setPanel(null)}><Icon name="x" /></button></div>
-                <div className="nt-sheet-body nt-worklog"><WorkLogDay date={worklogDay(here)} compact beforeLoad={syncNow} /></div>
+                <div className="nt-sheet-body nt-worklog"><WorkLogDay date={dayOfPage(here)} compact beforeLoad={syncNow} onPage={(page) => { setPanel(null); engine?.goToPageId(page); }} onMorePage={worklogNext} /></div>
               </>
             )}
             {panel === 'export' && <ExportPanel doc={doc} notebook={notebook} title={title} current={here} onClose={() => setPanel(null)} />}

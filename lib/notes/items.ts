@@ -73,7 +73,7 @@ export type Notebook = Synced & {
 export type LibraryRecord = Folder | Notebook;
 
 export const TEMPLATE_IDS = [
-  'blank', 'ruled-narrow', 'ruled', 'ruled-wide', 'grid-small', 'grid', 'engineering', 'dots', 'isometric', 'cornell', 'checklist', 'music', 'daily', 'weekly', 'worklog',
+  'blank', 'ruled-narrow', 'ruled', 'ruled-wide', 'grid-small', 'grid', 'engineering', 'dots', 'isometric', 'cornell', 'checklist', 'music', 'daily', 'weekly', 'worklog', 'worklog-more',
 ] as const;
 export type TemplateId = (typeof TEMPLATE_IDS)[number];
 

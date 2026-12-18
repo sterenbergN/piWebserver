@@ -85,3 +85,40 @@ input.wl-edit { padding: 0.3rem 0.5rem; font-size: 0.97rem; }
   .wl-page { padding-top: 1rem; }
 }
 @media (hover: none) { .wl-add input, input.wl-edit { font-size: 16px; } }
+
+/* The day's pages in Notes, and the way on to the next one. */
+.wl-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.wl-page-chip { padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--surface-border); background: none; color: var(--foreground); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.wl-page-chip:hover { border-color: var(--accent-light); }
+.wl-page-chip.is-full { color: var(--muted); }
+.wl-pill.is-urgent { border-color: var(--accent-light); color: var(--accent-light); }
+
+/* Moving a to-do on, and what's been moved. */
+.wl-icon {
+  flex-shrink: 0; width: 1.9rem; height: 1.9rem; margin: -0.15rem -0.1rem 0 0; display: grid; place-items: center; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.6;
+}
+.wl-todo:hover .wl-icon, .wl-icon:focus-visible { opacity: 1; }
+.wl-icon:hover { color: var(--accent-light); background: var(--surface-hover); }
+@media (hover: none) { .wl-icon { opacity: 0.85; } }
+.wl-moved-mark { flex-shrink: 0; width: 1.3rem; height: 1.3rem; margin-top: 0.12rem; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--accent-light); color: var(--accent-light); font-weight: 800; line-height: 1; }
+.wl-todo.is-moved .wl-text { color: var(--muted); }
+.wl-meta { display: flex; flex-wrap: wrap; gap: 0 0.6rem; }
+.wl-meta:empty { display: none; }
+.wl-meta .wl-link { font-size: inherit; color: var(--accent-light); }
+.wl-spent { color: var(--accent-light); font-weight: 600; }
+.wl-move { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-top: 0.35rem; }
+.wl-date-pick { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
+
+/* Which to-do a log entry was for. */
+select.wl-tie {
+  align-self: flex-start; width: auto; max-width: 100%; margin-top: 0.15rem; padding: 0.1rem 1.4rem 0.1rem 0.5rem; border-radius: 999px; border: 1px dashed var(--surface-border);
+  background-color: transparent; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; cursor: pointer;
+}
+select.wl-tie.is-set { border-style: solid; border-color: rgba(var(--accent-rgb), 0.6); color: var(--foreground); background-color: rgba(var(--accent-rgb), 0.12); }
+.wl-add.is-log select.wl-tie { align-self: center; margin-top: 0; max-width: 11rem; }
+@media (max-width: 640px) {
+  .wl-add.is-log { flex-wrap: wrap; }
+  .wl-add.is-log input { flex-basis: 100%; }
+  select.wl-tie, .wl-date-pick { font-size: 16px; }
+}

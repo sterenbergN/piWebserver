@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
-import { addLog, addTodo, carryOver, cleanRef, fixText, getDay, isDay, openDay, setDone } from '@/lib/worklog/store';
+import { addLog, addMorePage, addTodo, carryOver, cleanRef, fixText, getDay, isDay, moveTodo, openDay, setDone, tieEntry } from '@/lib/worklog/store';
+import { isAnchor } from '@/lib/worklog/ties';
 
 // The work log: a day of it read off its Notes pages (GET ?date=YYYY-MM-DD), and the changes the
 // formatted view makes, which go onto those pages (POST). Every POST answers with the day as it
@@ -29,7 +30,13 @@ export async function POST(request: Request) {
     let extra: Record<string, unknown> = {};
     switch (body.action) {
       case 'open': {
-        const { notebook, page } = await openDay(userId, date);
+        // The day's last page: where the writing carries on.
+        const { notebook, pages } = await openDay(userId, date);
+        extra = { page: { notebook, page: pages[pages.length - 1].id } };
+        break;
+      }
+      case 'more-page': {
+        const { notebook, page } = await addMorePage(userId, date);
         extra = { page: { notebook, page: page.id } };
         break;
       }
@@ -39,17 +46,25 @@ export async function POST(request: Request) {
         break;
       case 'add-log':
         if (!text.trim()) throw new ApiError(400, 'What did you do?');
-        await addLog(userId, date, text, typeof body.clock === 'string' ? body.clock : '');
+        await addLog(userId, date, text, typeof body.clock === 'string' ? body.clock : '', isAnchor(body.todo) ? body.todo : null);
         break;
       case 'carry':
         extra = { carried: await carryOver(userId, date) };
         break;
+      case 'tie':
+        if (!isAnchor(body.entry) || (body.todo !== null && !isAnchor(body.todo))) throw new ApiError(400, 'Which entry and to-do?');
+        if (!await tieEntry(userId, date, body.entry, body.todo)) throw new ApiError(409, 'That entry or to-do has changed on the page. Have another look.');
+        break;
       case 'done':
-      case 'fix': {
+      case 'fix':
+      case 'move': {
         const ref = cleanRef(body.ref);
         if (!ref) throw new ApiError(400, 'Which item?');
-        const changed = body.action === 'done' ? await setDone(userId, date, ref, body.done === true) : await fixText(userId, date, ref, text);
-        if (!changed && body.action === 'fix') throw new ApiError(409, 'That line has changed on the page. Have another look.');
+        if (body.action === 'move' && !isDay(body.to)) throw new ApiError(400, 'Which day should it go to?');
+        const changed = body.action === 'done' ? await setDone(userId, date, ref, body.done === true)
+          : body.action === 'move' ? await moveTodo(userId, date, ref, body.to as string)
+            : await fixText(userId, date, ref, text);
+        if (!changed && body.action !== 'done') throw new ApiError(409, 'That line has changed on the page. Have another look.');
         break;
       }
       default:

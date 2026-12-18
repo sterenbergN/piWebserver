@@ -8,9 +8,12 @@ import { findLines, lineKey } from '@/lib/notes/handwriting';
 import { readPageFile, saveInkText, syncPage } from '@/lib/notes/store';
 import { templateMarks } from '@/lib/notes/templates';
 import { splitWorklogInk } from './ink';
-import { sectionAt, todoBoxCentre, worklogLayout } from './layout';
-import { parseClock, parseDay, type DayPage, type DayStroke } from './parse';
-import { addLog, addTodo, carryOver, fixText, getDay, openDay, setDone } from './store';
+import type { PageRecord, StrokeElement, TextElement } from '@/lib/notes/items';
+import { sectionAt, todoBoxCentre, typedTop, worklogLayout } from './layout';
+import { nextWorklogPage } from './pages';
+import { isChevron, parseClock, parseDay, parseMove, type DayPage, type DayStroke } from './parse';
+import { pageFull, stampFor, stampText } from './rows';
+import { addLog, addMorePage, addTodo, carryOver, fixText, getDay, moveTodo, openDay, setDone, tieEntry } from './store';
 import { clockOn, dayMarkdown, timeline } from './timeline';
 
 const layout = worklogLayout();
@@ -122,7 +125,7 @@ test('the timeline picks am or pm by when it was written, and runs each entry to
   assert.equal(clockOn(date, { h: 12, m: 30, pm: true }, at(8)), at(12, 30));
   assert.equal(clockOn(date, { h: 12, m: 30, pm: false }, at(8)), at(0, 30));
 
-  const entry = (text: string, at: number, extra = {}) => ({ ref: { page: 'p', text, line: 0 }, refs: [], text, at, struck: false, page: 'p', y: 0, ...extra });
+  const entry = (text: string, at: number, extra = {}) => ({ anchor: text, ref: { page: 'p', text, line: 0 }, refs: [], text, at, struck: false, page: 'p', y: 0, ...extra });
   const entries = timeline(date, [
     entry('standup', at(9, 31), { clock: { h: 9, m: 30 } }),
     entry('login bug', at(9, 45)),
@@ -133,11 +136,12 @@ test('the timeline picks am or pm by when it was written, and runs each entry to
   assert.deepEqual(entries.map((e) => e.minutes), [15, 45, null, 30, null]);
 
   const md = dayMarkdown(date, [
-    { ref: { page: 'p', ink: 'k' }, refs: [], text: 'Email Sam', done: true, at: 0, doneBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
-    { ref: { page: 'p', ink: 'j' }, refs: [], text: 'Order parts', done: false, at: 0, doneBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
-  ], entries, (ms) => `${new Date(ms).getHours()}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`);
-  assert.match(md, /- \[x\] Email Sam\n- \[ \] Order parts/);
-  assert.match(md, /- 9:30: standup \(15m\)\n- 9:45: login bug \(45m\)\n- 10:30: review \(30m\)\n- 17:00: home/);
+    { anchor: 'k', ref: { page: 'p', ink: 'k' }, refs: [], text: 'Email Sam', done: true, at: 0, doneBy: [], moved: false, movedBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
+    { anchor: 'j', ref: { page: 'p', ink: 'j' }, refs: [], text: 'Order parts', done: false, at: 0, doneBy: [], moved: true, movedTo: '2026-12-18', movedBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
+  ], entries, { 'login bug': 'k', standup: 'k' }, (ms) => `${new Date(ms).getHours()}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`);
+  // Time spent on a to-do adds up from the entries tied to it.
+  assert.match(md, /- \[x\] Email Sam \(1h\)\n- \[>\] Order parts \(moved to .*Dec 18\)/);
+  assert.match(md, /- 9:30: standup \(15m, for: Email Sam\)\n- 9:45: login bug \(45m, for: Email Sam\)\n- 10:30: review \(30m\)\n- 17:00: home/);
   assert.doesNotMatch(md, /mistake/);
   assert.match(md, /Logged: 1h 30m/);
 });
@@ -160,10 +164,10 @@ const DAY1 = '2026-12-16';
 const DAY2 = '2026-12-17';
 
 test('a day gets its page in the work log, typed to-dos go on the next free lines, and ticks land in the box', async () => {
-  const { notebook, page } = await openDay(USER, DAY1);
+  const { notebook, pages: [page] } = await openDay(USER, DAY1);
   assert.equal(page.day, DAY1);
   assert.equal(page.template, 'worklog');
-  assert.equal((await openDay(USER, DAY1)).page.id, page.id, 'the same day opens the same page');
+  assert.equal((await openDay(USER, DAY1)).pages[0].id, page.id, 'the same day opens the same page');
 
   await addTodo(USER, DAY1, 'Email Sam');
   await addTodo(USER, DAY1, '  Order   parts ');
@@ -185,7 +189,7 @@ test('a day gets its page in the work log, typed to-dos go on the next free line
   assert.deepEqual(day.todos.map((t) => t.done), [false, false]);
   await setDone(USER, DAY1, day.todos[1].ref, true);
 
-  // The next day: yesterday's open to-do is offered, once.
+  // The next day: yesterday's open to-do is offered, once, and brought over it's marked as moved where it was.
   day = await getDay(USER, DAY2);
   assert.deepEqual(day.carry, { from: DAY1, todos: ['Email Sam'] });
   assert.equal(await carryOver(USER, DAY2), 1);
@@ -193,10 +197,13 @@ test('a day gets its page in the work log, typed to-dos go on the next free line
   assert.deepEqual(day.todos.map((t) => t.text), ['Email Sam']);
   assert.equal(day.carry, null);
   assert.deepEqual(day.days, [DAY2, DAY1]);
+  const before = await getDay(USER, DAY1);
+  assert.deepEqual(before.todos.map((t) => [t.text, t.done, t.moved, t.movedTo ?? null]), [['Email Sam', false, true, DAY2], ['Order parts', true, false, null]]);
+  assert.equal(before.todos[0].movedBy.length, 1, 'a ">" drawn in its box');
 });
 
 test('a correction to what the reader made of some writing sticks, and a misread time can be put right', async () => {
-  const { notebook, page } = await openDay(USER, DAY2);
+  const { notebook, pages: [page] } = await openDay(USER, DAY2);
   const strokes = [word('w-time', 30, logBaseline(3), 30, min(30)), word('w-words', 95, logBaseline(3), 120, min(30.1))];
   await syncPage(USER, notebook, page.id, Number.MAX_SAFE_INTEGER, strokes.map((s) => ({ id: s.id, kind: 'stroke', style: 'ball', color: '#000000', width: 1.4, p: packPoints(s.pts), createdAt: s.createdAt, updatedAt: s.createdAt })), Date.now());
   // What the reader would have made of it: "q:30" and "stand up".
@@ -236,4 +243,163 @@ test('a correction to what the reader made of some writing sticks, and a misread
   const todo = day.todos[0];
   assert.equal(await fixText(USER, DAY2, todo.ref, 'Email Sam about the quote'), true);
   assert.equal((await getDay(USER, DAY2)).todos[0].text, 'Email Sam about the quote');
+});
+
+// ── Second round: stamps, moves, ties, more pages ────────────────────────────
+
+const PAGE = { w: layout.w, h: layout.h, template: 'worklog' };
+const asElement = (s: DayStroke): StrokeElement => ({ id: s.id, kind: 'stroke', style: 'ball', color: '#000000', width: s.width, p: packPoints(s.pts), createdAt: s.createdAt, updatedAt: s.createdAt });
+const stampOn = (row: number, at: number, id = `stamp-${row}`): TextElement => ({
+  id, kind: 'text', x: layout.log.textX, y: typedTop(layout, 'log', row, 11), w: layout.log.gutter - layout.log.textX + 4, h: 11 * 1.3, rot: 0, text: stampText(at), size: 11, color: '#64748b', font: 'sans', createdAt: at, updatedAt: at,
+});
+
+test('the time goes beside a log line’s first writing, and nowhere else', () => {
+  const first = asElement(word('a', 95, logBaseline(2), 60, min(10)));
+  const stamp = stampFor(PAGE, [first], first);
+  assert.ok(stamp);
+  assert.equal(stamp.text, '9:10');
+  assert.ok(stamp.x + stamp.w <= layout.log.gutter + 4, 'in the time column');
+  assert.ok(Math.abs(stamp.y + stamp.h / 2 - (layout.log.top + layout.log.rowH * 2.5)) < layout.log.rowH / 2, 'on its line');
+
+  // More writing on a line that has its time: no second one.
+  const more = asElement(word('b', 170, logBaseline(2), 40, min(10.2)));
+  assert.equal(stampFor(PAGE, [first, stampOn(2, min(10)), more], more), null);
+  // The line straight after, written straight after: the same entry, carried on.
+  const runOn = asElement(word('c', 95, logBaseline(3), 50, min(10.4)));
+  assert.equal(stampFor(PAGE, [first, stampOn(2, min(10)), runOn], runOn), null);
+  // The next line a while later: an entry of its own.
+  const later = asElement(word('d', 95, logBaseline(3), 50, min(12)));
+  assert.equal(stampFor(PAGE, [first, stampOn(2, min(10)), later], later)?.text, '9:12');
+  // A time written in by hand, a strike-through, a to-do: nothing.
+  const own = asElement(word('e', 30, logBaseline(5), 30, min(20)));
+  assert.equal(stampFor(PAGE, [own], own), null);
+  const strike = asElement(flat('f', 92, logBaseline(2) - 6, 110, min(30)));
+  assert.equal(stampFor(PAGE, [strike], strike), null);
+  const todo = asElement(word('g', 60, todoBaseline(0), 60, min(1)));
+  assert.equal(stampFor(PAGE, [todo], todo), null);
+  // Only pens: a marker isn't writing.
+  assert.equal(stampFor(PAGE, [{ ...first, style: 'marker' }], { ...first, style: 'marker' }), null);
+});
+
+test('a stamped line reads with its time, and a stamp left alone (its writing undone) isn’t an entry', () => {
+  const strokes = [word('l1', 95, logBaseline(0), 120, min(14))];
+  const stamp = stampOn(0, min(14));
+  const lonely = stampOn(3, min(40), 'lonely');
+  const page = readPage('p1', strokes, { l1: 'reviewed the spec' }, [stamp, lonely].map(({ id, x, y, w, h, text, size, createdAt }) => ({ id, x, y, w, h, text, size, createdAt })));
+  const day = parseDay([page]);
+  assert.deepEqual(day.log.map((e) => [e.text, e.clock]), [['reviewed the spec', { h: 9, m: 14 }]]);
+  // Before the writing's been read, it's only the stamp: still nothing to show.
+  assert.deepEqual(parseDay([{ ...page, lines: [] }]).log, []);
+});
+
+test('a ">" in a to-do’s box puts it off; a tick still ticks it; "→ Dec 19" says where it went', () => {
+  const box = todoBoxCentre(layout, 1);
+  const chevron: DayStroke = { id: 'chev', pts: [box.x - 2.6, box.y - 4.4, 0.5, box.x + 1.8, box.y, 0.5, box.x - 2.6, box.y + 4.4, 0.5], width: 1.4, createdAt: min(50) };
+  assert.equal(isChevron(chevron.pts), true);
+  assert.equal(isChevron(tick('t', 0, 0).pts), false);
+  const strokes = [word('a', 60, todoBaseline(0), 90, min(0)), tick('a-tick', 0, min(5)), word('b', 60, todoBaseline(1), 70, min(1)), chevron];
+  const moved: DayPage['texts'] = [{ id: 'mv', x: 200, y: typedTop(layout, 'todo', 1, 11), w: 58, h: 14.3, text: '→ Dec 19', size: 11, createdAt: min(50) }];
+  const day = parseDay([readPage('p1', strokes, { a: 'Email Sam', b: 'Order parts' }, moved)], '2026-12-17');
+  assert.deepEqual(day.todos.map((t) => [t.text, t.done, t.moved, t.movedTo ?? null]), [['Email Sam', true, false, null], ['Order parts', false, true, '2026-12-19']]);
+  assert.deepEqual(day.todos[1].moveRef, { page: 'p1', text: 'mv', line: 0 });
+
+  // Written by hand after it, too, and into the new year.
+  assert.deepEqual(parseMove('Call Ana → Jan 2', '2026-12-30'), { date: '2027-01-02', rest: 'Call Ana' });
+  assert.deepEqual(parseMove('Call Ana > dec 31', '2026-12-30'), { date: '2026-12-31', rest: 'Call Ana' });
+  assert.equal(parseMove('Plan > Fix', '2026-12-30'), null);
+});
+
+test('a continuation page has fewer to-do lines, and a full page says so', () => {
+  const more = worklogLayout(layout.w, layout.h, true);
+  assert.ok(more.todo.rows < layout.todo.rows);
+  assert.ok(more.log.rows > layout.log.rows);
+  assert.deepEqual(templateMarks('worklog-more', layout.w, layout.h).labels.map((l) => l.text).slice(0, 2), ['MORE TO DO', 'MORE LOG']);
+  const last = asElement(word('z', 95, logBaseline(layout.log.rows - 1), 60, min(1)));
+  assert.deepEqual(pageFull(PAGE, []), { todo: false, log: false });
+  assert.deepEqual(pageFull(PAGE, [last]), { todo: false, log: true });
+});
+
+test('a page added in Notes is today’s, after the day’s pages: its day page, then numbered continuations', () => {
+  const page = (id: string, order: number, day: string, template = 'worklog') => ({ id, kind: 'page', order, w: 612, h: 792, template, paper: '#ffffff', day, createdAt: 0, updatedAt: 0 }) as PageRecord;
+  const pages = [page('a', 1, '2026-12-15'), page('b', 2, '2026-12-16'), page('c', 3, '2026-12-16', 'worklog-more'), page('d', 4, '2026-12-18')];
+  assert.deepEqual(nextWorklogPage(pages, pages[0], '2026-12-17'), { day: '2026-12-17', more: false, template: 'worklog', after: 'c', title: 'Thu, Dec 17', heading: 'Thursday, December 17' });
+  const third = nextWorklogPage(pages, pages[1], '2026-12-17', 'worklog-more')!;
+  assert.deepEqual([third.day, third.template, third.after, third.heading], ['2026-12-16', 'worklog-more', 'c', 'Wednesday, December 16 · page 3']);
+  assert.equal(nextWorklogPage(pages, pages[3], '2026-12-18')?.template, 'worklog-more');
+  assert.equal(nextWorklogPage(pages, pages[0], '2026-12-17', 'ruled'), null, 'other paper is left alone');
+});
+
+const DAY3 = '2026-12-18';
+const DAY4 = '2026-12-21';
+
+test('a to-do moved to a later day goes onto that day and is marked where it was', async () => {
+  await addTodo(USER, DAY3, 'Book the room');
+  await addTodo(USER, DAY3, 'Send the invoice');
+  let day = await getDay(USER, DAY3);
+  const room = day.todos.find((t) => t.text === 'Book the room')!;
+  assert.equal(await moveTodo(USER, DAY3, room.ref, DAY4), true);
+  day = await getDay(USER, DAY3);
+  assert.deepEqual(day.todos.map((t) => [t.text, t.moved, t.movedTo ?? null]), [['Book the room', true, DAY4], ['Send the invoice', false, null]]);
+  assert.deepEqual((await getDay(USER, DAY4)).todos.map((t) => t.text), ['Book the room']);
+  // Moving it again re-dates it rather than writing a second "→".
+  assert.equal(await moveTodo(USER, DAY3, day.todos[0].ref, '2026-12-22'), true);
+  day = await getDay(USER, DAY3);
+  assert.equal(day.todos[0].movedTo, '2026-12-22');
+  assert.equal(day.todos.length, 2);
+  // And the day after only offers what's still open here.
+  assert.deepEqual((await getDay(USER, '2026-12-19')).carry, { from: DAY3, todos: ['Send the invoice'] });
+  assert.equal(await moveTodo(USER, DAY3, day.todos[1].ref, DAY3), false, 'not to its own day');
+});
+
+test('log entries can be tied to a to-do, typed or later, and the tie follows them', async () => {
+  const DAY = '2026-12-23';
+  await addTodo(USER, DAY, 'Quote for Acme');
+  let day = await getDay(USER, DAY);
+  const quote = day.todos[0];
+  await addLog(USER, DAY, 'Drafted the quote', '9:00am', quote.anchor);
+  await addLog(USER, DAY, 'Lunch', '12:00pm');
+  day = await getDay(USER, DAY);
+  const [drafted, lunch] = day.log;
+  assert.deepEqual(day.ties, { [drafted.anchor]: quote.anchor });
+  assert.equal(await tieEntry(USER, DAY, lunch.anchor, quote.anchor), true);
+  assert.equal(Object.keys((await getDay(USER, DAY)).ties).length, 2);
+  assert.equal(await tieEntry(USER, DAY, lunch.anchor, null), true);
+  assert.equal(await tieEntry(USER, DAY, lunch.anchor, 'nope'), false, 'only to a to-do on that day');
+  // A correction keeps the tie: it's held by the writing, not the words.
+  assert.equal(await fixText(USER, DAY, drafted.ref, '9:05am Drafted the Acme quote'), true);
+  day = await getDay(USER, DAY);
+  assert.equal(day.log[0].text, 'Drafted the Acme quote');
+  assert.deepEqual(day.ties, { [day.log[0].anchor]: quote.anchor });
+});
+
+test('a day that runs out of lines carries on over another page, headed with the day', async () => {
+  const DAY = '2026-12-24';
+  const { notebook } = await openDay(USER, DAY);
+  const rows = layout.log.rows;
+  for (let i = 0; i < rows + 3; i++) await addLog(USER, DAY, `Entry ${i + 1}`, `${9 + Math.floor(i / 6)}:${String((i % 6) * 10).padStart(2, '0')}am`);
+  let day = await getDay(USER, DAY);
+  assert.equal(day.pages.length, 2);
+  assert.deepEqual([day.pages[0].more, day.pages[0].full.log, day.pages[1].more], [false, true, true]);
+  assert.equal(day.log.length, rows + 3);
+  assert.deepEqual(day.log.slice(-2).map((e) => e.text), [`Entry ${rows + 2}`, `Entry ${rows + 3}`], 'in order across pages');
+  const heading = (await readPageFile(USER, notebook, day.pages[1].id)).elements.find((e): e is TextElement => e.kind === 'text' && e.text.includes('page 2'));
+  assert.equal(heading?.text, 'Thursday, December 24 · page 2');
+  // And one can be added before it's needed.
+  const { page } = await addMorePage(USER, DAY);
+  day = await getDay(USER, DAY);
+  assert.equal(day.pages.length, 3);
+  assert.equal(day.pages[2].id, page.id);
+  // The notebook keeps the day's pages together, in order.
+  assert.deepEqual(day.pages.map((p) => p.number), [day.pages[0].number, day.pages[0].number + 1, day.pages[0].number + 2]);
+});
+
+test('Notes hides the site’s headers and menus, but not the work log panel’s own', async () => {
+  const css = await fs.readFile(path.join(original, 'app', 'notes', 'notes.css'), 'utf8');
+  const hiding = css.replace(/\/\*[\s\S]*?\*\//g, '').split('}').find((rule) => rule.includes('body:has(.notes-space) footer'));
+  assert.ok(hiding, 'the rule that hides the site chrome');
+  const selectors = hiding.slice(0, hiding.indexOf('{')).split(',').map((s) => s.trim());
+  const nav = selectors.find((s) => /\bnav\b/.test(s));
+  const header = selectors.find((s) => /\bheader\b/.test(s));
+  assert.match(nav ?? '', /:not\(\.wl-pages\)/, 'the day’s pages and the next-page button show in the panel');
+  assert.match(header ?? '', /:not\(\.wl-head\)/, 'the panel’s date and Copy as text show');
 });

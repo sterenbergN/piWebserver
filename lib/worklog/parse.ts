@@ -1,16 +1,18 @@
 import type { Box } from '@/lib/notes/geometry';
 import { splitWorklogInk } from './ink';
 import { sectionAt, worklogLayout, type WorklogLayout } from './layout';
+import { CARRY_ON_MS } from './rows';
 
-// A day of the work log, read off its pages: the to-dos, ticked or struck through or not, and
-// the log, an entry a line, each with the time it was written down (or the time written at its
-// start, "9:30 standup"). The words come from the server's handwriting reader (one line of text
-// per piece of writing, with where it sits), and typed text boxes count the same as writing.
+// A day of the work log, read off its pages: the to-dos, ticked, struck through, moved to another
+// day or still open, and the log, an entry a line, each with the time it was written down (or the
+// time written at its start, "9:30 standup"). The words come from the server's handwriting reader
+// (one line of text per piece of writing, with where it sits), and typed text boxes (the time
+// stamps Notes adds, lines typed in the formatted view) count the same as writing.
 
 export type DayInkLine = { text: string; box: Box; key: string };
 export type DayText = { id: string; x: number; y: number; w: number; h: number; text: string; size: number; createdAt: number };
 export type DayStroke = { id: string; pts: number[]; width: number; createdAt: number };
-export type DayPage = { id: string; w: number; h: number; strokes: DayStroke[]; lines: DayInkLine[]; texts: DayText[] };
+export type DayPage = { id: string; w: number; h: number; more?: boolean; strokes: DayStroke[]; lines: DayInkLine[]; texts: DayText[] };
 
 /** Where an item's words came from, to correct them or tick it off. */
 export type ItemRef = { page: string; ink: string } | { page: string; text: string; line: number };
@@ -18,15 +20,21 @@ export type ItemRef = { page: string; ink: string } | { page: string; text: stri
 /** A time written at the start of an entry, as written: `pm` only when it said so. */
 export type Clock = { h: number; m: number; pm?: boolean };
 
-export type Todo = { ref: ItemRef; refs: ItemRef[]; text: string; done: boolean; at: number; doneAt?: number; doneBy: string[]; page: string; y: number; box: Box };
-export type LogEntry = { ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean; page: string; y: number };
+export type Todo = {
+  /** Stays the same while its first piece of writing does: what log entries are tied to. */
+  anchor: string;
+  ref: ItemRef; refs: ItemRef[]; text: string; done: boolean; at: number; doneAt?: number; doneBy: string[];
+  /** A ">" in its box: put off to another day, `movedTo` when it says which ("→ Dec 19"). */
+  moved: boolean; movedTo?: string; movedBy: string[]; moveRef?: ItemRef;
+  page: string; y: number; box: Box;
+};
+export type LogEntry = { anchor: string; ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean; page: string; y: number };
 export type ParsedDay = { todos: Todo[]; log: LogEntry[] };
 
-/** A log line with no time of its own, written this soon after the one above it, carries that one on. */
-const CARRY_ON_MS = 45_000;
 const LINE_HEIGHT = 1.3;
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
 
-type Piece = { ref: ItemRef; text: string; box: Box; at: number; last: number; inkIds: string[] };
+type Piece = { ref: ItemRef; anchor: string; text: string; box: Box; at: number; last: number; ink: boolean };
 
 /** The stroke ids a reading key was made from ("id@stamp|id@stamp"). */
 export const idsOfKey = (key: string) => key.split('|').map((part) => {
@@ -84,6 +92,24 @@ function readOne(text: string, gutter: boolean): { clock: Clock; length: number 
   return null;
 }
 
+const MOVE = /\s*(?:→|->|>)\s*([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2})\s*$/;
+
+/** "→ Dec 19" at the end of a to-do: the day it was moved to (the next one on or after `from`), and the words before it. */
+export function parseMove(text: string, from?: string): { date: string; rest: string } | null {
+  const match = MOVE.exec(text);
+  const month = match ? MONTHS.indexOf(match[1].toLowerCase()) : -1;
+  if (!match || month < 0 || !from) return null;
+  const day = Number(match[2]);
+  if (day < 1 || day > 31) return null;
+  let year = Number(from.slice(0, 4));
+  const key = (y: number) => `${y}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  if (key(year) < from) year += 1;
+  return { date: key(year), rest: text.slice(0, match.index).trim() };
+}
+
+/** "→ Dec 19", as it's written after a to-do that's been moved. */
+export const moveLabel = (date: string) => `→ ${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
+
 const middleY = (box: Box) => box.y + box.h / 2;
 
 /** Pieces of writing on one row of the page, put together left to right. */
@@ -112,6 +138,32 @@ function strikes(flat: Box, box: Box) {
   return overlap >= Math.min(flat.w, box.w) * 0.4 && middle >= box.y + box.h * 0.15 && middle <= box.y + box.h * 0.88;
 }
 
+/**
+ * A ">" in a tick box (put off to another day) rather than a tick or a cross: its furthest-right
+ * point is halfway down it, and it starts and ends on the left. A tick reaches furthest right at
+ * the top of its long stroke.
+ */
+export function isChevron(pts: number[]) {
+  let right = 0;
+  let top = Infinity;
+  let bottom = -Infinity;
+  let left = Infinity;
+  for (let i = 0; i < pts.length; i += 3) {
+    if (pts[i] > pts[right]) right = i;
+    left = Math.min(left, pts[i]);
+    top = Math.min(top, pts[i + 1]);
+    bottom = Math.max(bottom, pts[i + 1]);
+  }
+  const h = bottom - top;
+  const w = pts[right] - left;
+  if (h < 2 || w < 1.5) return false;
+  const tipAt = (pts[right + 1] - top) / h;
+  const end = pts.length - 3;
+  const startsLeft = pts[0] - left < w * 0.5 && pts[end] - left < w * 0.5;
+  const endsApart = Math.abs(pts[1] - pts[end + 1]) > h * 0.6;
+  return tipAt > 0.25 && tipAt < 0.75 && startsLeft && endsApart;
+}
+
 function piecesOf(page: DayPage, layout: WorklogLayout, unit: number) {
   const made = new Map(page.strokes.map((stroke) => [stroke.id, stroke.createdAt]));
   const pieces: Piece[] = [];
@@ -123,7 +175,9 @@ function piecesOf(page: DayPage, layout: WorklogLayout, unit: number) {
     const text = line.text.trim();
     // Writing the reader couldn't make out still counts if it's word-sized: it can be typed in.
     if (!text && line.box.w < unit * 2) continue;
-    pieces.push({ ref: { page: page.id, ink: line.key }, text, box: line.box, at: Math.min(...times), last: Math.max(...times), inkIds: ids });
+    // The first stroke written: it stays while the line does, whatever's added to it.
+    const first = ids.reduce((a, b) => (made.get(b)! < made.get(a)! || (made.get(b) === made.get(a) && b < a) ? b : a));
+    pieces.push({ ref: { page: page.id, ink: line.key }, anchor: first, text, box: line.box, at: Math.min(...times), last: Math.max(...times), ink: true });
   }
   for (const element of page.texts) {
     const lineH = element.size * LINE_HEIGHT;
@@ -132,17 +186,18 @@ function piecesOf(page: DayPage, layout: WorklogLayout, unit: number) {
       if (!text) return;
       // Near enough how wide it is: the server can't measure fonts, and it's only to match strike-throughs.
       const box = { x: element.x, y: element.y + i * lineH, w: Math.min(element.w, text.length * element.size * 0.52 + 2), h: lineH };
-      pieces.push({ ref: { page: page.id, text: element.id, line: i }, text, box, at: element.createdAt, last: element.createdAt, inkIds: [] });
+      pieces.push({ ref: { page: page.id, text: element.id, line: i }, anchor: `${element.id}.${i}`, text, box, at: element.createdAt, last: element.createdAt, ink: false });
     });
   }
   return pieces.filter((piece) => sectionAt(layout, middleY(piece.box)) !== 'heading');
 }
 
-export function parseDay(pages: DayPage[]): ParsedDay {
+/** A day's pages, in order. `date` is the day they're for, to tell which day a "→ Dec 19" means. */
+export function parseDay(pages: DayPage[], date?: string): ParsedDay {
   const todos: Todo[] = [];
   const log: LogEntry[] = [];
   for (const page of pages) {
-    const layout = worklogLayout(page.w, page.h);
+    const layout = worklogLayout(page.w, page.h, !!page.more);
     const { ticks, flats, unit } = splitWorklogInk(page.strokes, layout);
     const made = new Map(page.strokes.map((stroke) => [stroke.id, stroke.createdAt]));
     const pieces = piecesOf(page, layout, unit);
@@ -150,10 +205,28 @@ export function parseDay(pages: DayPage[]): ParsedDay {
     const inLog = pieces.filter((piece) => sectionAt(layout, middleY(piece.box)) === 'log');
 
     const pageTodos: Todo[] = rows(inTodo).map((row) => {
-      const box = joinBoxes(row.map((piece) => piece.box));
+      // A "→ Dec 19" typed after it is where it went, not part of what it says.
+      let words = row;
+      let moveRef: ItemRef | undefined;
+      let movedTo: string | undefined;
+      const tail = row[row.length - 1];
+      const typedMove = row.length > 1 && !tail.ink ? parseMove(tail.text, date) : null;
+      if (typedMove && !typedMove.rest) {
+        words = row.slice(0, -1);
+        moveRef = tail.ref;
+        movedTo = typedMove.date;
+      }
+      let text = words.map((piece) => piece.text).filter(Boolean).join(' ');
+      const written = movedTo ? null : parseMove(text, date);
+      if (written) {
+        text = written.rest;
+        movedTo = written.date;
+      }
+      const box = joinBoxes(words.map((piece) => piece.box));
       return {
-        ref: row[0].ref, refs: row.map((piece) => piece.ref), text: row.map((piece) => piece.text).filter(Boolean).join(' '),
-        done: false, at: Math.min(...row.map((piece) => piece.at)), doneBy: [], page: page.id, y: middleY(box), box,
+        anchor: words[0].anchor, ref: words[0].ref, refs: words.map((piece) => piece.ref), text,
+        done: false, at: Math.min(...words.map((piece) => piece.at)), doneBy: [], moved: !!movedTo, ...(movedTo ? { movedTo } : {}), movedBy: [],
+        ...(moveRef ? { moveRef } : {}), page: page.id, y: middleY(box), box,
       };
     });
     const markDone = (todo: Todo, stroke: string) => {
@@ -162,7 +235,7 @@ export function parseDay(pages: DayPage[]): ParsedDay {
       const at = made.get(stroke);
       if (at !== undefined) todo.doneAt = Math.min(todo.doneAt ?? at, at);
     };
-    // A tick goes with the to-do on its row: the nearest, within most of a row's height.
+    // A mark in the box goes with the to-do on its row: the nearest, within most of a row's height.
     for (const tick of ticks) {
       const y = middleY(tick.box);
       let best: Todo | null = null;
@@ -170,7 +243,11 @@ export function parseDay(pages: DayPage[]): ParsedDay {
         const away = Math.abs(todo.y - y);
         if (away <= layout.todo.rowH * 0.8 && (!best || away < Math.abs(best.y - y))) best = todo;
       }
-      if (best) markDone(best, tick.id);
+      if (!best) continue;
+      if (isChevron(tick.pts)) {
+        best.moved = true;
+        best.movedBy.push(tick.id);
+      } else markDone(best, tick.id);
     }
     for (const flat of flats) {
       const todo = pageTodos.find((item) => strikes(flat.box, item.box));
@@ -178,19 +255,21 @@ export function parseDay(pages: DayPage[]): ParsedDay {
     }
     todos.push(...pageTodos);
 
-    let previous: (LogEntry & { last: number; row: number; box: Box; ink: boolean }) | null = null;
+    let previous: (LogEntry & { last: number; row: number; hasInk: boolean }) | null = null;
     for (const row of rows(inLog)) {
       const box = joinBoxes(row.map((piece) => piece.box));
       const text = row.map((piece) => piece.text).filter(Boolean).join(' ');
       const gutter = row[0].box.x + row[0].box.w / 2 < layout.log.gutter;
       const timed = parseClock(text, gutter);
+      const ink = row.some((piece) => piece.ink);
+      // A time on its own, typed (a stamp left after its writing was undone): nothing to log.
+      if (timed && !timed.rest && !ink) continue;
       const at = Math.min(...row.map((piece) => piece.at));
       const last = Math.max(...row.map((piece) => piece.last));
-      const ink = row.every((piece) => 'ink' in piece.ref);
       const rowIndex = Math.round((middleY(box) - layout.log.top) / layout.log.rowH);
       const struck = flats.some((flat) => strikes(flat.box, box));
       // Carried on from the line above: no time of its own, the next row down, written straight after.
-      if (!timed && previous && previous.ink && ink && rowIndex - previous.row === 1 && at - previous.last < CARRY_ON_MS && at >= previous.at) {
+      if (!timed && previous && previous.hasInk && ink && rowIndex - previous.row === 1 && at - previous.last < CARRY_ON_MS && at >= previous.at) {
         previous.text = [previous.text, text].filter(Boolean).join(' ');
         previous.refs.push(...row.map((piece) => piece.ref));
         previous.last = last;
@@ -198,9 +277,9 @@ export function parseDay(pages: DayPage[]): ParsedDay {
         continue;
       }
       const entry = {
-        ref: row[0].ref, refs: row.map((piece) => piece.ref), text: timed ? timed.rest : text, at,
+        anchor: row[0].anchor, ref: row[0].ref, refs: row.map((piece) => piece.ref), text: timed ? timed.rest : text, at,
         ...(timed ? { clock: timed.clock, ...(timed.until ? { until: timed.until } : {}) } : {}),
-        struck, page: page.id, y: middleY(box), last, row: rowIndex, box, ink,
+        struck, page: page.id, y: middleY(box), last, row: rowIndex, hasInk: ink,
       };
       log.push(entry);
       previous = entry;
@@ -209,7 +288,7 @@ export function parseDay(pages: DayPage[]): ParsedDay {
   return {
     todos,
     log: log.map((entry) => {
-      const { last: _last, row: _row, box: _box, ink: _ink, ...out } = entry as LogEntry & { last?: number; row?: number; box?: Box; ink?: boolean };
+      const { last: _last, row: _row, hasInk: _hasInk, ...out } = entry as LogEntry & { last?: number; row?: number; hasInk?: boolean };
       return out;
     }),
   };
