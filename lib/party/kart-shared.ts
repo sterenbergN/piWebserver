@@ -29,7 +29,7 @@ export const ITEM_META: Record<KartItemType, { emoji: string; name: string; colo
   lightning: { emoji: '⚡', name: 'Lightning', color: '#38bdf8', hint: 'Zaps and shrinks every rival' },
   star: { emoji: '🌈', name: 'Rainbow Rush', color: '#fbbf24', hint: 'Invincible and fast' },
   spiny_shell: { emoji: '☄️', name: 'Comet Strike', color: '#0284c7', hint: 'Hunts down 1st place' },
-  golden_mushroom: { emoji: '💫', name: 'Overdrive', color: '#eab308', hint: 'Tap again and again for turbo' },
+  golden_mushroom: { emoji: '💫', name: 'Overdrive', color: '#eab308', hint: 'Tap again and again for speed' },
   super_horn: { emoji: '📣', name: 'Shockwave', color: '#a855f7', hint: 'Blasts nearby karts and missiles' },
   fake_box: { emoji: '🎁', name: 'Decoy Box', color: '#ef4444', hint: 'Drops a booby-trapped box' },
 };

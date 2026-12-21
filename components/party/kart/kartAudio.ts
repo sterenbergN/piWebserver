@@ -335,9 +335,11 @@ export class KartAudio {
     this.echoNodes.push(echoFilter, delayL, delayR, fbL, fbR, wet);
   }
 
+  private held = false;
+
   private musicTargetGain() {
     if (!this.musicOn) return 0;
-    return this.ducked ? MUSIC_DUCKED_GAIN : MUSIC_NORMAL_GAIN;
+    return this.ducked || this.held ? MUSIC_DUCKED_GAIN : MUSIC_NORMAL_GAIN;
   }
 
   get running() {
@@ -632,6 +634,20 @@ export class KartAudio {
   update(snap: KartTelemetrySnapshot) {
     if (!this.ctx || !this.master || !this.sfxBus) return;
     const t = this.ctx.currentTime;
+
+    // Paused: engines off and the music right down, then a beep for each number of the restart
+    const held = snap.paused || snap.resumeMs > 0;
+    if (held !== this.held) {
+      this.held = held;
+      if (held) this.stopContinuousSfx();
+      this.musicBus?.gain.setTargetAtTime(this.musicTargetGain(), t, 0.15);
+    }
+    if (held) {
+      const sec = Math.ceil(snap.resumeMs / 1000);
+      if (sec !== this.lastCountdownSec && sec > 0 && this.sfxOn) this.synthNote(t, 440, 0.30, 0.24, 'triangle', this.sfxBus);
+      this.lastCountdownSec = sec;
+      return;
+    }
 
     // Covers a TV that reloads mid-race and missed the green light
     if (!snap.waitingForOrientation && snap.countdownMs <= 0) this.startMusic();

@@ -2197,6 +2197,8 @@ body.party-tv .host-stage { padding-bottom: 5.5rem; }
 .kart-flash { position: absolute; inset: 0; background: #e8f6ff; animation: kartFlash 420ms ease-out forwards; pointer-events: none; }
 .kart-center-overlay { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; pointer-events: none; z-index: 12; text-align: center; }
 .kart-countdown { font-family: var(--party-font-display, inherit); font-weight: 900; font-size: clamp(90px, 26vh, 300px); line-height: 1; -webkit-text-stroke: 5px rgba(0,0,0,0.5); text-shadow: 0 10px 40px rgba(0,0,0,0.7); animation: kartCount 820ms cubic-bezier(.2,1.4,.4,1); }
+.kart-paused { background: rgba(6,8,18,0.62); gap: 1.2rem; pointer-events: auto; }
+.kart-paused-title { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(60px, 15vh, 170px); line-height: 1; color: #fff; }
 .kart-title-banner { background: rgba(6,8,18,0.82); border: 2px solid rgba(255,255,255,0.2); border-radius: 22px; padding: 1rem 1.6rem; max-width: min(92%, 700px); backdrop-filter: blur(8px); pointer-events: auto; animation: kartFade 300ms ease; }
 .kart-announce { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); z-index: 13; background: rgba(6,8,18,0.85); border: 2px solid var(--party-yellow, #facc15); color: var(--party-yellow, #facc15); border-radius: 999px; padding: 0.3rem 1.2rem; font-weight: 900; font-size: clamp(0.85rem, 1.5vw, 1.2rem); white-space: nowrap; max-width: 94%; overflow: hidden; text-overflow: ellipsis; animation: kartPop 240ms cubic-bezier(.2,1.6,.4,1); pointer-events: none; }
 .kart-podium { display: flex; align-items: flex-end; justify-content: center; gap: 0.75rem; width: 100%; }
@@ -2289,6 +2291,9 @@ body.party-tv .host-stage { padding-bottom: 5.5rem; }
 
 /* ── A paused game: the screen stays up to talk over, but nothing can be tapped. ── */
 .party-paused { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: center; gap: 0.2rem 0.6rem; padding: 0.5rem 1rem; background: var(--party-yellow); color: #000; font-size: 0.9rem; font-weight: 600; text-align: center; }
+/* On the TV it floats over the stage's top padding, so pausing never pushes a full screen past the bottom */
+body.party-tv .party-paused { position: absolute; left: 50%; transform: translateX(-50%); top: 100%; z-index: 20; margin-top: 0.15rem; padding: 0.25rem 1.4rem; border-radius: 999px; white-space: nowrap; font-size: 1rem; }
+body.party-tv .party-paused-anchor { position: relative; height: 0; }
 .party-paused strong { font-family: var(--party-font-display); font-size: 1.05rem; font-weight: 900; }
 .party-locked { opacity: 0.65; }
 

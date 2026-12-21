@@ -35,7 +35,7 @@ function kart(over: Partial<Kart> = {}): Kart {
 function snap(karts: Kart[], over: Partial<KartTelemetrySnapshot> = {}): KartTelemetrySnapshot {
   return {
     roomCode: '', raceId: 'r1', trackId: 'sunny-circuit', totalLaps: 3, speedClass: '150cc', elapsedMs: 10_000,
-    raceTimeMs: 5_000, orientationAutoStartMs: 0, countdownMs: 0, finishCountdownMs: null, celebrating: false,
+    raceTimeMs: 5_000, orientationAutoStartMs: 0, countdownMs: 0, finishCountdownMs: null, celebrating: false, paused: false, resumeMs: 0,
     announcement: null, chaosFired: false, karts, itemBoxes: [], coins: [], hazards: [], events: [], timestamp: 0,
     ...over,
   };

@@ -346,7 +346,7 @@ test('the household remembers what it has seen: a new room starts from it', asyn
 
 // ─── 12. Pause ────────────────────────────────────────────────────────────────
 
-test('any timed phase can be paused (not a kart race), and resuming shifts registered timestamps', async () => {
+test('any timed phase can be paused (a kart race too), and resuming shifts registered timestamps', async () => {
   const spy = makeState('spyfall', 3);
   spy.phase = 'DISCUSSION';
   spy.hostData = { autoAdvanceAt: 10_000, autoAdvanceAction: 'CALL_VOTE', timerStart: 1000, miniGame: { revealAt: 5000 }, endsAt: 9000, shiftOnResume: ['miniGame.revealAt', 'endsAt'] };
@@ -360,9 +360,13 @@ test('any timed phase can be paused (not a kart race), and resuming shifts regis
 
   const kart = makeState('kart-clash', 2);
   kart.phase = 'RACING';
-  kart.hostData = { autoAdvanceAt: 10_000, autoAdvanceAction: 'FINISH_KART_RACE' };
-  assert.equal(pause.canPause(kart), false);
+  kart.hostData = {};
+  assert.equal(pause.canPause(kart), true, 'no deadline, but its own clock can be held');
+  pause.pauseGame(kart, 2000);
+  pause.resumeGame(kart, 5000);
+  assert.equal(kart.hostData.autoAdvanceAt, undefined, 'resuming doesn’t invent a deadline');
   kart.phase = 'TRACK_VOTE';
+  kart.hostData = { autoAdvanceAt: 10_000, autoAdvanceAction: 'LOCK_TRACK_VOTE' };
   assert.equal(pause.canPause(kart), true);
 });
 

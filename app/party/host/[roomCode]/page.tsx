@@ -270,9 +270,11 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         </div>
       )}
       {state.paused && (
-        <div className="party-paused party-content" role="status">
-          <strong>⏸️ Paused</strong>
-          <span>Take your time. The clock picks up where it stopped.</span>
+        <div className="party-paused-anchor party-content">
+          <div className="party-paused" role="status">
+            <strong>⏸️ Paused</strong>
+            <span>Take your time. The clock picks up where it stopped.</span>
+          </div>
         </div>
       )}
 

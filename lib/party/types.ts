@@ -111,7 +111,8 @@ export interface GameState {
   /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, and is seeded from (and saved to) the household's memory, so next week's party doesn't repeat itself either. */
   seen?: Record<string, string[]>;
   /** The host has stopped the clock. Holds the deadline to put back on resuming (see pause.ts). */
-  paused?: { at: number; autoAdvanceAt: number; autoAdvanceAction: string };
+  /** `autoAdvanceAt` is missing for a Kart Clash race, which has no deadline. */
+  paused?: { at: number; autoAdvanceAt?: number; autoAdvanceAction?: string };
   // Game-specific data for the host
   hostData: any;
   // Game-specific data tailored for players (playerId -> data)

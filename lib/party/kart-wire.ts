@@ -44,6 +44,7 @@ const F_SHORTCUT = 1024;
 const M_WAITING = 1;
 const M_CELEBRATING = 2;
 const M_CHAOS = 4;
+const M_PAUSED = 8;
 
 type Num = number;
 /** One racer's moving parts, in this order (see encodeKart / decodeKart). */
@@ -67,8 +68,8 @@ export interface WireFrame {
   r: string;
   /** tick */
   t: number;
-  /** elapsedMs, raceTimeMs, countdownMs, finishCountdownMs (-1 = none), meta flags, orientationAutoStartMs */
-  m: [Num, Num, Num, Num, Num, Num];
+  /** elapsedMs, raceTimeMs, countdownMs, finishCountdownMs (-1 = none), meta flags, orientationAutoStartMs, resumeMs */
+  m: [Num, Num, Num, Num, Num, Num, Num];
   a?: string;
   /** fastest lap: kart index, ms */
   f?: [Num, Num];
@@ -317,7 +318,7 @@ export class KartTickFrame {
   private meta(): Pick<WireFrame, 'm' | 'a' | 'f' | 'w'> {
     if (this.metaCache) return this.metaCache;
     const sim = this.sim;
-    const flags = (sim.waitingForOrientation ? M_WAITING : 0) | (sim.celebrationMs !== null ? M_CELEBRATING : 0) | (sim.chaosFired ? M_CHAOS : 0);
+    const flags = (sim.waitingForOrientation ? M_WAITING : 0) | (sim.celebrationMs !== null ? M_CELEBRATING : 0) | (sim.chaosFired ? M_CHAOS : 0) | (sim.paused ? M_PAUSED : 0);
     const out: Pick<WireFrame, 'm' | 'a' | 'f' | 'w'> = {
       m: [
         Math.round(sim.elapsedMs),
@@ -326,6 +327,7 @@ export class KartTickFrame {
         sim.finishCountdownMs !== null ? Math.round(sim.finishCountdownMs) : -1,
         flags,
         Math.max(0, Math.round(orientationLeftMs(sim))),
+        Math.round(sim.resumeMs),
       ],
     };
     if (sim.announcement) out.a = sim.announcement;
@@ -529,6 +531,8 @@ export class KartFrameDecoder {
       finishCountdownMs: m[3] >= 0 ? m[3] : null,
       waitingForOrientation: Boolean(m[4] & M_WAITING),
       celebrating: Boolean(m[4] & M_CELEBRATING),
+      paused: Boolean(m[4] & M_PAUSED),
+      resumeMs: m[6] || 0,
       chaosFired: Boolean(m[4] & M_CHAOS),
       orientationAutoStartMs: m[5],
       humanRacersStatus: (frame.w || []).map(([i, ready]) => ({

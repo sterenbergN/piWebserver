@@ -17,12 +17,12 @@ import { emojiTelephoneLogic } from './games/emoji-telephone';
 import { kartClashLogic } from './games/kart-clash';
 import { addHeckle, debateDuelLogic } from './games/debate-duel';
 import { clueCrewLogic } from './games/clue-crew';
-import { revokeKartPlayer, stopKartSimulation } from './kart-physics';
+import { getKartSimulation, revokeKartPlayer, setKartPaused, stopKartSimulation } from './kart-physics';
 import { GAME_CATALOG, GAME_INFO } from './catalog';
 import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience';
 import { computeAwards } from './awards';
 import { AVATARS, PLAYER_COLORS, isAvatar, isReaction } from './avatars';
-import { canPause, pauseGame, resumeGame } from './pause';
+import { canPause, isKartRace, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
 import { DISCONNECT_GRACE_MS, claimVip, ensureVip, takeController } from './presence';
 import { doneMap } from './progress';
@@ -1011,10 +1011,12 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         // A double tap isn't a mistake worth showing.
         if (state.paused) return { success: true };
         if (!canPause(state)) return { success: false, error: 'This can’t be paused right now' };
+        if (isKartRace(state) && !setKartPaused(state.roomCode, true)) return { success: false, error: 'The race is already over' };
         pauseGame(state);
         break;
       case 'RESUME_GAME':
         if (!state.paused) return { success: true };
+        if (isKartRace(state)) setKartPaused(state.roomCode, false);
         resumeGame(state);
         break;
       case 'QUIT_GAME':
@@ -1057,6 +1059,9 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         break;
       }
       default: {
+        // The server restarted during a paused race: it's rerun from the grid, which waits for everyone
+        // anyway. Still paused, it would never come back: the TV has no race to show a Resume button on.
+        if (state.paused && playerId === state.hostId && action.type === 'RECOVER_KART_RACE' && isKartRace(state) && !getKartSimulation(state.roomCode)) resumeGame(state);
         // Nothing moves while the clock is stopped, including answers and Skip.
         if (state.paused) return { success: false, error: 'The game is paused' };
         // Verified VIP players running host-level actions execute with state.hostId

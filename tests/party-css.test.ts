@@ -38,3 +38,13 @@ test('every game stylesheet is loaded by the party layout', () => {
   const layout = readFileSync(new URL('../app/party/layout.tsx', import.meta.url), 'utf8');
   for (const f of readdirSync(gamesDir)) assert.ok(layout.includes(`./games-css/${f}`), `${f} is never imported`);
 });
+
+test('nothing on the kart TV screens scrolls, and a paused game doesn’t push the page down', () => {
+  // The cup standings sat in a 148px scroll box, so places 6 and down were never seen on a TV.
+  const kart = readFileSync(new URL('../components/party/KartClashHostView.tsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(kart, /overflowY: '(auto|scroll)'/);
+  // The yellow Paused bar took a row of its own and pushed full screens past the bottom of the TV.
+  const css = readFileSync(new URL('../app/party/party.css', import.meta.url), 'utf8');
+  assert.match(css, /body\.party-tv \.party-paused-anchor \{[^}]*height: 0/);
+  assert.match(css, /body\.party-tv \.party-paused \{[^}]*position: absolute/);
+});

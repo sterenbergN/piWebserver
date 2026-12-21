@@ -326,7 +326,7 @@ test('Trivia Death: while paused only the host can restart it, and nothing else 
   assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'RESUME_GAME' }), { success: true });
   const back = (await engine.getGameState(roomCode))!;
   assert.equal(back.paused, undefined);
-  assert.ok(back.hostData.autoAdvanceAt >= before);
+  assert.ok(back.hostData.autoAdvanceAt >= before!);
   assert.deepEqual(await engine.processAction(roomCode, keys[0], { type: 'SUBMIT_TRIVIA_ANSWER', answer: 0 }), { success: true });
   assert.equal((await engine.getGameState(roomCode))!.gameData.currentAnswers[Object.keys(back.players)[0]], 0);
 

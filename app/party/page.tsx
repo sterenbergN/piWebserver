@@ -191,7 +191,7 @@ function PartyLobby() {
 
       <div className="party-content party-lobby">
         <div className="party-logo">🎉 Party!</div>
-        <p className="party-logo-sub">Jackbox-style &amp; tabletop games for everyone</p>
+        <p className="party-logo-sub">Games for the TV with your phones as controllers, or just the phones</p>
 
         <div className="party-card" style={tab === 'host' ? { maxWidth: 'min(880px, 100%)' } : undefined}>
           <div className="party-tab-bar">

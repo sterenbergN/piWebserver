@@ -19,7 +19,7 @@ const body = Inter({ subsets: ['latin'], weight: ['400', '500', '600', '700'], v
 export const metadata: Metadata = {
   ...homeScreenMetadata('party'),
   title: 'Party Games',
-  description: 'Play Jackbox-style games with your friends.',
+  description: 'Party games for the TV, played on your phones.',
 };
 
 export default function PartyLayout({ children }: { children: React.ReactNode }) {

@@ -107,11 +107,14 @@ test('Pi jobs: run one at a time, hand back the file, then clean up', async () =
     let running = 0;
     let most = 0;
     const seen: string[][] = [];
-    // A stand-in for ffmpeg: writes the output file it was given.
+    let letGo = () => {};
+    const gate = new Promise<void>((r) => { letGo = r; });
+    // A stand-in for ffmpeg: writes the output file it was given, once the test has seen the queue.
     const runner: Runner = async (_cmd, args) => {
       running++;
       most = Math.max(most, running);
       seen.push(args);
+      await gate;
       await new Promise((r) => setTimeout(r, 10));
       await fs.writeFile(args[args.length - 1], 'mp3 data');
       running--;
@@ -122,6 +125,7 @@ test('Pi jobs: run one at a time, hand back the file, then clean up', async () =
     const a = await jobs.start('user:a', mp3, 'Lecture "one".m4a', new Uint8Array([1, 2, 3]));
     const b = await jobs.start('user:a', mp3, 'two.m4a', new Uint8Array([4]));
     assert.equal(b.status, 'queued');
+    letGo();
     const done = await settle(jobs, 'user:a', a.id);
     await settle(jobs, 'user:a', b.id);
     assert.equal(most, 1);

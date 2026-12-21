@@ -4,8 +4,8 @@ import type { GameState } from './types';
 // hostData while paused, so neither the server's timer nor the host page's fallback can
 // fire. Resuming puts it back, later by however long the pause lasted.
 //
-// Any timed phase (one with hostData.autoAdvanceAt) can be paused, except a Kart Clash race:
-// the race runs on its own physics clock (see kart-physics.ts), not on the deadline.
+// Any timed phase (one with hostData.autoAdvanceAt) can be paused. A Kart Clash race has no deadline;
+// it runs on its own physics clock, which the engine holds still instead (setKartPaused).
 //
 // What resuming shifts by the length of the pause:
 // - hostData.autoAdvanceAt (put back from `paused`), hostData.timerStart and every phone's
@@ -15,10 +15,12 @@ import type { GameState } from './types';
 //   current phase, such as Trivia's reaction-game revealAt. A game sets the list together with
 //   the timestamps; keys that aren't numbers are skipped.
 
+export const isKartRace = (state: Pick<GameState, 'gameType' | 'phase'>) => state.gameType === 'kart-clash' && state.phase === 'RACING';
+
 export function canPause(state: GameState) {
   if (state.paused) return false;
   if (state.phase === 'LOBBY' || state.phase === 'FINAL_RESULTS') return false;
-  if (state.gameType === 'kart-clash' && state.phase === 'RACING') return false;
+  if (isKartRace(state)) return true;
   return typeof state.hostData?.autoAdvanceAt === 'number'
     && typeof state.hostData?.autoAdvanceAction === 'string';
 }
@@ -44,7 +46,7 @@ export function resumeGame(state: GameState, now = Date.now()) {
   if (!state.paused) return;
   const { at, autoAdvanceAt, autoAdvanceAction } = state.paused;
   const away = now - at;
-  state.hostData = { ...state.hostData, autoAdvanceAt: autoAdvanceAt + away, autoAdvanceAction };
+  if (typeof autoAdvanceAt === 'number') state.hostData = { ...state.hostData, autoAdvanceAt: autoAdvanceAt + away, autoAdvanceAction };
   if (typeof state.hostData.timerStart === 'number') state.hostData.timerStart += away;
   const extra = state.hostData.shiftOnResume;
   if (Array.isArray(extra)) {

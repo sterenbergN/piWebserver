@@ -217,6 +217,10 @@ export interface KartRaceSim {
   finishGraceMs: number;
   celebrationMs: number | null; // short victory lap after every human is home
   completed: boolean;
+  /** Held still by the host (setKartPaused); the loop keeps sending frames but doesn't step. */
+  paused: boolean;
+  /** The 3-2-1 after a pause: real ms until the race moves again. */
+  resumeMs: number;
   karts: Record<string, KartState>;
   kartOrder: string[];
   inputs: Record<string, KartInputState>;
@@ -263,6 +267,10 @@ export interface KartTelemetrySnapshot {
   countdownMs: number;
   finishCountdownMs: number | null;
   celebrating: boolean;
+  /** The host paused the race: hold everything still. */
+  paused: boolean;
+  /** Ms left of the 3-2-1 after a pause (0 when it isn't counting). */
+  resumeMs: number;
   announcement: string | null;
   chaosFired: boolean;
   fastestLap?: { racerId: string; racerName: string; timeMs: number } | null;
@@ -719,6 +727,8 @@ export function createKartSimulation(opts: {
     finishGraceMs: 0,
     celebrationMs: null,
     completed: false,
+    paused: false,
+    resumeMs: 0,
     karts,
     kartOrder,
     inputs,
@@ -745,17 +755,58 @@ export function createKartSimulation(opts: {
   return sim;
 }
 
+/** Everyone gets a 3-2-1 to find their thumbs again after a pause. */
+export const RESUME_COUNTDOWN_MS = 3000;
+/** A held race still sends a frame this often, so streams stay alive and late phones catch up. */
+const HELD_FRAME_MS = 100;
+
+/** Stops or restarts a race where it stands. False if there's no race left to hold. */
+export function setKartPaused(roomCode: string, paused: boolean): boolean {
+  const sim = activeSims.get(roomCode);
+  if (!sim || sim.completed) return false;
+  if (sim.paused === paused) return true;
+  sim.paused = paused;
+  // On the grid or in the countdown there's already a wait before anyone drives.
+  sim.resumeMs = !paused && !sim.waitingForOrientation && sim.countdownMs <= 0 ? RESUME_COUNTDOWN_MS : 0;
+  return true;
+}
+
+/**
+ * Runs a held race's clock for `ms` of real time. Returns true while the race must not step.
+ * Phones that say nothing while it's held (a locked screen) aren't treated as gone the moment it moves.
+ */
+export function holdKartRace(sim: KartRaceSim, ms: number): boolean {
+  if (!sim.paused && sim.resumeMs <= 0) return false;
+  if (!sim.paused) sim.resumeMs = Math.max(0, sim.resumeMs - ms);
+  const now = Date.now();
+  for (const inp of Object.values(sim.inputs)) {
+    if (inp.updatedAt) inp.updatedAt = now;
+    // A tap during the pause doesn't go off when the race restarts.
+    inp.useItem = false;
+  }
+  return true;
+}
+
 export function startKartSimulationLoop(sim: KartRaceSim) {
   if (sim.timer) clearInterval(sim.timer);
   let tickCount = 0;
   let last = performance.now();
   let accumulator = 0;
+  let lastHeldFrame = 0;
   // A fixed-step accumulator keeps race speed honest when the host machine stutters.
   sim.timer = setInterval(() => {
     const now = performance.now();
-    accumulator += Math.min(now - last, 250);
+    const passed = Math.min(now - last, 250);
     last = now;
     let stepped = false;
+    if (holdKartRace(sim, passed)) {
+      accumulator = 0;
+      if (now - lastHeldFrame < HELD_FRAME_MS) return;
+      lastHeldFrame = now;
+      stepped = true;
+    } else {
+      accumulator += passed;
+    }
     while (accumulator >= TICK_MS && !sim.completed) {
       stepKartSimulation(sim, TICK_DT);
       accumulator -= TICK_MS;
@@ -2508,6 +2559,8 @@ export function getKartSnapshot(sim: KartRaceSim): KartTelemetrySnapshot {
     countdownMs: Math.round(sim.countdownMs),
     finishCountdownMs: sim.finishCountdownMs !== null ? Math.round(sim.finishCountdownMs) : null,
     celebrating: sim.celebrationMs !== null,
+    paused: sim.paused,
+    resumeMs: Math.round(sim.resumeMs),
     announcement: sim.announcement,
     chaosFired: sim.chaosFired,
     fastestLap: sim.stats.fastestLap || null,

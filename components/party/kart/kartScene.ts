@@ -4519,7 +4519,7 @@ export class KartScene {
     const angBlend = 1 - Math.exp(-dt * 20);
     const track = this.track;
 
-    const moving = Boolean(this.snapshot && !this.snapshot.waitingForOrientation && this.snapshot.countdownMs <= 0);
+    const moving = Boolean(this.snapshot && !this.snapshot.waitingForOrientation && this.snapshot.countdownMs <= 0 && !this.snapshot.paused && this.snapshot.resumeMs <= 0);
     for (const v of this.karts.values()) {
       const k = v.data;
       // Dead-reckon from the last tick so 30Hz telemetry renders smoothly without adding lag
@@ -5106,11 +5106,13 @@ export class KartScene {
   /** Lays out split-screen tiles and renders one frame. Returns the grid for the HUD overlay. */
   render(now: number, mode: CameraMode, width: number, height: number) {
     const dtRaw = this.lastFrame ? (now - this.lastFrame) / 1000 : 0.016;
-    const dt = Math.min(dtRaw, 0.1);
     this.lastFrame = now;
-    this.time += dt;
     const snap = this.snapshot;
     if (!snap) return;
+    // A paused race is a freeze frame (a hair above 0, so nothing ever divides by zero)
+    const held = snap.paused || snap.resumeMs > 0;
+    const dt = held ? 1e-5 : Math.min(dtRaw, 0.1);
+    this.time += dt;
 
     // Tiles first: the split-screen cap is part of the detail settings
     const viewList = this.viewList;

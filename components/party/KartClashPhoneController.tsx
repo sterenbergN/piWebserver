@@ -1328,7 +1328,7 @@ export default function KartClashPhoneController({
               {[
                 { id: 'bananas', emoji: '🍌', label: 'Banana Shower' },
                 { id: 'item-boxes', emoji: '📦', label: 'Mystery Boxes' },
-                { id: 'boost-pack', emoji: '⚡', label: 'Pack Turbo' },
+                { id: 'boost-pack', emoji: '⚡', label: 'Pack Boost' },
               ].map((opt) => {
                 const picked = chaosVote === opt.id;
                 return (
@@ -1931,6 +1931,14 @@ export default function KartClashPhoneController({
           touchAction: safariBarsShowing ? 'pan-y' : 'none',
         }}
       >
+        {state?.paused && (
+          <div role="status" style={{ position: 'absolute', inset: 0, zIndex: 5, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.8rem', background: 'rgba(7,11,20,0.97)', textAlign: 'center', padding: '1rem' }}>
+            <strong style={{ fontFamily: 'var(--party-font-display)', fontWeight: 900, fontSize: 'clamp(1.6rem, 10vmin, 2.6rem)', color: '#fde047' }}>Paused</strong>
+            {canVip
+              ? <button type="button" className="party-btn party-btn-yellow party-btn-inline" onClick={() => sendHostAction({ type: 'RESUME_GAME' })}>▶️ Resume the race</button>
+              : <span style={{ color: '#cbd5e1', fontWeight: 700 }}>The race carries on after a 3-2-1.</span>}
+          </div>
+        )}
         {/* Left thumb */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem', minHeight: 0 }}>
           {useTilt ? itemButton : steerPad}
@@ -2036,7 +2044,10 @@ export default function KartClashPhoneController({
               </button>
             )}
             {canVip && (
-              <button type="button" onClick={() => sendHostAction({ type: 'FINISH_KART_RACE' })} style={{ ...smallBtn, flex: '0 0 auto', border: '1px solid rgba(250,204,21,0.45)', background: 'rgba(250,204,21,0.12)', color: '#fde047' }}>⏭️</button>
+              <button type="button" aria-label="Pause the race" onClick={() => sendHostAction({ type: 'PAUSE_GAME' })} style={{ ...smallBtn, flex: '0 0 auto' }}>⏸️</button>
+            )}
+            {canVip && (
+              <button type="button" aria-label="End the race" onClick={() => sendHostAction({ type: 'FINISH_KART_RACE' })} style={{ ...smallBtn, flex: '0 0 auto', border: '1px solid rgba(250,204,21,0.45)', background: 'rgba(250,204,21,0.12)', color: '#fde047' }}>⏭️</button>
             )}
           </div>
         </div>

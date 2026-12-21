@@ -987,7 +987,7 @@ export const KART_TRACKS: Record<TrackId, KartTrack> = {
     id: 'canyon-driftway',
     name: 'Canyon Driftway',
     emoji: '🏜️',
-    tagline: 'Sunset hairpins between red mesas, built for chaining long Super Mini-Turbos',
+    tagline: 'Sunset hairpins between red mesas, built for chaining long drift boosts',
     difficulty: 'Medium',
     roadWidth: 34,
     wallWidth: 27,

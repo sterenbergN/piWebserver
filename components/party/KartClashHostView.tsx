@@ -107,7 +107,7 @@ function DriverHud({ kart, totalLaps, racing, compact }: { kart: SnapKart; total
       {racing && kart.hasIncomingShell && (
         <>
           <div className="kart-warn" />
-          <div className="kart-warn-text">⚠️ SHELL INCOMING!</div>
+          <div className="kart-warn-text">⚠️ INCOMING!</div>
         </>
       )}
 
@@ -528,6 +528,7 @@ function RaceView({
   const totalLaps = snap?.totalLaps || 3;
   const racing = Boolean(snap && !snap.waitingForOrientation && snap.countdownMs <= 0);
   const countdownSec = snap && !snap.waitingForOrientation && snap.countdownMs > 0 ? Math.min(3, Math.ceil(snap.countdownMs / 1000)) : 0;
+  const resumeSec = snap && !snap.paused ? Math.ceil(snap.resumeMs / 1000) : 0;
   const showGo = Boolean(snap && racing && snap.raceTimeMs < 1100);
   const leaderLap = sorted[0]?.lap || 1;
   const spareTiles = cols * rows - views.length;
@@ -649,6 +650,18 @@ function RaceView({
                 })}
               </div>
             )}
+          </div>
+        )}
+        {snap?.paused && (
+          <div className="kart-center-overlay kart-paused" role="status">
+            <div className="kart-paused-title">Paused</div>
+            <button type="button" className="party-btn party-btn-yellow party-btn-inline" onClick={() => sendAction({ type: 'RESUME_GAME' })}>▶️ Resume the race</button>
+          </div>
+        )}
+        {resumeSec > 0 && (
+          <div className="kart-center-overlay kart-paused" role="status">
+            <div className="kart-countdown" key={`r${resumeSec}`}>{resumeSec}</div>
+            <div className="kart-chip" style={{ fontSize: 'clamp(1rem, 2vw, 1.6rem)' }}>Hands on your phones: you carry on right where you were</div>
           </div>
         )}
         {showGo && (
@@ -779,7 +792,8 @@ function RaceView({
             )}
 
             <div style={{ display: 'flex', gap: '0.3rem' }}>
-              <button type="button" className="kart-side-btn" onClick={() => sendAction({ type: 'FINISH_KART_RACE' })}>⏭️ End race</button>
+              <button type="button" className="kart-side-btn" data-on={Boolean(snap?.paused)} onClick={() => sendAction({ type: snap?.paused ? 'RESUME_GAME' : 'PAUSE_GAME' })}>{snap?.paused ? '▶️ Resume' : '⏸️ Pause'}</button>
+              {!snap?.paused && <button type="button" className="kart-side-btn" onClick={() => sendAction({ type: 'FINISH_KART_RACE' })}>⏭️ End race</button>}
               <button type="button" className="kart-side-btn" onClick={() => onRequestQuit?.()}>🚪 Quit</button>
             </div>
           </div>
@@ -1335,10 +1349,52 @@ export default function KartClashHostView({
   if (state.phase === 'RACE_RESULTS') {
     const standings: any[] = hd.standings || [];
     const cup: any[] = hd.cupStandings || [];
+    const cupRows = cup.slice(0, 10);
     const qualifiers: string[] = hd.qualifiers || [];
     const predictors: string[] = hd.correctPredictors || [];
     const highlights: { emoji: string; label: string; racerName: string; detail: string }[] = hd.highlights || [];
     const fastestLap = hd.fastestLap;
+    // The columns stay about the same height: a grid of 8 leaves room under the race table, a longer one doesn't.
+    const factsRight = standings.length <= 8;
+    const fastestLapRow = (
+      <>
+        {fastestLap && (
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', background: 'rgba(217,70,239,0.16)', border: '1.5px solid #d946ef', borderRadius: '10px', padding: '0.36rem 0.75rem', fontSize: '1rem' }}>
+            <span style={{ fontWeight: 900 }}>⏱ Fastest lap · {fastestLap.racerName}</span>
+            <span style={{ fontFamily: 'monospace', fontWeight: 900, color: '#f0abfc' }}>{formatRaceTime(fastestLap.timeMs)}</span>
+          </div>
+        )}
+      </>
+    );
+    const facts = (
+      <>
+        {highlights.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', justifyContent: 'center' }}>
+            {highlights.map((hl) => (
+              <div
+                key={hl.label}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: '0.32rem',
+                  background: 'rgba(56,189,248,0.12)',
+                  border: '1px solid rgba(56,189,248,0.35)',
+                  borderRadius: '999px',
+                  padding: '0.22rem 0.65rem',
+                  fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)',
+                  fontWeight: 800,
+                }}
+              >
+                <span>{hl.emoji}</span>
+                <span style={{ color: 'var(--party-cyan)' }}>{hl.label}:</span>
+                <span>{hl.racerName}</span>
+                <span style={{ color: 'var(--party-text-muted)', fontSize: '1rem' }}>({hl.detail})</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </>
+    );
     const podium: { row: any; height: number; medal: string; color: string; delay: number }[] = [
       { row: standings[1], height: 78, medal: '🥈', color: '#cbd5e1', delay: 200 },
       { row: standings[0], height: 112, medal: '🥇', color: '#facc15', delay: 450 },
@@ -1349,8 +1405,8 @@ export default function KartClashHostView({
       : 'Back to the heat board';
 
     return (
-      <div className="phase-enter center-stack" style={{ width: '100%', maxWidth: '1240px', paddingBottom: '4.5rem', gap: '0.35rem' }}>
-        <div style={{ fontSize: '0.8rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--party-cyan)' }}>
+      <div className="phase-enter center-stack" style={{ width: '100%', maxWidth: '1240px', gap: '0.35rem' }}>
+        <div style={{ fontSize: '1rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.1em', color: 'var(--party-cyan)' }}>
           {hd.heatName}
           {hd.trackId && KART_TRACKS[hd.trackId as TrackId] ? ` · ${KART_TRACKS[hd.trackId as TrackId].emoji} ${KART_TRACKS[hd.trackId as TrackId].name}` : ''}
         </div>
@@ -1383,71 +1439,42 @@ export default function KartClashHostView({
                     }}
                   >
                     <span style={{ fontSize: '1.5rem', lineHeight: 1 }}>{medal}</span>
-                    {row.points > 0 && <span style={{ fontSize: '0.86rem' }}>+{row.points.toLocaleString()}</span>}
+                    {row.points > 0 && <span style={{ fontSize: '1rem' }}>+{row.points.toLocaleString()}</span>}
                   </div>
                 </div>
               ) : <div key={i} style={{ flex: 1 }} />)}
             </div>
 
             {newRecord && (
-              <div style={{ textAlign: 'center', background: 'linear-gradient(90deg, #d946ef, #f59e0b)', color: '#10060f', borderRadius: '10px', padding: '0.35rem 0.75rem', fontWeight: 900, fontSize: '0.92rem' }}>
+              <div style={{ textAlign: 'center', background: 'linear-gradient(90deg, #d946ef, #f59e0b)', color: '#10060f', borderRadius: '10px', padding: '0.35rem 0.75rem', fontWeight: 900, fontSize: '1.05rem' }}>
                 🏆 NEW LAP RECORD! {newRecord.avatar} {newRecord.name} · {formatRaceTime(newRecord.timeMs)}
               </div>
             )}
 
-            {fastestLap && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem', background: 'rgba(217,70,239,0.16)', border: '1.5px solid #d946ef', borderRadius: '10px', padding: '0.36rem 0.75rem', fontSize: '0.88rem' }}>
-                <span style={{ fontWeight: 900 }}>⏱ Fastest lap · {fastestLap.racerName}</span>
-                <span style={{ fontFamily: 'monospace', fontWeight: 900, color: '#f0abfc' }}>{formatRaceTime(fastestLap.timeMs)}</span>
-              </div>
-            )}
+            {fastestLapRow}
 
-            {highlights.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', justifyContent: 'center' }}>
-                {highlights.map((hl) => (
-                  <div
-                    key={hl.label}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: '0.32rem',
-                      background: 'rgba(56,189,248,0.12)',
-                      border: '1px solid rgba(56,189,248,0.35)',
-                      borderRadius: '999px',
-                      padding: '0.22rem 0.65rem',
-                      fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)',
-                      fontWeight: 800,
-                    }}
-                  >
-                    <span>{hl.emoji}</span>
-                    <span style={{ color: 'var(--party-cyan)' }}>{hl.label}:</span>
-                    <span>{hl.racerName}</span>
-                    <span style={{ color: 'var(--party-text-muted)', fontSize: '0.72rem' }}>({hl.detail})</span>
-                  </div>
-                ))}
-              </div>
-            )}
+            {!factsRight && facts}
 
             {predictors.length > 0 && (
-              <div style={{ background: 'rgba(250, 204, 21, 0.12)', border: '1.5px solid var(--party-yellow)', borderRadius: '10px', padding: '0.35rem 0.75rem', color: 'var(--party-yellow)', fontWeight: 900, fontSize: '0.86rem' }}>
+              <div style={{ background: 'rgba(250, 204, 21, 0.12)', border: '1.5px solid var(--party-yellow)', borderRadius: '10px', padding: '0.35rem 0.75rem', color: 'var(--party-yellow)', fontWeight: 900, fontSize: '1rem' }}>
                 🔮 Pit Crew Bonus (+300): {predictors.map((pid) => state.players?.[pid]?.name).filter(Boolean).join(', ')} called it!
               </div>
             )}
 
             {cup.length > 1 && (
               <div style={{ background: 'rgba(255,255,255,0.05)', border: '1px solid var(--party-border)', borderRadius: '12px', padding: '0.45rem 0.7rem' }}>
-                <div style={{ fontSize: '0.7rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--party-yellow)', marginBottom: '0.2rem' }}>
+                <div style={{ fontSize: '0.9rem', fontWeight: 900, textTransform: 'uppercase', letterSpacing: '0.08em', color: 'var(--party-yellow)', marginBottom: '0.2rem' }}>
                   🏆 {hd.format === 'grand-prix' ? `Cup standings after race ${hd.raceNumber} of ${hd.totalRaces}` : 'Tournament standings'}
                 </div>
-                <div style={cup.length > 6 ? { maxHeight: '148px', overflowY: 'auto', paddingRight: '0.2rem' } : undefined}>
-                  {cup.map((row, i) => (
-                    <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1.6em 1.6em minmax(0, 1fr) auto auto', gap: '0.3rem', alignItems: 'center', padding: '0.08rem 0', fontWeight: 800, fontSize: 'clamp(0.8rem, 1.6vh, 1.3rem)' }}>
+                {/* Two columns, reading down: nobody can scroll a TV. Everyone's own score is in the strip below too. */}
+                <div style={{ display: 'grid', gridAutoFlow: 'column', gridTemplateRows: `repeat(${Math.ceil(cupRows.length / 2)}, auto)`, gridAutoColumns: 'minmax(0, 1fr)', columnGap: '1.2rem' }}>
+                  {cupRows.map((row, i) => (
+                    <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '1.2em 1.6em minmax(0, 1fr) auto', gap: '0.3rem', alignItems: 'center', padding: '0.08rem 0', fontWeight: 800, textAlign: 'left', fontSize: 'clamp(0.95rem, 1.7vh, 1.3rem)' }}>
                       <span style={{ color: RANK_COLORS[Math.min(RANK_COLORS.length - 1, i)] }}>{i + 1}</span>
                       <span>{row.avatar}</span>
                       <span style={{ color: row.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {row.name}{row.isBot ? <span style={{ fontSize: '0.65rem', color: 'var(--party-text-muted)', marginLeft: '0.3rem' }}>BOT</span> : null}
+                        {row.name}{row.isBot ? <span style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)', marginLeft: '0.3rem' }}>BOT</span> : null}
                       </span>
-                      <span style={{ fontSize: '0.76rem', color: 'var(--party-green)' }}>{row.gained ? `+${row.gained.toLocaleString()}` : ''}</span>
                       <span style={{ fontFamily: 'monospace', minWidth: '4ch', textAlign: 'right' }}>{row.score.toLocaleString()}</span>
                     </div>
                   ))}
@@ -1483,15 +1510,15 @@ export default function KartClashHostView({
                     <span style={{ fontWeight: 900, color: row.color, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                       {row.name}
                     </span>
-                    {row.isBot && <span style={{ fontSize: '0.65rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>BOT</span>}
+                    {row.isBot && <span style={{ fontSize: '0.85rem', color: 'var(--party-text-muted)', fontWeight: 800 }}>BOT</span>}
                     {hd.format === 'tournament' && isQual && !hd.isFinalHeat && (hd.heats?.length || 0) > 1 && (
-                      <span className="badge" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', fontWeight: 900, fontSize: '0.65rem' }}>
+                      <span className="badge" style={{ borderColor: 'var(--party-green)', color: 'var(--party-green)', fontWeight: 900, fontSize: '0.85rem' }}>
                         ✅ Finals
                       </span>
                     )}
                   </div>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexShrink: 0 }}>
-                    <span style={{ fontFamily: 'monospace', color: 'var(--party-text-muted)', fontSize: '0.84rem' }}>
+                    <span style={{ fontFamily: 'monospace', color: 'var(--party-text-muted)', fontSize: '1rem' }}>
                       {row.dnf || !row.timeMs ? 'DNF' : formatRaceTime(row.timeMs)}
                     </span>
                     <span style={{ fontWeight: 900, color: row.isBot ? 'var(--party-text-muted)' : 'var(--party-green)', minWidth: '3.2rem', textAlign: 'right' }}>
@@ -1501,6 +1528,7 @@ export default function KartClashHostView({
                 </div>
               );
             })}
+            {factsRight && facts}
           </div>
         </div>
 

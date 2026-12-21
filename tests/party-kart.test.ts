@@ -299,3 +299,63 @@ test('P3: bots look up where boxes sit once, not every tick', () => {
   assert.ok(sim.itemBoxes.every((b) => b.proj), 'every box has its road position cached');
   phys.stopKartSimulation('KP3');
 });
+
+test('a race can be paused: nothing moves, and it restarts on a 3-2-1 with the same clock and inputs', async () => {
+  const { roomCode, hostId, keys } = await startRoom(['Ann', 'Bob']);
+  await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
+  const sim = phys.getKartSimulation(roomCode)!;
+  clearInterval(sim.timer); // step it by hand
+  sim.waitingForOrientation = false;
+  sim.countdownMs = 0;
+  for (let i = 0; i < 60; i++) phys.stepKartSimulation(sim, 1 / 30);
+  assert.equal((await engine.processAction(roomCode, keys[1], { type: 'PAUSE_GAME' })).success, false, 'only the host or the VIP');
+  assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'PAUSE_GAME' }), { success: true });
+  assert.ok((await engine.getGameState(roomCode))!.paused, 'phones and the TV hear about it');
+  assert.equal(phys.holdKartRace(sim, 5000), true);
+  assert.equal(sim.paused, true);
+  const human = Object.values(sim.karts).find((k) => !k.isBot)!;
+  sim.inputs[human.id] = { ...sim.inputs[human.id], useItem: true, updatedAt: 1 };
+  phys.holdKartRace(sim, 16);
+  assert.equal(sim.inputs[human.id].useItem, false, 'a tap during the pause doesn’t fire an item later');
+  assert.ok(Date.now() - sim.inputs[human.id].updatedAt < 1000, 'a quiet phone isn’t put on autopilot by the pause');
+
+  const decoder = new wire.KartFrameDecoder();
+  const held = decoder.decode(new wire.KartTickFrame(sim).host(true))!;
+  assert.deepEqual([held.paused, held.resumeMs], [true, 0]);
+
+  assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'RESUME_GAME' }), { success: true });
+  assert.equal((await engine.getGameState(roomCode))!.paused, undefined);
+  assert.equal(sim.resumeMs, phys.RESUME_COUNTDOWN_MS);
+  assert.equal(phys.holdKartRace(sim, 1000), true, 'still counting down');
+  assert.deepEqual([decoder.decode(new wire.KartTickFrame(sim).host())!.paused, decoder.decode(new wire.KartTickFrame(sim).host())!.resumeMs], [false, 2000]);
+  phys.holdKartRace(sim, 2000);
+  assert.equal(phys.holdKartRace(sim, 16), false, 'racing again');
+  await engine.processAction(roomCode, hostId, { type: 'QUIT_GAME' });
+});
+
+test('a paused race’s loop doesn’t step it, and does once it’s resumed', async () => {
+  const sim = raceSim('PAUSEL');
+  sim.countdownMs = 5000;
+  phys.startKartSimulationLoop(sim);
+  assert.equal(phys.setKartPaused('PAUSEL', true), true);
+  const tick = sim.tick;
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(sim.tick, tick, 'held');
+  phys.setKartPaused('PAUSEL', false);
+  assert.equal(sim.resumeMs, 0, 'the start countdown is wait enough');
+  for (let i = 0; i < 100 && sim.tick === tick; i++) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(sim.tick > tick, 'moving again');
+  phys.stopKartSimulation('PAUSEL');
+  assert.equal(phys.setKartPaused('PAUSEL', true), false, 'no race, nothing to pause');
+});
+
+test('a race that was paused when the server restarted still comes back', async () => {
+  const { roomCode, hostId } = await startRoom(['Ann', 'Bob']);
+  await engine.processAction(roomCode, hostId, { type: 'LOCK_TRACK_VOTE' });
+  assert.deepEqual(await engine.processAction(roomCode, hostId, { type: 'PAUSE_GAME' }), { success: true });
+  phys.stopKartSimulation(roomCode); // what a restart does: the race only lives in memory
+  assert.equal(await recovery.recoverStrandedKartRace(roomCode), true);
+  assert.equal((await engine.getGameState(roomCode))!.paused, undefined);
+  assert.equal(phys.getKartSimulation(roomCode)!.paused, false);
+  await engine.processAction(roomCode, hostId, { type: 'QUIT_GAME' });
+});

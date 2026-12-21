@@ -30,7 +30,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     ],
     scoring: [
       '+500 pts for every vote your answer wins: ×1 in round 1, ×2 in the rounds after it, ×3 in the Final Round (+1,500 a vote; +500 with 3 players and +1,000 with 4, so the final is never worth more than three first rounds)',
-      'Clean sweep (QUIPLASH!): +250 pts per vote, with the same multiplier, when every voter picks your answer',
+      'Clean sweep: +250 pts per vote, with the same multiplier, when every voter picks your answer',
       '+500 pts, with the same multiplier, win by forfeit when your rival doesn’t answer',
       '+250 pts Audience Favorite bonus',
     ],
