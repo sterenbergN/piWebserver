@@ -1,6 +1,14 @@
 import type { Metadata } from 'next';
 import { Inter, Nunito } from 'next/font/google';
 import './party.css';
+import './games-css/bracket.css';
+import './games-css/meter.css';
+import './games-css/trivia.css';
+import './games-css/emoji.css';
+import './games-css/spy.css';
+import './games-css/derby.css';
+import './games-css/clue.css';
+import './games-css/herd.css';
 import { homeScreenMetadata } from '@/lib/home-apps';
 
 // Self-hosted by next/font (downloaded at build time and served by the site), so the TV and

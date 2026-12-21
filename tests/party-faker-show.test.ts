@@ -59,7 +59,7 @@ test('the reveal goes: cards, each vote, a beat, "The Faker was…", the name, c
   assert.ok(beats.cards < beats.faces[0] && beats.faces[3] < beats.fakerWas && beats.fakerWas < beats.name && beats.name < beats.verdict && beats.verdict < beats.points);
 });
 
-test('the results last as long as the reveal plus ~2.5 s to read it, and no longer', async () => {
+test('the results last as long as the reveal plus the shared reading time, and no longer', async () => {
   for (const n of [3, 6]) {
     const state = await toVoting(n);
     await catchTheFaker(state);
@@ -67,7 +67,7 @@ test('the results last as long as the reveal plus ~2.5 s to read it, and no long
     const end = timeline[timeline.length - 1];
     const hd = state.hostData;
     assert.equal(hd.timerDuration, Math.ceil((end + timelines.REVEAL_READ_MS) / 1000), `${n} players`);
-    assert.ok(hd.timerDuration * 1000 >= end + 2000 && hd.timerDuration * 1000 <= end + 3500, 'covers the reveal plus a short read');
+    assert.ok(hd.timerDuration * 1000 >= end + 4000 && hd.timerDuration * 1000 <= end + 5500, 'the ending stays up 4-5.5 s: at 2.5 s it left before the room had read it');
     assert.equal(hd.autoAdvanceAt, hd.timerStart + hd.timerDuration * 1000);
     assert.equal(hd.revealMs, timeline[beats.verdict], 'phones wait for caught/escaped');
     assert.equal(playerStream.buildPlayerPayload(state, 'p0').publicData.revealMs, hd.revealMs);

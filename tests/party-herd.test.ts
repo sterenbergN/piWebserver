@@ -131,7 +131,7 @@ test('results put lone answers in one row and the herd last, so 16 players fit',
   assert.equal(groups[2].isMajority, true);
   assert.equal(state.hostData.loneWolves.length, 6, 'six lone answers in one row');
   // Long enough for the TV to land every row (lib/party/reveal-timelines.ts) and read them; tests/party-herd-show.test.ts has the rest.
-  assert.equal(state.hostData.timerDuration, 9);
+  assert.equal(state.hostData.timerDuration, 11);
 });
 
 test('a player leaving never stalls a phase or keeps the cow', async () => {

@@ -2,8 +2,10 @@
 // Emoji Telephone). The server puts the timeline in hostData.revealTimeline and sizes the phase to
 // it, so the TV's beats and the phase's length can't drift apart. Times are ms from the phase start.
 
-/** Time to read the finished screen after its last beat. */
-export const READ_MS = 2500;
+import { REVEAL_READ_MS } from '../reveal-timelines';
+
+/** Time to read the finished screen after its last beat (the same in every game). */
+export const READ_MS = REVEAL_READ_MS;
 /** Gap between two voters' faces landing (components/party/games/comedyShow.tsx uses the same). */
 export const FACE_STAGGER_MS = 180;
 

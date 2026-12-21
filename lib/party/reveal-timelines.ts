@@ -3,8 +3,11 @@
 // useRevealStep, and the server keeps the results phase up for the whole reveal plus time to
 // read it (REVEAL_READ_MS), and no longer. Pure functions: safe in client and server code.
 
-/** Time to read a reveal after its last beat. */
-export const REVEAL_READ_MS = 2500;
+/**
+ * How long a finished reveal stays up after its last beat, in every game. The room is laughing or
+ * arguing right then: at 2.5 s Herd's and The Faker's results left before anyone had read them.
+ */
+export const REVEAL_READ_MS = 4500;
 
 /** Whole seconds for a results phase that shows this timeline. */
 export function revealSeconds(timeline: number[], minimum = 0): number {

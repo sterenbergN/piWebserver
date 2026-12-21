@@ -599,9 +599,10 @@
 /* ------ Prompting phase ------ */
 .host-prompting { text-align: center; width: 100%; }
 .host-phase-title {
+  font-family: var(--party-font-display); font-weight: 900; line-height: 1.12;
   /* Wider than its 760px stack when it needs to be: wrapped, "Think Like The Herd!" pushed the
      Herd question screen 60px past a 900px TV. */
-  width: max-content; max-width: 90vw; text-wrap: balance;
+  width: max-content; max-width: 90vw; margin-inline: auto; text-wrap: balance;
   font-size: clamp(2.5rem, 5vw, 4.5rem);
   margin-bottom: 0.5rem;
   background: linear-gradient(135deg, var(--party-yellow), var(--party-orange));
