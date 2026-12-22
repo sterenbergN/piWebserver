@@ -145,7 +145,7 @@ p.dq-hint { margin: 0.4rem 0 0.8rem; }
 /* Answer inputs */
 .dq-numeric { display: flex; flex-direction: column; gap: 0.3rem; max-width: 320px; }
 .dq-numeric-row { display: flex; align-items: center; gap: 0.5rem; }
-.dq-numeric input { font-size: 1.1rem; }
+.dq-numeric input { --field-size: 1.1rem; font-size: var(--field-size); }
 .dq-value-preview { font-size: 0.85rem; color: var(--accent-light); font-variant-numeric: tabular-nums; }
 .dq-value-preview.is-bad { color: var(--muted); }
 .dq-numeric input[aria-invalid="true"] { border-color: var(--danger); }

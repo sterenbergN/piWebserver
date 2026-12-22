@@ -572,12 +572,15 @@ export default function WorkoutDashboard() {
       {!isDemo && user && <CoachHomeCard history={history} health={homeHealth} user={user} />}
       {!isDemo && user && <FoodHomeCard />}
 
-      <div className="workout-tile" style={{ cursor: 'pointer', transition: 'all 0.3s ease', marginTop: '1rem' }} onClick={() => setExpandAnalytics(!expandAnalytics)}>
+      <div className="workout-tile" style={{ marginTop: '1rem' }}>
+        <div className="xp-summary">
         <div className="workout-flex-between">
-          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Experience Profile</h3>
+          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>
+            <button type="button" className="xp-toggle" aria-expanded={expandAnalytics} onClick={() => setExpandAnalytics(!expandAnalytics)}>Experience Profile</button>
+          </h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
              <span className="experience-badge" title={`Experience score ${rankScore.toFixed(2)}`}>{rankSymbol} {rankName}</span>
-             <span style={{ fontSize: '0.8rem', opacity: 0.5 }}>{expandAnalytics ? '▲' : '▼'}</span>
+             <span aria-hidden style={{ fontSize: '0.8rem', opacity: 0.5 }}>{expandAnalytics ? '▲' : '▼'}</span>
           </div>
         </div>
 
@@ -589,6 +592,7 @@ export default function WorkoutDashboard() {
           <p className="workout-hint" style={{ margin: '0.35rem 0 0' }}>Score {rankScore.toFixed(1)} · {levelProgress.remaining.toFixed(1)} to {levelProgress.next}</p>
         )}
         {!expandAnalytics && <p className="workout-hint" style={{ margin: '0.35rem 0 0' }}>Tap to see what each level means for your training</p>}
+        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', marginTop: '1rem' }}>
           {[
@@ -618,13 +622,11 @@ export default function WorkoutDashboard() {
                     </div>
                  </div>
               </div>
-              <div onClick={(e) => e.stopPropagation()}>
-                <ExperienceLevels current={rankName as ExperienceResult['level']} score={rankScore} breakdown={rankBreakdown} />
-              </div>
+              <ExperienceLevels current={rankName as ExperienceResult['level']} score={rankScore} breakdown={rankBreakdown} />
               <button 
                 className="btn btn-secondary" 
                 style={{ width: '100%', marginTop: '1rem', fontSize: '0.8rem', borderRadius: '8px' }}
-                onClick={(e) => { e.stopPropagation(); window.location.href = '/workout/analytics'; }}
+                onClick={() => { window.location.href = '/workout/analytics'; }}
               >
                 View Deep Dive Charts ↗
               </button>

@@ -49,7 +49,7 @@
 .golf-icon-btn:hover { background: var(--surface-hover); color: var(--foreground); }
 .golf-input { width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; }
 .golf-input.is-small { min-height: 38px; width: auto; max-width: 100%; }
-.golf-input.is-title { font-size: 1.3rem; font-weight: 700; }
+.golf-input.is-title { --field-size: 1.3rem; font-size: var(--field-size); font-weight: 700; }
 .golf-input.is-cell { min-height: 34px; width: 3.6rem; padding: 0.25rem 0.4rem; text-align: center; }
 .golf-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
 .golf-field > .golf-input, .golf-field > .golf-seg, .golf-field > .golf-row-actions { color: var(--foreground); font-size: 1rem; }

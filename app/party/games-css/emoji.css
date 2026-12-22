@@ -101,7 +101,7 @@
 .ekb-heading { text-align: center; font-weight: 900; color: var(--party-cyan); font-size: 0.95rem; }
 .ekb .player-prompt-box { margin: 0; }
 .ekb-clue { display: flex; gap: 0.5rem; }
-.party-root .ekb .ekb-clue input[type="text"][aria-label] { flex: 1; min-width: 0; min-height: 56px; border-radius: 14px; border: 2px solid var(--party-yellow); background: rgba(0,0,0,0.3); color: #fff; text-align: center; font-size: 1.7rem; padding: 0.3rem 0.5rem; }
+.party-root .ekb .ekb-clue input[type="text"][aria-label] { flex: 1; min-width: 0; min-height: 56px; border-radius: 14px; border: 2px solid var(--party-yellow); background: rgba(0,0,0,0.3); color: #fff; text-align: center; --field-size: 1.7rem; font-size: var(--field-size); padding: 0.3rem 0.5rem; }
 .ekb-clue input::placeholder { font-size: 1rem; }
 .ekb-clue button { width: 56px; border-radius: 14px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.08); color: #fff; font-size: 1.4rem; }
 .ekb-search { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.7rem; border-radius: 999px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.07); }

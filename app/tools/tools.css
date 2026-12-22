@@ -38,7 +38,7 @@
 .tl-seg button { min-height: 40px; border: none; border-radius: 9px; background: none; color: var(--muted); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; padding: 0 0.4rem; }
 .tl-seg button[aria-pressed="true"] { background: rgba(var(--accent-rgb), 0.28); color: var(--foreground); }
 
-.tl-big-input { font-size: 1.8rem !important; font-weight: 700; padding: 0.6rem 0.9rem !important; font-variant-numeric: tabular-nums; }
+.tl-big-input { --field-size: 1.8rem; font-size: var(--field-size) !important; font-weight: 700; padding: 0.6rem 0.9rem !important; font-variant-numeric: tabular-nums; }
 .tl-row { display: flex; gap: 0.5rem; align-items: stretch; }
 .tl-row > * { min-width: 0; }
 .tl-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.6rem; }

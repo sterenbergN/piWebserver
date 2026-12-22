@@ -7,6 +7,7 @@ import { ThemeProvider } from "../components/ThemeProvider";
 import { getAuthenticatedWorkoutUserId, isAdminAuthenticated } from "@/lib/security/server-auth";
 import { canFileTickets } from "@/lib/tickets/store";
 import FeedbackButton from "@/components/tickets/FeedbackButton";
+import { THEME_SCRIPT } from "@/lib/theme";
 import { signedInUser } from "@/lib/security/session";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
@@ -32,6 +33,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
+  // One for each theme; THEME_SCRIPT turns on the one that's shown.
   themeColor: [
     { media: "(prefers-color-scheme: dark)", color: "#2b303b" },
     { media: "(prefers-color-scheme: light)", color: "#eceff4" },
@@ -52,9 +54,10 @@ export default async function RootLayout({
   return (
     <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}` }} />
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
+        <a href="#main" className="skip-link">Skip to the page</a>
         <ThemeProvider>
           <AnalyticsTracker />
           <ServiceWorkerRegistrar />
@@ -62,7 +65,7 @@ export default async function RootLayout({
           <Suspense fallback={null}>
             <Navbar isAdmin={isAdmin} user={user} />
           </Suspense>
-          <main className="container">
+          <main className="container" id="main" tabIndex={-1}>
             {children}
           </main>
           <footer style={{ padding: '2rem', textAlign: 'center', fontSize: '0.875rem', marginTop: 'auto' }}>

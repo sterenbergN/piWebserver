@@ -47,7 +47,7 @@
 .pe-draft-del:hover { color: var(--danger); background: rgba(var(--danger-rgb), 0.08); }
 
 .pe-meta { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
-.pe-title { font-size: 1.5rem !important; font-weight: 700; }
+.pe-title { --field-size: 1.5rem; font-size: var(--field-size) !important; font-weight: 700; }
 .pe-row { display: flex; gap: 0.6rem; }
 .pe-row > input { flex: 1; min-width: 0; }
 .pe-category { flex: 1 1 220px; min-width: 0; display: flex; gap: 0.4rem; }

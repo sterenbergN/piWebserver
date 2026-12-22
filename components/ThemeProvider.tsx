@@ -1,8 +1,7 @@
 'use client';
 
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-
-type Theme = 'dark' | 'light';
+import { createContext, useCallback, useContext, useSyncExternalStore, ReactNode } from 'react';
+import { THEME_KEY, type Theme } from '@/lib/theme';
 
 interface ThemeContextType {
   theme: Theme;
@@ -11,23 +10,24 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType>({ theme: 'dark', toggleTheme: () => {} });
 
+// <html data-theme> is what's shown. The script in <head> (lib/theme.ts) sets it and changes it with
+// the device, so this follows the attribute. The server can't know it and draws as if it were dark.
+const shown = (): Theme => (document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark');
+const watch = (changed: () => void) => {
+  const observer = new MutationObserver(changed);
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+  return () => observer.disconnect();
+};
+
 export function ThemeProvider({ children }: { children: ReactNode }) {
-  const [theme, setTheme] = useState<Theme>('dark');
+  const theme = useSyncExternalStore(watch, shown, () => 'dark' as const);
 
-  useEffect(() => {
-    // Sync state with whatever the no-flash script already applied
-    const existing = document.documentElement.getAttribute('data-theme') as Theme | null;
-    if (existing === 'light' || existing === 'dark') {
-      setTheme(existing);
-    }
-  }, []);
-
-  const toggleTheme = () => {
-    const next: Theme = theme === 'dark' ? 'light' : 'dark';
-    setTheme(next);
-    localStorage.setItem('theme', next);
+  const toggleTheme = useCallback(() => {
+    const next: Theme = shown() === 'dark' ? 'light' : 'dark';
+    // Without storage it still changes, just not for next time.
+    try { localStorage.setItem(THEME_KEY, next); } catch { /* private mode */ }
     document.documentElement.setAttribute('data-theme', next);
-  };
+  }, []);
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>
