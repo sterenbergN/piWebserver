@@ -1,11 +1,7 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs/promises';
-import path from 'path';
 import { isAdminAuthenticated } from '@/lib/security/server-auth';
-import { updateJson } from '@/lib/json-store';
 import { clientAddress, createLimiter } from '@/lib/security/rate-limit';
-
-const analyticsFile = path.join(process.cwd(), '.data', 'analytics.json');
+import { visitLog } from '@/lib/visit-log';
 
 export async function GET() {
   try {
@@ -14,23 +10,12 @@ export async function GET() {
       return NextResponse.json({ success: false, message: 'Unauthorized' }, { status: 401 });
     }
 
-    try {
-      await fs.access(analyticsFile);
-    } catch {
-      return NextResponse.json({ success: true, visits: [] });
-    }
-
-    const data = await fs.readFile(analyticsFile, 'utf-8');
-    const visits = JSON.parse(data);
-    return NextResponse.json({ success: true, visits });
+    return NextResponse.json({ success: true, visits: await visitLog().all() });
   } catch (error) {
     console.error("Analytics GET Error:", error);
     return NextResponse.json({ success: false, message: "Error reading analytics" }, { status: 500 });
   }
 }
-
-type Visit = { timestamp: string; path: string };
-const MAX_VISITS = 10000;
 
 // Crawlers, link-preview fetchers and monitoring tools, by user agent.
 const BOT = /bot|crawl|spider|slurp|preview|facebookexternalhit|whatsapp|telegram|discord|slack|curl|wget|python|headless|lighthouse|monitor|uptime/i;
@@ -51,10 +36,7 @@ export async function POST(request: Request) {
     }
     perVisitor.hit(ip);
 
-    await updateJson<Visit[]>(analyticsFile, [], (visits) => {
-      visits.push({ timestamp: new Date().toISOString(), path: visitPath });
-      if (visits.length > MAX_VISITS) visits.splice(0, visits.length - MAX_VISITS);
-    });
+    visitLog().add({ timestamp: new Date().toISOString(), path: visitPath });
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error("Analytics POST Error:", error);
