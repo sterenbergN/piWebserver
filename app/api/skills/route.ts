@@ -4,6 +4,7 @@ import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '
 import { clampToday } from '@/lib/daily/store';
 import { publicQuestion, revealedQuestion } from '@/lib/daily/grade';
 import { boardSummary, buildQueue, itemSearchText, levelHistory, nextSteps, subjectStats, wouldCreateSkillCycle, type ReviewMode } from '@/lib/skills/model';
+import { readSkillsSynced } from '@/lib/skills/read';
 import { readSkills, readSkillsProgress, updateBoth, updateSkills, updateSkillsProgress } from '@/lib/skills/store';
 import {
   SkillsInputError, addResource, addSubject, addTopic, answerGraded, applySkillEdit, asDailyQuestion, editResource, editSubject, editTopic,
@@ -14,7 +15,7 @@ import { parseInquiryReply, parsePlanReply, sameName } from '@/lib/skills/parse'
 import { buildInquiryPrompt } from '@/lib/skills/prompts';
 import { reviewDays, skillsXp } from '@/lib/skills/xp';
 import { tickLinkedHabits } from '@/lib/habits/sync';
-import { buildKnowledgeGraph, describePages, linkableNames, materialFor, newTopicPage, notesPageChoices, readerShelf, skillsNotebook, syncReaderResources } from '@/lib/skills/links';
+import { buildKnowledgeGraph, describePages, linkableNames, materialFor, newTopicPage, notesPageChoices, readerShelf, skillsNotebook } from '@/lib/skills/links';
 import {
   itemDifficulty, itemTitle,
   type Item, type KnowledgeInquiry, type ProgressData, type ProjectLogEntry, type ScheduledSkillTask, type SkillAttempt,
@@ -65,9 +66,7 @@ export async function GET(request: Request) {
     const userId = await requireWorkoutUserId();
     const params = new URL(request.url).searchParams;
     const today = clampToday(params.get('today'));
-    const [data, progress] = await Promise.all([readSkills(userId), readSkillsProgress(userId)]);
-    // Books linked to the Reader take their progress from it; only written when something moved.
-    if (await syncReaderResources(userId, data)) await updateSkills(userId, (fresh) => syncReaderResources(userId, fresh));
+    const { data, progress } = await readSkillsSynced(userId);
 
     if (params.get('shelf') !== null) return ok({ books: await readerShelf(userId) });
     if (params.get('names') !== null) return ok({ names: linkableNames(data) });

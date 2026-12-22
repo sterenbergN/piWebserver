@@ -6,6 +6,7 @@ import { applyKitchenAction, emptyKitchen, madeItem, newKitchenId, normalizeKitc
 import { canonicalEquipment, type Amount, type Recipe } from '@/lib/recipes/recipes';
 import { clearSentChanges, isEmptyKitchen as isEmpty, KITCHEN_CHANGED, KITCHEN_PREF, queueChange, readLocalKitchen as readLocal, readOutbox } from '@/lib/recipes/grocery-client';
 import type { HouseholdInfo } from '@/components/chores/useChores';
+import { firstFetch } from '@/components/today/first-load';
 import { localToday, type DateKey } from '@/lib/habits/dates';
 import { CHORES_CHANGED } from '@/lib/recipes/events';
 
@@ -92,7 +93,7 @@ export function useKitchen(signedIn: boolean) {
 
   const pull = useCallback(async () => {
     const started = saves.current;
-    const data = await fetch('/api/recipes/kitchen').then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    const data = await firstFetch('kitchen', '/api/recipes/kitchen').then((r) => (r.ok ? r.json() : null)).catch(() => null);
     if (!data || saves.current !== started) return;
     me.current = data.household?.me;
     const nextHousehold: HouseholdInfo | null = data.household ?? null;

@@ -104,9 +104,13 @@ export async function reach(url: string, init: RequestInit = {}, timeoutMs = LOA
   }
 }
 
-/** A page's first GET, by what it means for the page. */
-export async function load(url: string): Promise<{ ok: Record<string, unknown> & { account: string } } | 'signed-out' | null> {
-  const verdict = readAnswer(await reach(url));
+/**
+ * A page's first GET, by what it means for the page. `first`: an answer the page may already
+ * have (Today's one request); undefined when it hasn't.
+ */
+export async function load(url: string, first?: () => Promise<Answer | undefined>): Promise<{ ok: Record<string, unknown> & { account: string } } | 'signed-out' | null> {
+  const had = await first?.();
+  const verdict = readAnswer(had === undefined ? await reach(url) : had);
   if (verdict.kind === 'signed-out') { signedOut(); return 'signed-out'; }
   if (verdict.kind !== 'sent' || typeof verdict.answer.account !== 'string') { noteTrouble(verdict.kind === 'again' ? verdict.why : 'server'); return null; }
   signedIn(verdict.answer.account);

@@ -1,15 +1,14 @@
 // Reads what an account (and its household, as sums) has done, for the garden. Read only
 // apart from the diary of cooked meals. The caller has already checked who's asking.
 
-import path from 'path';
 import { localMoment } from '@/lib/agenda/zone';
 import { findHousehold, type Household } from '@/lib/chores/households';
 import { choresOf } from '@/lib/chores/read';
 import { readUserDaily } from '@/lib/daily/store';
 import { type DateKey } from '@/lib/habits/dates';
-import { emptyHabitsData, isActive, isDone, normalizeHabitsData, type HabitsData } from '@/lib/habits/habits';
+import { isActive, isDone, type HabitsData } from '@/lib/habits/habits';
 import { freezeState, plantState } from '@/lib/habits/stats';
-import { readJson } from '@/lib/json-store';
+import { readHabits } from '@/lib/habits/store';
 import { readReadingDays } from '@/lib/reader/store';
 import { loadCooked } from '@/lib/recipes/cooked-store';
 import { readSkillsProgress } from '@/lib/skills/store';
@@ -20,11 +19,6 @@ import { loadUserHistory } from '@/lib/workout/history';
 import { addCounts, countDays, GARDEN_KINDS, growAreas, type GardenCounts, type GardenKind, type GardenPlant, type GardenView } from './garden';
 
 const isId = (id: string) => /^[\w-]{1,64}$/.test(id);
-
-export async function readHabits(userId: string, today: DateKey): Promise<HabitsData> {
-  if (!isId(userId)) throw new Error('Invalid account');
-  return normalizeHabitsData(await readJson(path.join(process.cwd(), '.data', 'habits', `${userId}.json`), emptyHabitsData()), today);
-}
 
 /** Every day a habit was done, once for each habit. */
 export function habitDays({ habits, log }: HabitsData): DateKey[] {

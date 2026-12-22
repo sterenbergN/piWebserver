@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { firstFetch } from '@/components/today/first-load';
 import { localToday } from '@/lib/habits/dates';
 import './exam-help.css';
 
@@ -15,7 +16,7 @@ export type HelpState = {
 export function useExamHelp() {
   const [state, setState] = useState<HelpState | null>(null);
   const load = useCallback(async () => {
-    const res = await fetch(`/api/study/help?today=${localToday()}`, { cache: 'no-store' });
+    const res = await firstFetch('help', `/api/study/help?today=${localToday()}`);
     const body = await res.json().catch(() => ({}));
     if (res.ok && body.success) setState({ canAsk: body.canAsk, help: body.help });
   }, []);

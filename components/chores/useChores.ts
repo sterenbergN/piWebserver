@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localToday, type DateKey } from '@/lib/habits/dates';
+import { firstAnswer } from '@/components/today/first-load';
 import { add, answersSo, changesHere, flush, keep, known, load as loadPage, onLane, onRetry, PATIENCE_MS } from '@/components/offline/outbox';
 import { choresView, type KnownChores } from '@/lib/offline/views';
 import { CHORES_CHANGED } from '@/lib/recipes/events';
@@ -39,7 +40,7 @@ type Kept = KnownChores<HouseholdInfo | null>;
 
 /** The household's chores from the server. null: it couldn't be reached. */
 async function fetchChores(day: DateKey): Promise<Kept | 'signed-out' | null> {
-  const answer = await loadPage(`/api/chores?today=${day}`);
+  const answer = await loadPage(`/api/chores?today=${day}`, () => firstAnswer('chores'));
   return answer && answer !== 'signed-out' ? { data: normalizeChoresData(answer.ok.data, day), household: answer.ok.household as HouseholdInfo } : answer;
 }
 

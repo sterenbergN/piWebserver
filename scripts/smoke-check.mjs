@@ -13,7 +13,7 @@ const base = (process.argv[2] || 'http://127.0.0.1:3000').replace(/\/+$/, '');
 /** Pages anyone can open (signed-out views render too), and APIs that answer without an account. */
 const SMOKE_PATHS = [
   '/', '/today', '/workout', '/workout/practice', '/workout/calculators', '/tools', '/recipes', '/journal',
-  '/household', '/reminders', '/garden', '/recap', '/wall', '/wall/screen', '/study', '/notes', '/worklog', '/reader', '/game', '/blog', '/gallery', '/party', '/party/hall', '/login', '/coffee',
+  '/household', '/reminders', '/open', '/garden', '/recap', '/wall', '/wall/screen', '/study', '/notes', '/worklog', '/reader', '/game', '/blog', '/gallery', '/party', '/party/hall', '/login', '/coffee',
   '/api/health', '/api/ai', '/api/tools/convert', '/api/workout/chess?stats=1', '/api/home-icons',
 ];
 

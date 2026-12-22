@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { sharedJson, summaryPart } from '@/components/today/first-load';
 import { normalizeWorkId } from '@/lib/notes/items';
 
 // Working a question out in Notes: the pages already tied to it, and making one.
@@ -21,10 +22,11 @@ export function useTiedPages(ids: string[], signedIn: boolean) {
   useEffect(() => {
     if (!signedIn || !key) { setTied([]); return; }
     let live = true;
-    void fetch(`/api/notes/tied?questions=${encodeURIComponent(key)}`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => { if (live && body?.success) setTied(body.pages); })
-      .catch(() => {});
+    void (async () => {
+      const part = await summaryPart('tied', key);
+      const pages = part?.question === key ? part.pages : (await sharedJson<{ pages?: TiedPage[] }>(`/api/notes/tied?questions=${encodeURIComponent(key)}`))?.pages;
+      if (live && pages) setTied(pages);
+    })();
     return () => { live = false; };
   }, [signedIn, key]);
   return tied;

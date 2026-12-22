@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { firstFetch } from '@/components/today/first-load';
 import { localToday } from '@/lib/habits/dates';
 import type { PlanData } from '@/lib/study/plan';
 
@@ -44,7 +45,7 @@ export function usePlan() {
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      const res = await fetch(`/api/study/plan?today=${localToday()}`, { cache: 'no-store' });
+      const res = await firstFetch('study', `/api/study/plan?today=${localToday()}`);
       if (cancelled) return;
       if (res.status === 401) { setStatus('signed-out'); return; }
       const body: PlanAnswer = await res.json().catch(() => ({}));

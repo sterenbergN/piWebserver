@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { addDays, localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
 import { applyHabitAction, EDIT_WINDOW_DAYS, emptyHabitsData, HabitInputError, isActive, normalizeHabitsData, type HabitAction, type HabitLink, type HabitsData } from '@/lib/habits/habits';
 import { readDeviceAttempts } from '@/components/daily/useDaily';
+import { firstAnswer } from '@/components/today/first-load';
+import { useCatchUpDue } from './catchUp';
 import { add, answersSo, changesHere, keep, known, load as loadPage, onLane, onRetry, PATIENCE_MS } from '@/components/offline/outbox';
 import { habitsView } from '@/lib/offline/views';
 
@@ -33,7 +35,7 @@ function randomId() {
 
 /** The account's habits from the server. null: it couldn't be reached. */
 async function fetchHabits(day: DateKey): Promise<HabitsData | 'signed-out' | null> {
-  const answer = await loadPage(`/api/habits?today=${day}`);
+  const answer = await loadPage(`/api/habits?today=${day}`, () => firstAnswer('habits'));
   return answer && answer !== 'signed-out' ? normalizeHabitsData(answer.ok.data, day) : answer;
 }
 
@@ -130,8 +132,9 @@ export function useHabits() {
   // Linked habits tick themselves off. The server does it as each thing is saved
   // (tickLinkedHabits); this catches up the past week for a link made since, or a tick that was missed.
   const linksKey = data.habits.filter((h) => isActive(h) && h.link).map((h) => `${h.id}:${h.link}`).join(',');
+  const catchUp = useCatchUpDue(mode === 'account', today, linksKey);
   useEffect(() => {
-    if (mode !== 'account' && mode !== 'device') return;
+    if (mode !== 'device' && !catchUp) return;
     const links = new Set(dataRef.current.habits.filter((h) => isActive(h) && h.link).map((h) => h.link as HabitLink));
     if (!links.size) return;
     let cancelled = false;
@@ -196,7 +199,7 @@ export function useHabits() {
         .catch(() => { /* try again next visit */ });
     }
     return () => { cancelled = true; };
-  }, [mode, today, linksKey, dispatch]);
+  }, [mode, today, linksKey, dispatch, catchUp]);
 
   const importDevice = useCallback(() => {
     if (!deviceData) return;

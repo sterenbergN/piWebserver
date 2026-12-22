@@ -4,7 +4,8 @@ import { createLimiter } from '@/lib/security/rate-limit';
 import { ApiError, handleApiError } from '@/lib/workout/api';
 import { generateId } from '@/lib/workout/data';
 import { MAX_IMAGE_BYTES, currentBuild, deleteTicketImage, saveTicketImage, ticketsFile } from '@/lib/tickets/store';
-import { buildTicket, dropLinksTo, emptyTickets, enforceCap, isUnreadByReporter, markReadByReporter, normalizeTickets, toMineAmong, TicketInputError, type TicketsData } from '@/lib/tickets/tickets';
+import { buildTicket, dropLinksTo, emptyTickets, enforceCap, markReadByReporter, normalizeTickets, toMineAmong, TicketInputError, type TicketsData } from '@/lib/tickets/tickets';
+import { countUnread } from '@/lib/tickets/unread-store';
 import { requireReporter } from '@/lib/tickets/who';
 
 // Tickets for the signed-in account: file one (multipart: "data" JSON + optional "image"),
@@ -19,11 +20,11 @@ const limiter = createLimiter({ max: 10, windowMs: 60 * 60_000 });
 export async function GET(request: Request) {
   try {
     const who = await requireReporter();
+    if (new URL(request.url).searchParams.get('unread') !== null) {
+      return NextResponse.json({ success: true, unread: await countUnread(who.userId) }, { headers: PRIVATE });
+    }
     const data = normalizeTickets(await readJson(ticketsFile(), emptyTickets()));
     const own = data.tickets.filter((t) => t.userId === who.userId);
-    if (new URL(request.url).searchParams.get('unread') !== null) {
-      return NextResponse.json({ success: true, unread: own.filter(isUnreadByReporter).length }, { headers: PRIVATE });
-    }
     // Links show only between tickets this person filed; others' tickets stay out of sight.
     const ownIds = new Set(own.map((t) => t.id));
     return NextResponse.json({ success: true, tickets: own.map((t) => toMineAmong(t, ownIds)) }, { headers: PRIVATE });

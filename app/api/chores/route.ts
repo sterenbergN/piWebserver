@@ -1,12 +1,12 @@
 import { NextResponse } from 'next/server';
-import { readJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { generateId } from '@/lib/workout/data';
 import { sentChange, userToday } from '@/lib/offline/request';
 import { saveChoreChange } from '@/lib/chores/save';
-import { ChoreInputError, emptyChoresData, normalizeChoresData, type ChoreAction, type ChoreEntry } from '@/lib/chores/chores';
-import { choresFile, describeHousehold, householdFor } from '@/lib/chores/households';
-import { changeChores, settleMeals } from '@/lib/chores/meal-sync';
+import { ChoreInputError, type ChoreAction, type ChoreEntry } from '@/lib/chores/chores';
+import { householdFor } from '@/lib/chores/households';
+import { changeChores } from '@/lib/chores/meal-sync';
+import { readChores } from '@/lib/chores/store';
 
 // Chores for the signed-in account's household (see lib/chores/households.ts).
 // Signed-out visitors get a 401 and keep their chores on the device.
@@ -15,10 +15,7 @@ export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const today = userToday(new URL(request.url).searchParams.get('today'));
-    const household = await householdFor(userId);
-    await settleMeals(household, today);
-    const data = normalizeChoresData(await readJson(choresFile(household.id), emptyChoresData()), today);
-    return NextResponse.json({ success: true, account: userId, data, household: await describeHousehold(household, userId) }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ success: true, account: userId, ...(await readChores(userId, today)) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleApiError(error, 'Load chores failed');
   }

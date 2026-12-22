@@ -6,7 +6,7 @@ import test from 'node:test';
 import { localMoment } from '@/lib/agenda/zone';
 import { choreXp } from '@/lib/chores/stats';
 import { choresOf } from '@/lib/chores/read';
-import { readHabits } from '@/lib/garden/load';
+import { readHabits } from '@/lib/habits/store';
 import { completion, freezeState, habitXp } from '@/lib/habits/stats';
 import type { HallResult } from '@/lib/party/hall';
 import { levelOf, noXp } from '@/lib/progress/sources';

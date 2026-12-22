@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { readJson, updateJson } from '@/lib/json-store';
-import { describeHousehold, householdFor } from '@/lib/chores/households';
-import { changeKitchen, settleMeals } from '@/lib/chores/meal-sync';
+import { changeKitchen } from '@/lib/chores/meal-sync';
 import { clampToday } from '@/lib/daily/store';
 import { getAuthenticatedWorkoutUserId, isAdminAuthenticated } from '@/lib/security/server-auth';
 import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
-import { foldKitchen, householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
+import { openHouseholdKitchen, readKitchen } from '@/lib/recipes/kitchen-read';
+import { personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { applyKitchenAction, emptyKitchen, mergeKitchens, newKitchenId, normalizeKitchen, type KitchenAction, type KitchenState } from '@/lib/recipes/kitchen';
 
 export const dynamic = 'force-dynamic';
@@ -19,11 +19,7 @@ const MAX_ACTIONS = 200;
 async function openKitchen() {
   const [userId, admin] = await Promise.all([getAuthenticatedWorkoutUserId(), isAdminAuthenticated()]);
   if (userId) {
-    const household = await householdFor(userId);
-    const file = householdKitchenFile(household.id);
-    // A kitchen from before they were shared moves in the first time it's opened.
-    await foldKitchen(personalKitchenFile(userId), file);
-    return { file, userId, household };
+    return openHouseholdKitchen(userId);
   }
   if (admin) return { file: personalKitchenFile('admin'), userId: null, household: null };
   throw new ApiError(401, 'Sign in to sync your kitchen.');
@@ -31,14 +27,10 @@ async function openKitchen() {
 
 export async function GET() {
   try {
-    const { file, userId, household } = await openKitchen();
-    if (household) await settleMeals(household, clampToday(null));
+    const { file, userId } = await openKitchen();
+    if (userId) return NextResponse.json({ success: true, ...(await readKitchen(userId, clampToday(null))) }, { headers: { 'Cache-Control': 'no-store' } });
     const stored = await readJson<KitchenState | null>(file, null);
-    return NextResponse.json({
-      success: true,
-      kitchen: stored ? normalizeKitchen(stored) : null,
-      household: household && userId ? await describeHousehold(household, userId) : null,
-    }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ success: true, kitchen: stored ? normalizeKitchen(stored) : null, household: null }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleApiError(error, 'Load kitchen failed');
   }

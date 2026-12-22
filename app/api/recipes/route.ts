@@ -2,13 +2,13 @@ import { randomUUID } from 'crypto';
 import fs from 'fs/promises';
 import { NextResponse } from 'next/server';
 import path from 'path';
-import { readJson, updateJson } from '@/lib/json-store';
+import { updateJson } from '@/lib/json-store';
 import { getWorkoutUserIdFromToken, isAdminTokenValid } from '@/lib/security/auth';
 import { getAuthenticatedWorkoutUserId, isAdminAuthenticated } from '@/lib/security/server-auth';
 import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
+import { canView, defaultData, readVisibleRecipes, recipesFile } from '@/lib/recipes/book';
 import { removeRecipePhoto } from '@/lib/recipes/photos';
 import {
-  DEFAULT_RECIPES,
   RecipeInputError,
   detachSubRecipe,
   normalizeRating,
@@ -23,12 +23,6 @@ import {
 export const dynamic = 'force-dynamic';
 
 const MAX_COOK_LOG_ENTRIES = 50;
-
-const recipesFile = () => path.join(process.cwd(), '.data', 'recipes', 'recipes.json');
-
-function defaultData(): RecipesData {
-  return { version: 1, recipes: structuredClone(DEFAULT_RECIPES) };
-}
 
 function parseCookieHeader(header: string | null): Record<string, string> {
   if (!header) return {};
@@ -92,10 +86,6 @@ async function getViewer(request?: Request) {
 
 type Viewer = Awaited<ReturnType<typeof getViewer>>;
 
-/** Strict privacy: public recipes are open; private recipes belong to their creator or the admin. */
-const canView = (viewer: Viewer, recipe: Recipe) =>
-  viewer.isAdmin || (Boolean(viewer.userId) && recipe.ownerId === viewer.userId) || !recipe.private;
-
 /** Editing or deleting is for the admin or whoever created the recipe. */
 const canModify = (viewer: Viewer, recipe: Recipe) =>
   viewer.isAdmin || (Boolean(viewer.userId) && recipe.ownerId === viewer.userId);
@@ -129,9 +119,9 @@ function recipeSuccessResponse(recipe: Recipe) {
 
 export async function GET(request?: Request) {
   try {
-    const [raw, viewer] = await Promise.all([readJson<RecipesData>(recipesFile(), defaultData()), getViewer(request)]);
+    const viewer = await getViewer(request);
     // Imported/AI recipes stay private by default and are visible only to their owner or admin.
-    const recipes = normalizeRecipesData(raw).recipes.filter((r) => canView(viewer, r));
+    const recipes = await readVisibleRecipes(viewer);
     const ownedIds = recipes.filter((r) => canModify(viewer, r)).map((r) => r.id);
     return NextResponse.json({
       success: true,

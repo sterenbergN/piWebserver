@@ -1,7 +1,6 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import path from 'path';
-import { readJson, updateJson } from '@/lib/json-store';
+import { updateJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { isDateKey } from '@/lib/habits/dates';
 import { hasChange, rememberChange, sentChange, userToday } from '@/lib/offline/request';
@@ -9,6 +8,7 @@ import { saveEntryWrite } from '@/lib/journal/entry-save';
 import type { EntryClash } from '@/lib/journal/entry-write';
 import { tickLinkedHabits } from '@/lib/habits/sync';
 import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, searchEntries, summarize, updateTalk, type JournalData, type JournalEntry, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
+import { journalFile, readJournal } from '@/lib/journal/store';
 
 // The private journal of the signed-in account, one file per user in
 // .data/journal (kept by backups). Every request reads or writes only the
@@ -16,11 +16,6 @@ import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal
 // last showed and anything unsent on the device, until signing out.
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
-
-function journalFile(userId: string) {
-  if (!/^[\w-]{1,64}$/.test(userId)) throw new ApiError(400, 'Invalid account');
-  return path.join(process.cwd(), '.data', 'journal', `${userId}.json`);
-}
 
 type TalkResult = { talk: JournalTalk; summary: ReturnType<typeof summarize>; todo: OpenFollowUp[] };
 
@@ -32,7 +27,7 @@ export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const params = new URL(request.url).searchParams;
-    const data = normalizeJournal(await readJson(journalFile(userId), emptyJournal()));
+    const data = await readJournal(userId);
 
     const date = params.get('date');
     if (date !== null) {

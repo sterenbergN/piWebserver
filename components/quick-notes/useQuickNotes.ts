@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
+import { firstFetch } from '@/components/today/first-load';
 import {
   applyQuickNoteAction, normalizeQuickNotes, QuickNoteInputError, type QuickNote, type QuickNoteAction, type QuickNotesData,
 } from '@/lib/quick-notes/quick-notes';
@@ -35,7 +36,7 @@ function load(force = false): Promise<void> {
   if (loading) return loading;
   if (!force && state.status === 'ready' && Date.now() - loadedAt < 15_000) return Promise.resolve();
   if (state.status !== 'ready') set({ status: 'loading' });
-  loading = fetch('/api/quick-notes', { cache: 'no-store' })
+  loading = firstFetch('notes', '/api/quick-notes')
     .then(async (res) => {
       if (res.status === 401) { set({ status: 'signed-out', data: { notes: [] } }); return; }
       const body = await res.json().catch(() => null);

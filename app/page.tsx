@@ -75,9 +75,9 @@ export default async function Home() {
       )}
 
       {/* Your day and workouts, then everything on the site by what you'd come here for. A visitor gets the map first. */}
-      {signedIn && <HomeWidgets />}
+      {signedIn && <HomeWidgets signedIn={!!userId} />}
       <HomeRooms isAdmin={isAdmin} signedIn={signedIn} blurbs={blurbs} />
-      {signedIn ? <ContactLinks links={profile.links} email={profile.email} /> : <HomeWidgets />}
+      {signedIn ? <ContactLinks links={profile.links} email={profile.email} /> : <HomeWidgets signedIn={!!userId} />}
 
       {/* Now: what I'm up to lately (edited in the resume editor) */}
       {profile.now?.length > 0 && (
