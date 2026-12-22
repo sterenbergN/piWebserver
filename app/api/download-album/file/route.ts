@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs/promises';
 import path from 'path';
+import { sendFile } from '@/lib/send-file';
 import { resolvePathInside } from '@/lib/security/paths';
 import { isAdminAuthenticated } from '@/lib/security/server-auth';
 
@@ -23,25 +23,13 @@ export async function GET(request: Request) {
       return new NextResponse('Invalid file request', { status: 400 });
     }
 
-    try {
-      await fs.access(absolutePath);
-    } catch {
-      return new NextResponse('File not found or expired', { status: 404 });
-    }
-
-    const stat = await fs.stat(absolutePath);
-    
-    // Instead of using ReadStream natively which causes issues in Next.js App router edge
-    // We can return the buffer or use standard File API response
-    const fileBuffer = await fs.readFile(absolutePath);
-
-    return new NextResponse(fileBuffer, {
-      headers: {
-        'Content-Disposition': `attachment; filename="${safeFilename}"`,
-        'Content-Type': 'application/zip',
-        'Content-Length': stat.size.toString()
-      },
+    // Streamed: an album can be far bigger than the Pi's memory.
+    const sent = await sendFile(request, absolutePath, {
+      'Content-Disposition': `attachment; filename="${safeFilename}"`,
+      'Content-Type': 'application/zip',
+      'Cache-Control': 'no-cache, private',
     });
+    return sent ?? new NextResponse('File not found or expired', { status: 404 });
 
   } catch (error) {
     console.error('File Download Error:', error);
