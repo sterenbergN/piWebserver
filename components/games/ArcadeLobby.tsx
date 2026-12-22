@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useRef, useState } from 'react';
 import { drawAttract, type AttractId } from '@/lib/games/attract';
 import { GAMES, isGameId, type GameId } from '@/lib/games/registry';
-import type { LeaderboardEntry } from './leaderboard';
+import type { Board } from '@/lib/games/scores';
 
 // The arcade's front door: a wall of cabinets, each playing its own little demo.
 // Point at one (or use the arrow keys) to see it up close; click or Enter to play.
@@ -72,7 +72,9 @@ export default function ArcadeLobby() {
   const [selected, setSelected] = useState(0);
   const [bests, setBests] = useState<Partial<Record<GameId, number>>>({});
   const [lastPlayed, setLastPlayed] = useState<GameId | null>(null);
-  const [boards, setBoards] = useState<Partial<Record<GameId, LeaderboardEntry[]>>>({});
+  const [boards, setBoards] = useState<Record<GameId, Board> | null>(null);
+  const [signedIn, setSignedIn] = useState(false);
+  const [failed, setFailed] = useState(false);
   const gridRef = useRef<HTMLUListElement>(null);
   const cabinet = CABINETS[selected];
 
@@ -87,20 +89,17 @@ export default function ArcadeLobby() {
     }
   }, []);
 
-  // The top scores of the game you're looking at, loaded once each.
-  const shownId = cabinet.id;
-  const asked = useRef(new Set<string>());
+  // Every game's top scores, and your own bests if you're signed in.
   useEffect(() => {
-    if (!isGameId(shownId) || asked.current.has(shownId)) return;
-    // Sweeping across the wall shouldn't ask for every board on the way.
-    const t = setTimeout(() => {
-      asked.current.add(shownId);
-      fetch(`/api/leaderboard?game=${shownId}`).then((r) => r.json()).then((d) => {
-        if (d.success) setBoards((b) => ({ ...b, [shownId]: d.leaderboard }));
-      }).catch(() => { asked.current.delete(shownId); });
-    }, 120);
-    return () => clearTimeout(t);
-  }, [shownId]);
+    let gone = false;
+    fetch('/api/leaderboard?all=1', { cache: 'no-store' }).then((r) => r.json()).then((d) => {
+      if (gone) return;
+      if (!d.success) { setFailed(true); return; }
+      setBoards(d.boards);
+      setSignedIn(d.signedIn);
+    }).catch(() => { if (!gone) setFailed(true); });
+    return () => { gone = true; };
+  }, []);
 
   // Arrow keys walk the wall, Enter plays. Stays out of the way of open dialogs and inputs.
   useEffect(() => {
@@ -125,8 +124,10 @@ export default function ArcadeLobby() {
     return () => window.removeEventListener('keydown', onKey);
   }, [router, selected]);
 
-  const board = isGameId(cabinet.id) ? boards[cabinet.id] : undefined;
-  const best = isGameId(cabinet.id) ? bests[cabinet.id] ?? 0 : 0;
+  const board = isGameId(cabinet.id) ? boards?.[cabinet.id].leaderboard : undefined;
+  // Signed in, your best is your account's, on any device; signed out, it's what this device remembers.
+  const bestAt = (id: GameId) => (signedIn ? boards?.[id].best : bests[id]) ?? 0;
+  const best = isGameId(cabinet.id) ? bestAt(cabinet.id) : 0;
 
   return (
     <div className="arc-lobby">
@@ -156,9 +157,9 @@ export default function ArcadeLobby() {
                 <ol aria-label="Top scores">
                   {board?.length ? board.slice(0, 3).map((entry, i) => (
                     <li key={`${entry.name}-${entry.date}`}>
-                      <span>{i + 1}</span><span className="arc-score-name">{entry.name}</span><strong>{entry.score.toLocaleString()}</strong>
+                      <span>{i + 1}</span><span className="arc-score-name">{entry.name}{entry.you ? ' (you)' : entry.guest ? ' (guest)' : ''}</span><strong>{entry.score.toLocaleString()}</strong>
                     </li>
-                  )) : <li className="arc-score-empty">{board ? 'No scores yet. Be the first.' : 'Loading scores…'}</li>}
+                  )) : <li className="arc-score-empty">{board ? 'No scores yet. Be the first.' : failed ? 'Couldn’t load the scores.' : 'Loading scores…'}</li>}
                 </ol>
               </div>
             )}
@@ -169,7 +170,8 @@ export default function ArcadeLobby() {
         {/* Every cabinet. */}
         <ul className="arc-wall" ref={gridRef}>
           {CABINETS.map((c, i) => {
-            const score = isGameId(c.id) ? bests[c.id] : 0;
+            const score = isGameId(c.id) ? bestAt(c.id) : 0;
+            const top = isGameId(c.id) ? boards?.[c.id].leaderboard[0] : undefined;
             return (
               <li key={c.id} className={c.id === 'party' ? 'is-party' : undefined}>
                 <Link href={c.href} className={`arc-tile${i === selected ? ' is-selected' : ''}`} data-hue={c.id}
@@ -177,7 +179,8 @@ export default function ArcadeLobby() {
                   <span className="arc-tile-screen"><Attract id={c.id} fps={20} /></span>
                   <span className="arc-tile-label">
                     <strong>{c.label}</strong>
-                    <small>{score ? `Best ${score.toLocaleString()}` : c.tag ?? 'Classic'}</small>
+                    <small>{score ? `Your best ${score.toLocaleString()}` : c.tag ?? 'Classic'}</small>
+                    {top && <small className="arc-tile-record">🏆 {top.you ? 'You' : top.name}, {top.score.toLocaleString()}</small>}
                   </span>
                 </Link>
               </li>

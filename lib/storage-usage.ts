@@ -33,7 +33,7 @@ export type StorageReport = {
 const LABELS: Record<string, string> = {
   // public/uploads
   gallery: 'Photo gallery', blog: 'Blog posts & images', library: 'Library documents', recipes: 'Recipe photos',
-  cad: '3D models', leaderboard: 'Game leaderboards',
+  cad: '3D models', leaderboard: 'Game leaderboards', arcade: 'Arcade bests',
   // .data
   notes: 'Notes', 'notes-files': 'Note files & recordings', reader: 'Reader progress', 'reader-books': 'Reader books & audiobooks',
   workouts: 'Workouts', skills: 'Skills', party: 'Party games', 'party-hall': 'Party hall of fame', 'party-prompts.json': 'Party prompts', chores: 'Chores',

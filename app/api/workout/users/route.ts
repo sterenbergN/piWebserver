@@ -10,6 +10,7 @@ import { removeFromHousehold } from '@/lib/chores/households';
 import { deleteUserHealth } from '@/lib/workout/health-store';
 import { forgetReminders } from '@/lib/push/this-device';
 import { forgetHallPlayer } from '@/lib/party/hall-store';
+import { forgetArcadeScores } from '@/lib/games/scores';
 import { ensureStarterWorkoutTypes } from '@/lib/workout/starter-types';
 
 // Only system admins should be able to create, edit, and delete workout users.
@@ -121,6 +122,7 @@ export async function DELETE(request: Request) {
     await forgetReminders(id);
     // The party games they played stay in the others' history, as "A former player".
     await forgetHallPlayer(id);
+    await forgetArcadeScores(id);
 
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -20,6 +20,7 @@ import { findWorkoutUser, toSafeUser } from '@/lib/workout/users';
 import { readJson } from '@/lib/json-store';
 import { ZipWriter } from '@/lib/zip-stream';
 import { ownHallResults } from '@/lib/party/hall-store';
+import { ownArcadeBests } from '@/lib/games/scores';
 import { ticketsFile } from '@/lib/tickets/store';
 import { emptyTickets, normalizeTickets, toMine } from '@/lib/tickets/tickets';
 
@@ -135,6 +136,7 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
 
   // Party games: this account's own places and awards, not who else played.
   const partyResults = await ownHallResults(userId);
+  const arcadeBests = await ownArcadeBests(userId);
 
   // Skills: prefer the per-user folder layout (.data/skills/<userId>/skills.json), falling back to legacy <userId>.json.
   const skillsDir = skillsFolder(userId);
@@ -178,6 +180,7 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     { entry: 'food/diary.json', file: perUserFile(path.join('food', 'logs'), userId) },
     ...(myTickets.length ? [{ entry: 'tickets.json', json: { tickets: myTickets } }] : []),
     ...(partyResults.length ? [{ entry: 'party-results.json', json: { results: partyResults } }] : []),
+    ...(Object.keys(arcadeBests).length ? [{ entry: 'arcade-bests.json', json: { bests: arcadeBests } }] : []),
     { entry: 'daily/answers.json', json: daily },
     ...(feedback.length ? [{ entry: 'daily/feedback.json', json: { entries: feedback } }] : []),
     { entry: 'loop-lab-notebook.json', file: perUserFile('loop-lab', userId) },

@@ -181,7 +181,7 @@ const AREAS: [string, string[]][] = [
   ['Gallery', ['public/uploads/gallery/']],
   ['Library', ['public/uploads/library/']],
   ['CAD models', ['public/uploads/cad/']],
-  ['Arcade leaderboards', ['public/uploads/leaderboard/']],
+  ['Arcade leaderboards', ['public/uploads/leaderboard/', '.data/arcade/']],
   ['Site settings & history', ['.data/']],
   ['Other uploads', ['public/uploads/']],
 ];

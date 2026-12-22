@@ -1,55 +1,44 @@
 import { NextResponse } from 'next/server';
-import path from 'path';
-import { GAMES, isGameId, type GameId } from '@/lib/games/registry';
-import { readJson, updateJson } from '@/lib/json-store';
+import { isGameId, type GameId } from '@/lib/games/registry';
+import { loadBoard, loadBoards, saveScore } from '@/lib/games/scores';
 import { clientAddress, createLimiter } from '@/lib/security/rate-limit';
+import { getAuthenticatedWorkoutUserId } from '@/lib/security/server-auth';
+import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
 
-// A real game takes a while; more than a few scores a minute from one address is a script.
-const submissions = createLimiter({ max: 5, windowMs: 10 * 60_000 });
+// A real game takes a while; more than a few scores a minute from one address is a script. It also
+// slows down anyone trying names to find out who has an account.
+const guests = createLimiter({ max: 5, windowMs: 10 * 60_000 });
+// Signed-in scores save themselves whenever you beat your own best, which in a short game is often.
+const accounts = createLimiter({ max: 40, windowMs: 10 * 60_000 });
 
-const saveDir = path.join(process.cwd(), 'public', 'uploads', 'leaderboard');
-type Entry = { name: string; score: number; date: string };
+const gameFrom = (value: unknown): GameId => (isGameId(value) ? value : 'snake');
+// The answer depends on who's asking ("you"), so nothing in between may keep it.
+const answer = (body: object) => NextResponse.json({ success: true, ...body }, { headers: { 'Cache-Control': 'private, no-store' } });
 
-// Each game has its own top-10 file (Snake's predates the others) and its own idea of a possible score.
-const fileFor = (id: GameId) => path.join(saveDir, id === 'snake' ? 'leaderboard.json' : `leaderboard-${id}.json`);
-
-function gameFrom(value: unknown) {
-  const id: GameId = isGameId(value) ? value : 'snake';
-  return { file: fileFor(id), valid: GAMES.find((g) => g.id === id)!.valid as (score: number) => boolean };
-}
-
+/** `?game=` for one game's board, `?all=1` for every game's (the arcade's lobby). */
 export async function GET(request: Request) {
-  const game = gameFrom(new URL(request.url).searchParams.get('game'));
-  return NextResponse.json({ success: true, leaderboard: await readJson<Entry[]>(game.file, []) });
+  try {
+    const { searchParams } = new URL(request.url);
+    const userId = await getAuthenticatedWorkoutUserId();
+    if (searchParams.get('all')) return answer({ signedIn: !!userId, boards: await loadBoards(userId) });
+    return answer({ signedIn: !!userId, ...await loadBoard(gameFrom(searchParams.get('game')), userId) });
+  } catch (error) {
+    return handleApiError(error, 'Arcade scores');
+  }
 }
 
 export async function POST(request: Request) {
   try {
-    const ip = clientAddress(request);
-    if (submissions.retryAfter(ip)) {
-      return NextResponse.json({ success: false, message: 'Too many scores from here — try again in a few minutes.' }, { status: 429 });
-    }
-    submissions.hit(ip);
-    const data = await request.json().catch(() => null);
-    const game = gameFrom(data?.game);
-    const name = typeof data?.name === 'string' ? data.name.trim().substring(0, 20) : '';
-    const score = data?.score;
-
-    if (!name || !Number.isInteger(score) || score <= 0 || !game.valid(score)) {
-      return NextResponse.json({ success: false, message: "Invalid name or score." }, { status: 400 });
-    }
-
-    const leaderboard = await updateJson<Entry[], Entry[]>(game.file, [], (list) => {
-      list.push({ name, score, date: new Date().toISOString() });
-      // Keep the top 10, highest first.
-      list.sort((a, b) => b.score - a.score);
-      list.splice(10);
-      return list;
-    });
-
-    return NextResponse.json({ success: true, leaderboard });
-  } catch (err) {
-    console.error("Leaderboard Save Error:", err);
-    return NextResponse.json({ success: false }, { status: 500 });
+    const userId = await getAuthenticatedWorkoutUserId();
+    const limiter = userId ? accounts : guests;
+    const key = userId ?? clientAddress(request);
+    if (limiter.retryAfter(key)) throw new ApiError(429, 'Too many scores from here. Try again in a few minutes.');
+    const data = await readJsonObject(request);
+    // The page thought it was signed in: say so instead of asking for a name it never showed a box for.
+    if (data.account === true && !userId) throw new ApiError(401, 'You’re signed out.');
+    limiter.hit(key);
+    return answer({ signedIn: !!userId, ...await saveScore({ game: gameFrom(data.game), score: data.score, userId, name: data.name }) });
+  } catch (error) {
+    return handleApiError(error, 'Arcade scores');
   }
 }
