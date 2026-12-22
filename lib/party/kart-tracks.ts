@@ -96,6 +96,14 @@ export interface ShortcutDef {
 
 export type TrackFeatureKind = 'boost_ring' | 'moving_hazard' | 'mega_ramp';
 
+/**
+ * How a moving hazard behaves. `patrol` slides side to side; the harder tracks have their own:
+ * `circle` loops towards you and away again, `gate` is one of a pair that open and close together,
+ * `geyser` stays put, warns, then erupts (only hits while it does). Put geysers in rows of three with
+ * phases a third of a cycle apart: one blows at a time, so there's always a way past.
+ */
+export type HazardPattern = 'patrol' | 'circle' | 'gate' | 'geyser';
+
 export interface TrackFeatureDef {
   id: string;
   kind: TrackFeatureKind;
@@ -105,6 +113,7 @@ export interface TrackFeatureDef {
   y: number;
   z: number;
   angle: number;
+  pattern?: HazardPattern;
   patrolWidth?: number;
   speed?: number;
   phase?: number;
@@ -492,17 +501,43 @@ export function projectOntoShortcut(
   return best;
 }
 
+/** A geyser's cycle: quiet, then a warning glow, then the eruption. */
+export const GEYSER_CYCLE_SEC = 3.6;
+export const GEYSER_WARN_SEC = 1;
+export const GEYSER_ERUPT_SEC = 1.1;
+/** How far a circling hazard goes up and down the road from its middle. */
+export const HAZARD_CIRCLE_LENGTH = 16;
+
+/** Whether a hazard hurts right now, and how far through its warning it is (0-1, geysers only). */
+export function hazardDanger(f: Pick<TrackFeatureDef, 'pattern' | 'phase'>, raceTimeSec: number): { live: boolean; warn: number } {
+  if (f.pattern !== 'geyser') return { live: true, warn: 0 };
+  const t = (((raceTimeSec + (f.phase ?? 0) * GEYSER_CYCLE_SEC) % GEYSER_CYCLE_SEC) + GEYSER_CYCLE_SEC) % GEYSER_CYCLE_SEC;
+  const eruptAt = GEYSER_CYCLE_SEC - GEYSER_ERUPT_SEC;
+  if (t >= eruptAt) return { live: true, warn: 1 };
+  return { live: false, warn: Math.max(0, (t - (eruptAt - GEYSER_WARN_SEC)) / GEYSER_WARN_SEC) };
+}
+
+/** Sideways place (-1..1 of the half road) and distance up the road of a hazard at a time. */
+export function hazardOffset(f: TrackFeatureDef, raceTimeSec: number): { lateral: number; ahead: number } {
+  const patrol = f.patrolWidth ?? 0.72;
+  const turn = raceTimeSec * (f.speed ?? 1.6) + (f.phase ?? 0);
+  if (f.pattern === 'geyser') return { lateral: f.lateral, ahead: 0 };
+  if (f.pattern === 'circle') return { lateral: Math.sin(turn) * patrol, ahead: Math.cos(turn) * HAZARD_CIRCLE_LENGTH };
+  // A gate's `lateral` only says which side it's on: the pair meet near the middle, then open out
+  if (f.pattern === 'gate') return { lateral: (Math.sign(f.lateral) || 1) * (0.16 + (patrol - 0.16) * (0.5 + 0.5 * Math.sin(turn))), ahead: 0 };
+  return { lateral: Math.sin(turn) * patrol, ahead: 0 };
+}
+
 export function getMovingHazardPosition(
   track: Pick<KartTrack, 'samples' | 'totalLength' | 'roadWidth' | 'wallWidth' | 'splitSections'>,
   f: TrackFeatureDef,
   raceTimeSec: number,
 ): { x: number; y: number; z: number; lateralOffset: number; angle: number } {
-  const s = sampleTrackAtProgress(track, f.progress);
-  const bounds = getTrackBoundsAt(track, f.progress);
-  const patrol = f.patrolWidth ?? 0.72;
-  const speed = f.speed ?? 1.6;
-  const phase = f.phase ?? 0;
-  const lateralOffset = Math.sin(raceTimeSec * speed + phase) * bounds.halfRoad * patrol;
+  const off = hazardOffset(f, raceTimeSec);
+  const progress = off.ahead ? (((f.progress + off.ahead / track.totalLength) % 1) + 1) % 1 : f.progress;
+  const s = sampleTrackAtProgress(track, progress);
+  const bounds = getTrackBoundsAt(track, progress);
+  const lateralOffset = off.lateral * bounds.halfRoad;
   const lift = bounds.upperSide !== 0 && Math.sign(lateralOffset) === bounds.upperSide ? bounds.upperLift : 0;
   return {
     x: s.x + s.nx * lateralOffset,
@@ -640,6 +675,7 @@ function createTrack(config: {
     kind: TrackFeatureKind;
     progress: number;
     lateral: number;
+    pattern?: HazardPattern;
     patrolWidth?: number;
     speed?: number;
     phase?: number;
@@ -715,6 +751,7 @@ function createTrack(config: {
       y: surfaceYAt(f.progress, offset),
       z: s.z + s.nz * offset,
       angle: s.angle,
+      pattern: f.pattern,
       patrolWidth: f.patrolWidth,
       speed: f.speed,
       phase: f.phase,
@@ -1226,10 +1263,10 @@ export const KART_TRACKS: Record<TrackId, KartTrack> = {
     ],
     features: [
       { kind: 'boost_ring', progress: 0.06, lateral: 0 },
-      { kind: 'moving_hazard', progress: 0.22, lateral: 0, patrolWidth: 0.72, speed: 1.75, phase: 0.5, radius: 3.0, label: '🛸 UFO ZAP!' },
+      { kind: 'moving_hazard', pattern: 'circle', progress: 0.22, lateral: 0, patrolWidth: 0.66, speed: 1.75, phase: 0.5, radius: 3.0, label: '🛸 UFO ZAP!' },
       { kind: 'mega_ramp', progress: 0.625, lateral: 0 },
       { kind: 'boost_ring', progress: 0.8, lateral: 0.65 },
-      { kind: 'moving_hazard', progress: 0.89, lateral: 0, patrolWidth: 0.7, speed: 2.0, phase: 2.4, radius: 3.0, label: '🛸 UFO ZAP!' },
+      { kind: 'moving_hazard', pattern: 'circle', progress: 0.89, lateral: 0, patrolWidth: 0.66, speed: -2.0, phase: 2.4, radius: 3.0, label: '🛸 UFO ZAP!' },
     ],
   }),
 
@@ -1308,10 +1345,14 @@ export const KART_TRACKS: Record<TrackId, KartTrack> = {
       },
     ],
     features: [
-      { kind: 'moving_hazard', progress: 0.15, lateral: 0, patrolWidth: 0.7, speed: 1.7, phase: 0.3, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.15, lateral: -0.6, phase: 0, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.15, lateral: 0, phase: 1 / 3, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.15, lateral: 0.6, phase: 2 / 3, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
       { kind: 'boost_ring', progress: 0.21, lateral: 0 },
       { kind: 'mega_ramp', progress: 0.54, lateral: 0 },
-      { kind: 'moving_hazard', progress: 0.63, lateral: 0, patrolWidth: 0.72, speed: 1.95, phase: 2.2, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.63, lateral: -0.6, phase: 1 / 3, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.63, lateral: 0, phase: 0, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
+      { kind: 'moving_hazard', pattern: 'geyser', progress: 0.63, lateral: 0.6, phase: 2 / 3, radius: 3.0, label: '🌋 LAVA ERUPTION!' },
     ],
   }),
 
@@ -1391,10 +1432,12 @@ export const KART_TRACKS: Record<TrackId, KartTrack> = {
       },
     ],
     features: [
-      { kind: 'moving_hazard', progress: 0.13, lateral: 0, patrolWidth: 0.7, speed: 1.65, phase: 0.8, radius: 3.0, label: '🤖 DRONE SHOCK!' },
+      { kind: 'moving_hazard', pattern: 'gate', progress: 0.13, lateral: -1, patrolWidth: 0.72, speed: 1.65, phase: 0.8, radius: 3.0, label: '🤖 DRONE SHOCK!' },
+      { kind: 'moving_hazard', pattern: 'gate', progress: 0.13, lateral: 1, patrolWidth: 0.72, speed: 1.65, phase: 0.8, radius: 3.0, label: '🤖 DRONE SHOCK!' },
       { kind: 'boost_ring', progress: 0.22, lateral: 0 },
       { kind: 'mega_ramp', progress: 0.39, lateral: 0 },
-      { kind: 'moving_hazard', progress: 0.63, lateral: 0, patrolWidth: 0.72, speed: 1.9, phase: 2.7, radius: 3.0, label: '🤖 DRONE SHOCK!' },
+      { kind: 'moving_hazard', pattern: 'gate', progress: 0.63, lateral: -1, patrolWidth: 0.72, speed: 1.9, phase: 2.7, radius: 3.0, label: '🤖 DRONE SHOCK!' },
+      { kind: 'moving_hazard', pattern: 'gate', progress: 0.63, lateral: 1, patrolWidth: 0.72, speed: 1.9, phase: 2.7, radius: 3.0, label: '🤖 DRONE SHOCK!' },
       { kind: 'boost_ring', progress: 0.73, lateral: 0 },
     ],
   }),

@@ -11,6 +11,7 @@ import {
   TrackFeatureDef,
   boostPadSurface,
   getMovingHazardPosition,
+  hazardDanger,
   getTrackBoundsAt,
   isShortcutWallOpening,
   megaRampHalfWidth,
@@ -5103,15 +5104,20 @@ export class KartScene {
     this.renderer.render(this.scene, rig.cam);
   }
 
+  private heldFor = 0;
+
   /** Lays out split-screen tiles and renders one frame. Returns the grid for the HUD overlay. */
   render(now: number, mode: CameraMode, width: number, height: number) {
     const dtRaw = this.lastFrame ? (now - this.lastFrame) / 1000 : 0.016;
     this.lastFrame = now;
     const snap = this.snapshot;
     if (!snap) return;
-    // A paused race is a freeze frame (a hair above 0, so nothing ever divides by zero)
+    // A paused race is a freeze frame (a hair above 0, so nothing ever divides by zero). It settles for a
+    // moment first, so a TV that lagged or was just reloaded doesn't freeze with the camera left behind.
     const held = snap.paused || snap.resumeMs > 0;
-    const dt = held ? 1e-5 : Math.min(dtRaw, 0.1);
+    const step = Math.min(dtRaw, 0.1);
+    const dt = held && this.heldFor > 1 ? 1e-5 : step;
+    this.heldFor = held ? this.heldFor + step : 0;
     this.time += dt;
 
     // Tiles first: the split-screen cap is part of the detail settings
@@ -5211,11 +5217,15 @@ export class KartScene {
         if (mh.pulsePart) mh.pulsePart.position.y = Math.abs(Math.sin(this.time * 10)) * 0.35;
       } else if (this.track.biome === 'lava') {
         mh.group.rotation.y = pos.angle;
+        // Quiet, then a low flame that grows as the warning, then the full column: only that one hits
+        const { live, warn } = hazardDanger(mh.def, raceSec);
         if (mh.pulsePart) {
-          const s = 0.65 + 0.45 * Math.sin(this.time * 8 + mh.def.progress * 12);
-          mh.pulsePart.scale.set(0.9 + s * 0.2, s, 0.9 + s * 0.2);
+          const flicker = Math.sin(this.time * 14 + mh.def.progress * 12);
+          mh.pulsePart.visible = warn > 0;
+          const wide = live ? 1.35 + flicker * 0.1 : 0.7;
+          mh.pulsePart.scale.set(wide, live ? 1.7 + flicker * 0.2 : 0.08 + warn * 0.3, wide);
         }
-        if (this.rng() < dt * 16 * this.particleScale) {
+        if (this.rng() < dt * (live ? 60 : warn * 14) * this.particleScale) {
           this.additive.emit(pos.x + (this.rng() - 0.5) * 2, pos.y + 3.5, pos.z + (this.rng() - 0.5) * 2, (this.rng() - 0.5) * 4, 8 + this.rng() * 7, (this.rng() - 0.5) * 4, '#ff8a1f', 1.2, 0.5, 14);
         }
       } else {

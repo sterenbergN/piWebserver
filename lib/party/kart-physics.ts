@@ -7,6 +7,9 @@ import {
   TrackId,
   HIDDEN_RAMP_LAUNCH_T,
   getMovingHazardPosition,
+  HAZARD_CIRCLE_LENGTH,
+  hazardDanger,
+  hazardOffset,
   getTrackBoundsAt,
   megaRampHalfWidth,
   isShortcutWallOpening,
@@ -1202,6 +1205,42 @@ export function fireKartItem(sim: KartRaceSim, target: string | KartState) {
 }
 
 /** Progress difference in world units going forward from a to b. */
+/** How far ahead a bot reads a gate, a row of vents or a circling hazard, in seconds. */
+const HAZARD_READ_SEC = 1.6;
+
+/**
+ * Circles, gates and vents come in groups or towards you, so sidestepping one can put a bot into the
+ * next. It works out where each will be when it gets there and takes the nearest clear lane.
+ */
+function laneThroughHazards(sim: KartRaceSim, k: KartState, laneTarget: number, raceSec: number): number {
+  const track = sim.track;
+  const speed = Math.max(15, k.speed);
+  const blocked: { lat: number; reach: number }[] = [];
+  for (const f of track.features) {
+    if (f.kind !== 'moving_hazard' || !f.pattern || f.pattern === 'patrol') continue;
+    const spread = f.pattern === 'circle' ? HAZARD_CIRCLE_LENGTH : 0;
+    const gap = forwardGap(track, k.progress + spread / track.totalLength, f.progress) + spread;
+    if (gap > speed * HAZARD_READ_SEC + spread) continue;
+    // A circling hazard comes to meet the kart or runs ahead of it, so work out where they really meet
+    let at = raceSec + gap / speed;
+    for (let i = 0; i < 3 && spread; i++) at = raceSec + Math.max(0, gap + hazardOffset(f, at).ahead) / speed;
+    // A vent about to blow, or only just done, counts too: arrival times are never exact
+    if (f.pattern === 'geyser' && !hazardDanger(f, at).live && !hazardDanger(f, at + 0.35).live && !hazardDanger(f, at - 0.25).live) continue;
+    blocked.push({ lat: getMovingHazardPosition(track, f, at).lateralOffset, reach: (f.radius || 3) + 1.4 + 1.6 });
+  }
+  if (!blocked.length) return laneTarget;
+  const half = getTrackBoundsAt(track, k.progress).halfRoad * 0.8;
+  const from = clamp(laneTarget, -half, half);
+  let best = from;
+  let bestCost = Infinity;
+  for (let lane = -half; lane <= half; lane += 1) {
+    const hit = blocked.reduce((worst, b) => Math.max(worst, b.reach - Math.abs(lane - b.lat)), 0);
+    const cost = hit * 20 + Math.abs(lane - from) * 0.4 + Math.abs(lane - k.lateralOffset) * 0.6;
+    if (cost < bestCost) { bestCost = cost; best = lane; }
+  }
+  return best;
+}
+
 function forwardGap(track: KartTrack, a: number, b: number): number {
   return ((((b - a) % 1) + 1) % 1) * track.totalLength;
 }
@@ -1468,7 +1507,7 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number, autopilot =
     // Dodge moving hazards ahead
     const raceSec = sim.raceTimeMs / 1000;
     for (const f of track.features) {
-      if (f.kind !== 'moving_hazard') continue;
+      if (f.kind !== 'moving_hazard' || (f.pattern && f.pattern !== 'patrol')) continue;
       const gap = forwardGap(track, k.progress, f.progress);
       if (gap > 2 && gap < 48) {
         const pos = getMovingHazardPosition(track, f, raceSec);
@@ -1477,6 +1516,8 @@ function computeBotInput(sim: KartRaceSim, k: KartState, dt: number, autopilot =
         }
       }
     }
+
+    laneTarget = laneThroughHazards(sim, k, laneTarget, raceSec);
 
     // Steer around bananas, fake boxes and the kart directly ahead
     for (const h of sim.hazards) {
@@ -2169,7 +2210,7 @@ function stepKart(
         }
       }
     } else if (feat.kind === 'moving_hazard') {
-      if (k.airTimer <= 0.15) {
+      if (k.airTimer <= 0.15 && hazardDanger(feat, raceTimeSec).live) {
         const pos = getMovingHazardPosition(track, feat, raceTimeSec);
         if (Math.hypot(k.x - pos.x, k.z - pos.z) < (feat.radius || 3.0) + 1.4) {
           spinKart(sim, k, { duration: 1.0, speedMul: 0.35, label: feat.label || '💥 HAZARD HIT!' });

@@ -359,3 +359,55 @@ test('a race that was paused when the server restarted still comes back', async 
   assert.equal(phys.getKartSimulation(roomCode)!.paused, false);
   await engine.processAction(roomCode, hostId, { type: 'QUIT_GAME' });
 });
+
+test('the hard tracks have hazards of their own, and there is always a way past', async () => {
+  const tracks = await import('../lib/party/kart-tracks');
+  const of = (id: 'neon-starway' | 'volcano-inferno' | 'cyber-metro') => tracks.KART_TRACKS[id].features.filter((f) => f.kind === 'moving_hazard');
+  assert.ok(of('neon-starway').every((f) => f.pattern === 'circle'));
+  assert.ok(of('volcano-inferno').every((f) => f.pattern === 'geyser'));
+  assert.ok(of('cyber-metro').every((f) => f.pattern === 'gate'));
+  for (const id of ['neon-starway', 'volcano-inferno', 'cyber-metro'] as const) {
+    const track = tracks.KART_TRACKS[id];
+    for (const progress of new Set(of(id).map((f) => f.progress))) {
+      const row = of(id).filter((f) => f.progress === progress);
+      const half = tracks.getTrackBoundsAt(track, progress).halfRoad;
+      for (let t = 0; t < 12; t += 0.05) {
+        const live = row.filter((f) => tracks.hazardDanger(f, t).live).map((f) => ({ lat: tracks.getMovingHazardPosition(track, f, t).lateralOffset, reach: f.radius! + 1.4 }));
+        let clear = false;
+        for (let lane = -half; lane <= half; lane += 0.5) if (live.every((h) => Math.abs(lane - h.lat) > h.reach)) clear = true;
+        assert.ok(clear, `${id} at ${progress}, ${t.toFixed(2)}s: no clear lane`);
+        if (id === 'volcano-inferno') assert.ok(live.length <= 1, 'one vent at a time');
+      }
+    }
+  }
+  // A vent only hurts while it erupts, and always warns first
+  const vent = of('volcano-inferno')[0];
+  let warned = 0;
+  for (let t = 0; t < tracks.GEYSER_CYCLE_SEC; t += 0.05) {
+    const d = tracks.hazardDanger(vent, t);
+    if (!d.live && d.warn > 0) warned += 0.05;
+  }
+  assert.ok(warned > 0.8, `about a second of warning (${warned.toFixed(2)}s)`);
+});
+
+test('Normal bots mostly get past the hard tracks’ hazards', async () => {
+  for (const trackId of ['neon-starway', 'volcano-inferno', 'cyber-metro'] as const) {
+    const sim = raceSim(`HZ_${trackId}`, { trackId, itemsMode: 'pure', requireOrientation: false }, 0);
+    sim.countdownMs = 0;
+    const labels = new Set(sim.track.features.filter((f) => f.kind === 'moving_hazard').map((f) => f.label));
+    let hits = 0;
+    const was: Record<string, boolean> = {};
+    for (let i = 0; i < 30 * 75; i++) {
+      phys.stepKartSimulation(sim, 1 / 30);
+      for (const k of Object.values(sim.karts)) {
+        const hit = k.spinOutTimer > 0 && labels.has(k.statusText || '');
+        if (hit && !was[k.id]) hits++;
+        was[k.id] = hit;
+      }
+    }
+    const laps = Object.values(sim.karts).reduce((n, k) => n + k.totalProgress, 0);
+    assert.ok(laps > 6, `${trackId}: the pack gets round (${laps.toFixed(1)} laps)`);
+    // Measured over 8 races a track: 0.5-0.7 a lap, the same as the old side-to-side hazards (0.4-0.8)
+    assert.ok(hits / laps < 1.2, `${trackId}: ${hits} hits in ${laps.toFixed(1)} laps`);
+  }
+});
