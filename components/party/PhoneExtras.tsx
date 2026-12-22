@@ -500,7 +500,7 @@ export function PhoneSessionControls({
   );
 }
 
-// Canned answers for when your brain is empty (Jackbox's "safety quip").
+// Canned answers for when your brain is empty (a "safety" answer).
 const SAFETY_QUIPS = [
   'A suspiciously damp sock', 'My ex', 'Three raccoons in a trench coat', 'Taxes, but spicy', 'The Wi-Fi password',
   'A disappointed goose', 'Grandma’s secret recipe (it’s ketchup)', 'Crocs with socks', 'An emotional support cactus',

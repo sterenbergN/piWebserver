@@ -26,7 +26,7 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
       if (state.phase === 'QUESTION') return gd.playerStatuses?.[pid] === 'escaped' || gd.currentAnswers?.[pid] !== undefined;
       if (state.phase === 'KILLING_FLOOR') {
         if (!(gd.killingFloorPlayers || []).includes(pid)) return true;
-        // The Wheel and Hot Coffin run on the clock, and the Séance asks nothing while it shows its symbols.
+        // The grave and the coffin run on their own ticks, and the Séance asks nothing while it shows its symbols.
         const mg = gd.killingFloorMiniGame;
         if (mg === 'spin' || mg === 'hotpotato') return true;
         if (mg === 'memory' && gd.killingFloorData?.stage !== 'ask') return true;

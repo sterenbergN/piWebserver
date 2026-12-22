@@ -52,7 +52,8 @@ const AWARDS: Record<GameType, AwardDef[]> = {
   ],
   'trivia-death': [
     { stat: 'correct', emoji: '🧠', title: 'Brainiac', detail: (n) => plural(n, 'right answer'), atLeast: 1 },
-    { stat: 'survived', emoji: '🩸', title: 'Survivor', detail: (n) => `lived through the Killing Floor ${plural(n, 'time')}`, atLeast: 1 },
+    { stat: 'survived', emoji: '🩸', title: 'Survivor', detail: (n) => `got out of the Crypt ${plural(n, 'time')}`, atLeast: 1 },
+    { stat: 'calls', emoji: '🔮', title: 'Grim Forecaster', detail: (n) => `called ${plural(n, 'fate')} right`, atLeast: 2 },
     { stat: 'resurrected', emoji: '🧟', title: 'Back From the Dead', detail: (n) => `resurrected ${plural(n, 'time')}`, atLeast: 1 },
     { stat: 'deaths', emoji: '⚰️', title: 'Frequent Ghost', detail: (n) => `died ${plural(n, 'time')}`, atLeast: 2 },
   ],

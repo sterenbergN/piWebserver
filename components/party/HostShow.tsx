@@ -31,7 +31,7 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'kart-clash': { title: 'Kart Clash', tagline: 'Tilt your phone. Drift the corners. Rule the track.', color: 'var(--party-cyan)' },
   'quip-clash': { title: 'Quip Clash', tagline: 'Be funny. Get votes. Crush your friends.', color: 'var(--party-yellow)' },
   'the-faker': { title: 'The Faker', tagline: 'One of you has no idea what’s going on.', color: 'var(--party-red)' },
-  'trivia-death': { title: 'Trivia Death', tagline: 'Answer right… or visit the Killing Floor.', color: 'var(--party-purple-lt)' },
+  'trivia-death': { title: 'Trivia Death', tagline: 'Answer right… or go down to the Crypt.', color: 'var(--party-purple-lt)' },
   'bracket-battles': { title: 'Bracket Battles', tagline: 'Your answers fight to the death.', color: 'var(--party-cyan)' },
   'ready-set-bet': { title: 'Dice Derby', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
   'spyfall': { title: 'Out of Place', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
@@ -59,6 +59,7 @@ function moodFor(state: HostState): Mood | null {
   if (state.gameType === 'debate-duel' && state.phase === 'PITCH') return null;
   if (state.phase === 'LOBBY') return 'lobby';
   if (state.phase === 'FINAL_RESULTS') return 'results';
+  if (state.gameType === 'trivia-death' && state.phase.startsWith('KILLING_FLOOR')) return 'crypt';
   if (['KILLING_FLOOR', 'TIEBREAKER', 'FINAL_ESCAPE'].includes(state.phase)) return 'tense';
   if ((state.gameType === 'the-faker' || state.gameType === 'spyfall') && ['VOTING', 'ACTION', 'DISCUSSION', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE'].includes(state.phase)) return 'tense';
   return 'play';
@@ -198,14 +199,18 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'trivia-death:QUESTION_RESULTS':
       return { sfx: 'ding' };
     case 'trivia-death:KILLING_FLOOR':
-      return { card: { title: 'The Killing Floor', subtitle: h.miniGameName }, sfx: 'buzzer', say: line(['Welcome… to the Killing Floor.', 'Uh oh. Someone’s going to the Killing Floor.']) };
+      return { card: { title: 'The Crypt', subtitle: h.miniGameName }, sfx: 'buzzer', say: `${line(['Welcome… to the Crypt.', 'Down you go. Mind the step.', 'The Crypt is open.'])} ${h.miniGameSubtitle || ''}` };
     case 'trivia-death:KILLING_FLOOR_RESULTS': {
       // TriviaDeathViews lands the survivors, then each death, with their own sounds; the verdict waits.
       const dead: string[] = h.dead || [];
-      const { timeline, beats } = killingFloorReveal((h.survived || []).length, dead.length);
+      const { timeline, beats } = killingFloorReveal((h.survived || []).length, dead.length, h.revealExtras);
+      const last = state.players[h.lastBreathing]?.name;
       return {
         say: line(['Who lives… and who dies?', 'The results are in. Brace yourselves.']),
-        later: [{ at: timeline[beats.verdict], say: dead.length ? `Rest in peace, ${names(state, dead)}.` : 'Everybody survived. Boring!' }],
+        later: [
+          { at: timeline[beats.verdict], say: dead.length ? `Rest in peace, ${names(state, dead)}.` : 'Everybody survived. Boring!' },
+          ...(beats.last === null ? [] : [{ at: timeline[beats.last], sfx: 'drumroll' as const, say: last ? `Which leaves ${last}. The last one breathing.` : 'And now… nobody is breathing. How peaceful.' }]),
+        ],
       };
     }
     case 'trivia-death:FINAL_ESCAPE':
@@ -440,7 +445,7 @@ export function finalBeatCue(beat: FinalBeat): Cue {
       return { sfx: 'drumroll', say: line(['And the winner is…', 'And your champion is…']) };
     case 'winner':
       if (beat.names.length > 1) return { sfx: 'fanfare', say: `It’s a tie! ${andList(beat.names)} share the win!` };
-      return { sfx: 'fanfare', say: beat.escaped ? `${beat.names[0]}! First out of the hotel!` : `${beat.names[0]}!` };
+      return { sfx: 'fanfare', say: beat.escaped ? `${beat.names[0]}! First out of the Crypt!` : `${beat.names[0]}!` };
     default:
       return {};
   }

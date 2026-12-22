@@ -202,7 +202,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
       )}
       {show.card && <TitleCard card={show.card} color={GAME_TITLES[state.gameType]?.color} />}
       <ReactionLayer reactions={reactions} players={state.players} />
-      {isPlaying && !kartRacing && <ScoreTicker players={state.players} order={state.playerOrder} />}
+      {isPlaying && !kartRacing && state.gameType !== 'trivia-death' && <ScoreTicker players={state.players} order={state.playerOrder} />}
 
       {/* Top bar */}
       {!kartRacing && state.phase !== 'LOBBY' && <div className="host-topbar party-content">
@@ -299,7 +299,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {/* ===== FAKER ===== */}
         {state.gameType === 'the-faker' && <FakerHost state={state} pct={pct} />}
 
-        {/* ===== TRIVIA DEATH — MURDER HOTEL ===== */}
+        {/* ===== TRIVIA DEATH ===== */}
 
         {state.gameType === 'trivia-death' && <TriviaDeathHost state={state} secondsLeft={secondsLeft} pct={pct} />}
 

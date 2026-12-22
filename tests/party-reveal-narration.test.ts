@@ -24,7 +24,7 @@ const cases: { name: string; state: Parameters<typeof onPhase>[0]; secret: strin
   { name: 'Flock Odd Duck', state: room('herd-mentality', 'ROUND_RESULTS', { newPinkCowId: 'p2', revealMs: 6000 }), secret: 'Bo', at: 6000 },
   { name: 'Mind Meter verdict', state: room('wavelength', 'ROUND_RESULTS', { teamZone: 0, heroes: [], results: { p1: {}, p2: {} } }), secret: 'Bullseye' },
   { name: 'Mind Meter hero', state: room('wavelength', 'ROUND_RESULTS', { teamZone: 3, heroes: ['p2'], results: { p1: {}, p2: {} } }), secret: 'Bo' },
-  { name: 'Killing Floor', state: room('trivia-death', 'KILLING_FLOOR_RESULTS', { dead: ['p3'], survived: ['p1'] }), secret: 'Cy' },
+  { name: 'the Crypt', state: room('trivia-death', 'KILLING_FLOOR_RESULTS', { dead: ['p3'], survived: ['p1'] }), secret: 'Cy' },
   { name: 'Bluff truth', state: room('bluff-clash', 'ROUND_RESULTS', { truth: 'emus', revealTimeline: [500, 1600, 2250, 3350, 4450, 5400] }), secret: 'emus', at: 3350 },
   { name: 'Bracket match', state: room('bracket-battles', 'MATCH_RESULT', { winner: { answer: 'Glitter' }, revealTimeline: [300, 960, 2060, 2760] }), secret: 'Glitter', at: 2060 },
   { name: 'Bracket champion', state: room('bracket-battles', 'CHAMPION', { champion: { answer: 'Glitter' }, championAuthor: 'p1', revealTimeline: [300, 2300, 3600, 4600, 5130] }), secret: 'Glitter', at: 2300 },

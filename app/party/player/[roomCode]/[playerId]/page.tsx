@@ -325,7 +325,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {/* ===== FAKER ===== */}
         {state.gameType === 'the-faker' && <FakerPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
 
-        {/* ===== TRIVIA DEATH — MURDER HOTEL ===== */}
+        {/* ===== TRIVIA DEATH ===== */}
         {state.gameType === 'trivia-death' && <TriviaDeathPhone state={state} pd={pd} hd={hd} paused={paused} sendAction={sendAction} />}
 
         {/* ===== BRACKET BATTLES ===== */}

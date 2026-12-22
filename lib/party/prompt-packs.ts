@@ -58,7 +58,7 @@ export const BUILT_IN_PACKS: PromptPack[] = ([
       { question: 'How many legs does a spider have?', choices: ['6', '8', '10', '12'], answer: 1, category: 'Animals' },
       { question: 'What color do you get by mixing blue and yellow?', choices: ['Purple', 'Orange', 'Green', 'Brown'], answer: 2, category: 'Art' },
       { question: 'Which planet has the biggest rings?', choices: ['Venus', 'Mars', 'Saturn', 'Mercury'], answer: 2, category: 'Space' },
-      { question: 'What do bees make?', choices: ['Milk', 'Silk', 'Honey', 'Wax only'], answer: 2, category: 'Animals' },
+      { question: 'What do bees make?', choices: ['Milk', 'Cheese', 'Honey', 'Salt'], answer: 2, category: 'Animals' },
       { question: 'How many days are in a leap year?', choices: ['364', '365', '366', '367'], answer: 2, category: 'Calendar' },
       { question: 'Which fruit is dried to make raisins?', choices: ['Plums', 'Grapes', 'Cherries', 'Figs'], answer: 1, category: 'Food' },
     ],
@@ -109,7 +109,7 @@ export const BUILT_IN_PACKS: PromptPack[] = ([
       { question: 'What does "ASAP" stand for?', choices: ['As soon as possible', 'All staff at play', 'Always send a proposal', 'Ask someone and proceed'], answer: 0, category: 'Office' },
       { question: 'In which year did the first iPhone come out?', choices: ['2005', '2007', '2009', '2011'], answer: 1, category: 'Tech' },
       { question: 'What is a "KPI"?', choices: ['Key performance indicator', 'Known process issue', 'Keyboard pointer input', 'Key partner invoice'], answer: 0, category: 'Business' },
-      { question: 'How many hours are in a standard work week in the US?', choices: ['35', '40', '45', '50'], answer: 1, category: 'Office' },
+      { question: 'How many hours is a typical full-time work week in the US?', choices: ['35', '40', '45', '50'], answer: 1, category: 'Office' },
     ],
   },
   {
@@ -154,11 +154,11 @@ export const BUILT_IN_PACKS: PromptPack[] = ([
     ],
     triviaQuestions: [
       { question: 'What does "HTTP" stand for?', choices: ['HyperText Transfer Protocol', 'High Traffic Transfer Process', 'Host Text Transport Protocol', 'Hyper Terminal Test Program'], answer: 0, category: 'Tech' },
-      { question: 'Which planet has the most moons (as of 2024)?', choices: ['Jupiter', 'Saturn', 'Uranus', 'Neptune'], answer: 1, category: 'Space' },
+      { question: 'Which planet has the most known moons?', choices: ['Jupiter', 'Saturn', 'Uranus', 'Neptune'], answer: 1, category: 'Space' },
       { question: 'What is the binary number 1010 in decimal?', choices: ['8', '10', '12', '5'], answer: 1, category: 'Math' },
       { question: 'Who wrote "The Hitchhiker\'s Guide to the Galaxy"?', choices: ['Isaac Asimov', 'Douglas Adams', 'Arthur C. Clarke', 'Terry Pratchett'], answer: 1, category: 'Books' },
       { question: 'What is the chemical symbol for gold?', choices: ['Go', 'Gd', 'Au', 'Ag'], answer: 2, category: 'Science' },
-      { question: 'Which company created the Raspberry Pi?', choices: ['Arduino', 'Raspberry Pi Foundation', 'Intel', 'Adafruit'], answer: 1, category: 'Tech' },
+      { question: 'Who created the Raspberry Pi?', choices: ['Arduino', 'Raspberry Pi Foundation', 'Intel', 'Adafruit'], answer: 1, category: 'Tech' },
     ],
   },
 ] satisfies PackSeed[]).map(withAllLists);

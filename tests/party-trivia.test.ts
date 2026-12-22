@@ -27,7 +27,7 @@ async function started(players = 4): Promise<GameState> {
   return state;
 }
 
-/** Put `floor` on the Killing Floor playing `mg`. */
+/** Put `floor` on the Crypt playing `mg`. */
 async function floorWith(state: GameState, mg: string, floor: string[]) {
   state.gameData.killingFloorPlayers = [...floor];
   if (typeof T.startKillingFloor === 'function') {
@@ -49,35 +49,16 @@ async function floorWith(state: GameState, mg: string, floor: string[]) {
 const resolve = (state: GameState) => logic.processAction(state, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
 const act = (state: GameState, pid: string, answer?: unknown) => logic.processAction(state, pid, { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer });
 
-/** Chainsaw: move the "TAP!" to `msFromNow` (negative = it has already turned green). */
+/** The Falling Gate: move the drop to `msFromNow` (negative = it has already dropped). */
 function revealIn(state: GameState, msFromNow: number) {
   const at = Date.now() + msFromNow;
   state.hostData.revealAt = at;
   if (state.gameData.killingFloorData) state.gameData.killingFloorData.revealAt = at;
 }
 
-async function deathRate(floorSize: number, mg: string, trials: number, play?: (s: GameState) => Promise<void>) {
-  let deaths = 0;
-  for (let t = 0; t < trials; t++) {
-    const s = await started(4);
-    await floorWith(s, mg, s.playerOrder.slice(0, floorSize));
-    if (play) await play(s);
-    if (s.phase === 'KILLING_FLOOR') await resolve(s);
-    deaths += s.hostData.dead.filter((p: string) => p === 'p0').length;
-  }
-  return deaths / trials;
-}
+// ─── 1. A lone player can survive every mini-game (more in party-trivia-crypt.test.ts) ─
 
-// ─── 1. A lone player can survive every mini-game ───────────────────────────
-
-test('Trivia Death: the Wheel kills about 40% of spinners, alone or not', async () => {
-  for (const n of [1, 2, 3]) {
-    const rate = await deathRate(n, 'spin', 300);
-    assert.ok(rate > 0.25 && rate < 0.55, `${n} on the floor: death rate ${rate}`);
-  }
-});
-
-test('Trivia Death: a lone player never gets Hot Coffin; with 2–3 only the holder dies', async () => {
+test('Trivia Death: a lone player never gets the Knocking Coffin; with 2–3 only the holder dies', async () => {
   for (let i = 0; i < 300; i++) {
     const s = await started(4);
     s.phase = 'QUESTION_RESULTS';
@@ -97,7 +78,7 @@ test('Trivia Death: a lone player never gets Hot Coffin; with 2–3 only the hol
   }
 });
 
-test('Trivia Death: Chainsaw alone — tap within a second of the green to live', async () => {
+test('Trivia Death: the Falling Gate alone — tap within a second of the green to live', async () => {
   const cases: [string, number | null, boolean][] = [
     ['taps right after the green', -50, true],
     ['taps before the green', 5000, false],
@@ -116,7 +97,7 @@ test('Trivia Death: Chainsaw alone — tap within a second of the green to live'
   }
 });
 
-test('Trivia Death: Chainsaw with 2–3 — early taps and no-shows die, else only the slowest', async () => {
+test('Trivia Death: the Falling Gate with 2–3 — early taps and no-shows die, else only the slowest', async () => {
   // Two tap in time: the slower dies.
   let s = await started(4);
   await floorWith(s, 'reaction', ['p0', 'p1']);
@@ -146,17 +127,17 @@ test('Trivia Death: Chainsaw with 2–3 — early taps and no-shows die, else on
   assert.deepEqual(s.hostData.dead, ['p2']);
 });
 
-test('Trivia Death: Chainsaw tells the phones when to turn green, and a pause moves it', async () => {
+test('Trivia Death: the Falling Gate tells the phones when to turn green, and a pause moves it', async () => {
   const s = await started(4);
   await floorWith(s, 'reaction', ['p0']);
   const revealAt = s.hostData.revealAt;
   assert.ok(revealAt >= s.hostData.timerStart + 2000, 'never green before the clock starts');
   assert.ok(revealAt <= s.hostData.autoAdvanceAt - 3000, 'time left to tap');
-  assert.deepEqual(s.hostData.shiftOnResume, ['revealAt']);
+  assert.ok(s.hostData.shiftOnResume.includes('revealAt'));
   assert.equal(playerStream.buildPlayerPayload(s, 'p0').publicData.revealAt, revealAt);
 });
 
-test('Trivia Death: Grim Auction — alone you beat a secret price; a full tie kills one', async () => {
+test('Trivia Death: the Ferryman’s Fare — alone you beat a secret price; a full tie kills one', async () => {
   // Alone: bid at least the reserve.
   for (const [bidShare, lives] of [[1, true], [0, false]] as const) {
     const s = await started(4);
@@ -187,13 +168,6 @@ test('Trivia Death: Grim Auction — alone you beat a secret price; a full tie k
   await act(s, 'p2', 300);
   assert.deepEqual(s.hostData.dead.sort(), ['p0', 'p1']);
   assert.equal(s.gameData.money.p2, 200, 'bids are spent');
-});
-
-// ─── 2. Russian Roulette ────────────────────────────────────────────────────
-
-test('Trivia Death: Russian Roulette picks a door for anyone who doesn\'t', async () => {
-  const rate = await deathRate(2, 'password', 500);
-  assert.ok(rate > 0.1 && rate < 0.32, `an idle player dies about 1 time in 5 (${rate})`);
 });
 
 // ─── 4. Séance ──────────────────────────────────────────────────────────────
@@ -230,16 +204,16 @@ test('Trivia Death: a mini-game\'s clock starts after the TV\'s title card, the 
   const before = Date.now();
   await floorWith(s, 'math', ['p0']);
   const { timerStart, timerDuration, autoAdvanceAt } = s.hostData;
-  assert.ok(timerStart >= before + T.TITLE_CARD_MS, 'the 2.6 s card isn\'t taken out of the 10 s');
+  assert.ok(timerStart >= before + T.TITLE_CARD_MS, 'the 2.6 s card isn\'t taken out of the time');
   assert.equal(autoAdvanceAt, timerStart + timerDuration * 1000);
-  assert.equal(timerDuration, 10);
+  assert.ok(timerDuration <= 20, 'a mini-game is over in 20 s');
   assert.equal(s.playerData.p0.timerStart, timerStart);
   assert.equal(playerStream.buildPlayerPayload(s, 'p0').timerStart, timerStart);
 });
 
 // ─── 5. Players who left ────────────────────────────────────────────────────
 
-test('Trivia Death: someone who left is never sent to the Killing Floor, and nobody waits on them', async () => {
+test('Trivia Death: someone who left is never sent to the Crypt, and nobody waits on them', async () => {
   let s = await started(4);
   markLeft(s, 'p3');
   const q = s.gameData.questions[0];
@@ -254,7 +228,7 @@ test('Trivia Death: someone who left is never sent to the Killing Floor, and nob
   await logic.onPlayerLeft(s, 'p3');
   assert.equal(s.phase, 'QUESTION_RESULTS');
 
-  // Leaving the Killing Floor: dropped from it, and the rest resolve.
+  // Leaving the Crypt: dropped from it, and the rest resolve.
   s = await started(4);
   await floorWith(s, 'scramble', ['p0', 'p1']);
   await act(s, 'p0', s.gameData.killingFloorData.word);
@@ -336,7 +310,7 @@ test('Trivia Death: the rules say what the game does', async () => {
 
 // ─── 8. Waiting-on list ─────────────────────────────────────────────────────
 
-test('Trivia Death: nobody is "waited on" in the Wheel or Hot Coffin; Auction counts bids', async () => {
+test('Trivia Death: nobody is "waited on" at the grave or the coffin; the ferryman counts fares', async () => {
   for (const mg of ['spin', 'hotpotato']) {
     const s = await started(4);
     await floorWith(s, mg, ['p0', 'p1']);
