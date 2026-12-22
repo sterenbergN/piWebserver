@@ -1,0 +1,44 @@
+/* The recap: one card at a time, with its own colours in both themes (they're made to be sent). */
+.rk-page { max-width: 480px; margin: 0 auto; padding: 1.25rem 0 4rem; }
+.rk-page h1 { margin: 0 0 0.75rem; }
+.rk-deck { margin-top: 1rem; }
+.rk-track {
+  display: flex; margin: 0; padding: 0; list-style: none; overflow-x: auto; overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory; scrollbar-width: none; border-radius: var(--radius-l);
+}
+.rk-track::-webkit-scrollbar { display: none; }
+.rk-track:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
+.rk-card {
+  flex: 0 0 100%; min-width: 0; min-height: min(560px, 72vh); box-sizing: border-box; padding: 2rem 1.5rem; scroll-snap-align: start; scroll-snap-stop: always;
+  display: flex; flex-direction: column; color: #fff; background: linear-gradient(160deg, var(--rk-from), var(--rk-to));
+}
+.rk-icon { font-size: 3rem; line-height: 1; }
+.rk-card h2 { margin: 1rem 0 0; font-size: 1rem; font-weight: 700; color: var(--rk-accent); }
+.rk-card p { margin: 0; }
+.rk-big { font-size: clamp(4rem, 24vw, 6.5rem); font-weight: 800; line-height: 1.1; letter-spacing: -0.03em; }
+.rk-big.is-words { font-size: 2.6rem; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.rk-caption { font-size: 1.3rem; font-weight: 600; line-height: 1.4; }
+.rk-card dl { margin: auto 0 0; padding-top: 1.5rem; }
+.rk-card dl div { display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; padding: 0.5rem 0; border-top: 1px solid rgb(255 255 255 / 0.2); }
+.rk-card dt { min-width: 0; overflow-wrap: anywhere; }
+.rk-card dd { flex: none; max-width: 55%; margin: 0; font-weight: 700; color: var(--rk-accent); text-align: right; }
+.rk-card.is-all dl div { padding: 0.32rem 0; }
+.rk-card .rk-note { margin-top: 0.75rem; font-size: 0.85rem; opacity: 0.85; }
+.rk-wait { margin-top: 1rem; align-items: center; justify-content: center; border-radius: var(--radius-l); color: var(--muted); background: var(--surface-glass); }
+
+.rk-steps { display: flex; align-items: center; justify-content: center; gap: 1rem; margin: 0.9rem 0; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rk-steps .btn { min-width: 52px; min-height: 44px; font-size: 1.3rem; line-height: 1; }
+.rk-save { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-top: 0.9rem; }
+.rk-save .btn { min-height: 44px; }
+.rk-quiet { margin: 1rem 0 0; color: var(--muted); font-size: 0.9rem; text-align: center; }
+.rk-message { margin-top: 1rem; padding: 1.25rem; border: 1px solid var(--surface-border); border-radius: var(--radius-l); background: var(--surface-glass); }
+
+.rk-offer { display: grid; gap: 0.5rem; }
+.rk-offer a {
+  display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 0.75rem; min-height: 56px; padding: 0.7rem 1rem; box-sizing: border-box;
+  border: 1px solid var(--surface-border); border-radius: var(--radius-l); background: var(--surface-glass); color: var(--foreground); text-decoration: none;
+}
+.rk-offer a:hover { border-color: var(--accent); }
+.rk-offer a > span:first-child { font-size: 1.5rem; }
+.rk-offer strong, .rk-offer small { display: block; }
+.rk-offer small { color: var(--muted); }
