@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import { dayOnDevice, listOnDevice, tickFollowUp, writeDay } from '@/components/journal/kept';
+import { flush, onLane, onRetry, PATIENCE_MS } from '@/components/offline/outbox';
 import CookedOffer from '@/components/food/CookedOffer';
 import Plate from '@/components/study/Plate';
 import { usePlan } from '@/components/study/usePlan';
@@ -9,7 +11,7 @@ import { plateView } from '@/lib/study/plan';
 import { skillsDay, studyDay, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { useKitchen } from '../recipes/useKitchen';
 import { localToday, type DateKey } from '@/lib/habits/dates';
-import { markdownToPlain, MOODS, promptFor, wordCount, type JournalSummary, type Mood, type OpenFollowUp } from '@/lib/journal/journal';
+import { markdownToPlain, MOODS, promptFor, wordCount, type Mood, type OpenFollowUp } from '@/lib/journal/journal';
 import { progressText, type BookMeta, type Progress } from '@/lib/reader/items';
 import { groceriesLeft, mealsToday, missingIngredients, recipesFor } from '@/lib/recipes/kitchen';
 import type { Recipe } from '@/lib/recipes/recipes';
@@ -19,11 +21,11 @@ import QuickNotesList, { QuickNoteInput } from '@/components/quick-notes/QuickNo
 import { useQuickNotes } from '@/components/quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
 import { normalizeCoffee } from '@/lib/coffee/model';
-import { followUpsCard, journalCard, readerCard, skillsCard, type FollowUpsData, type JournalCardData, type ReaderCardData, type SkillsCardData } from '@/lib/today-cards';
+import { followUpsCard, readerCard, skillsCard, type ReaderCardData, type SkillsCardData } from '@/lib/today-cards';
 import { coffeeCard, type CoffeeCardData } from '@/lib/today-coffee';
 import { covers, mealIdea, type CardRecipes } from '@/lib/today-kitchen';
 import { sharedJson, summaryPart } from '@/components/today/first-load';
-import { setFollowUp } from '@/components/today/follow-ups';
+import { fetchFollowUps, fetchToday, todayOnDevice, type JournalCardData } from '@/components/today/journal';
 import { useToast } from '@/components/ui/toast';
 import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 
@@ -219,13 +221,20 @@ export function ReaderCard() {
   );
 }
 
-const NO_ENTRY: JournalCardData = { written: false, text: '', mood: null, talks: 0, before: 0 };
+const NO_ENTRY: JournalCardData = { written: false, text: '', mood: null, streak: 0 };
 
 /** Today's journal entry: tap a mood right here, or open the page to write. */
 export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; signedIn: boolean; onWritten: (written: boolean) => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'signed-out' | 'error'>(signedIn ? 'loading' : 'signed-out');
-  /** Today's entry as the card shows it, and the days in a row up to yesterday. */
   const [card, setCard] = useState<JournalCardData>(NO_ENTRY);
+
+  /** Today as this device has it: the server's last word, with anything unsent on top. False if it has nothing. */
+  const show = () => {
+    const now = todayOnDevice(today);
+    setCard(now ?? NO_ENTRY);
+    onWritten(!!now?.written);
+    return !!now;
+  };
 
   useEffect(() => {
     if (!signedIn) {
@@ -234,54 +243,34 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
       onWritten(false);
       return;
     }
-    let cancelled = false;
+    let left = false;
+    const load = async () => {
+      // A slow answer: show what's here meanwhile.
+      const slow = setTimeout(() => { if (!left && show()) setState('ready'); }, PATIENCE_MS);
+      const got = await fetchToday(today);
+      clearTimeout(slow);
+      if (left) return;
+      if (got === 'signed-out') setState('signed-out');
+      else setState(show() || got ? 'ready' : 'error');
+    };
     setState('loading');
-    (async () => {
-      try {
-        let part = await summaryPart('journal');
-        if (cancelled) return;
-        if (!part) {
-          const [one, all] = await Promise.all([
-            fetch(`/api/journal?date=${today}`, { cache: 'no-store' }),
-            fetch('/api/journal', { cache: 'no-store' }),
-          ]);
-          if (cancelled) return;
-          if (one.status === 401) { setState('signed-out'); return; }
-          const [day, list] = await Promise.all([one.json(), all.json()]);
-          if (cancelled) return;
-          if (!day.success || !list.success) throw new Error('Not loaded');
-          part = journalCard(day.entry, (list.entries as JournalSummary[]).map((s) => s.date), today);
-        }
-        setCard(part);
-        setState('ready');
-        onWritten(part.written);
-      } catch {
-        if (!cancelled) setState('error');
-      }
-    })();
-    return () => { cancelled = true; };
+    void load();
+    const offLane = onLane('journal', () => { show(); });
+    const offRetry = onRetry(() => { void load(); });
+    return () => { left = true; offLane(); offRetry(); };
     // onWritten only reports; it isn't a reason to load again.
   }, [today, signedIn]);
 
-  const setMood = async (value: Mood) => {
-    const mood = card.mood === value ? null : value;
-    const previous = card;
-    const written = Boolean(card.text.trim() || mood || card.talks);
-    setCard({ ...card, mood, written });
-    onWritten(written);
-    const res = await fetch('/api/journal', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: today, text: card.text, mood, today }),
-    }).catch(() => null);
-    if (!res?.ok) {
-      setCard(previous);
-      onWritten(previous.written);
-    }
+  const setMood = (value: Mood) => {
+    const { entry, saved } = dayOnDevice(today);
+    // Only the mood is sent, so words written on another device are never touched.
+    writeDay(today, { mood: entry?.mood === value ? null : value }, saved, 0);
+    show();
+    void flush();
   };
 
   const words = wordCount(card.text);
-  const streak = card.before + (card.written ? 1 : 0);
+  const { streak } = card;
 
   return (
     <section className="td-card td-journal">
@@ -326,31 +315,31 @@ const followUpId = (f: OpenFollowUp) => `${f.date}/${f.talkId}/${f.index}`;
 
 /** What you said you'd do, from the journal's talks: ticked here or there, it's the same tick. Out of the way when there's nothing. */
 export function FollowUpsCard({ today, signedIn }: { today: DateKey; signedIn: boolean }) {
-  const [data, setData] = useState<FollowUpsData | null>(null);
+  const [todo, setTodo] = useState<OpenFollowUp[]>([]);
+  /** Undone here: back on the list at once, before the journal's own copy has heard. */
+  const [undone, setUndone] = useState<OpenFollowUp[]>([]);
   const toast = useToast();
 
+  const show = () => setTodo(listOnDevice()?.todo ?? []);
   useEffect(() => {
-    if (!signedIn) { setData(null); return; }
-    let cancelled = false;
-    void (async () => {
-      const part = await summaryPart('followUps') ?? await sharedJson<{ todo: OpenFollowUp[] }>(`/api/journal?today=${today}`).then((body) => body && followUpsCard(body.todo));
-      if (!cancelled && part) setData(part);
-    })().catch(() => {});
-    return () => { cancelled = true; };
+    if (!signedIn) { setTodo([]); setUndone([]); return; }
+    let left = false;
+    const load = () => fetchFollowUps().then(() => { if (!left) show(); });
+    void load();
+    const offLane = onLane('journal', show);
+    const offRetry = onRetry(() => { void load(); });
+    return () => { left = true; offLane(); offRetry(); };
   }, [today, signedIn]);
 
-  if (!data?.total) return null;
+  const here = new Set(todo.map(followUpId));
+  const data = followUpsCard([...undone.filter((f) => !here.has(followUpId(f))), ...todo]);
+  if (!data.total) return null;
 
-  const mark = async (f: OpenFollowUp, done: boolean) => {
-    const before = data;
-    if (done) setData({ shown: data.shown.filter((x) => followUpId(x) !== followUpId(f)), total: data.total - 1 });
-    try {
-      setData(followUpsCard(await setFollowUp(f, done)));
-      if (done) toast.show(`Done: ${f.text}`, { action: { label: 'Undo', run: () => void mark(f, false) } });
-    } catch (e) {
-      if (done) setData(before);
-      toast.show(e instanceof Error ? e.message : 'That didn’t save. Try again.');
-    }
+  const mark = (f: OpenFollowUp, done: boolean) => {
+    tickFollowUp(f.date, f.talkId, f.index, done, f.text);
+    setUndone((list) => [...list.filter((x) => followUpId(x) !== followUpId(f)), ...(done ? [] : [f])]);
+    show();
+    if (done) toast.show(`Done: ${f.text}`, { action: { label: 'Undo', run: () => mark(f, false) } });
   };
 
   const more = data.total - data.shown.length;
@@ -363,7 +352,7 @@ export function FollowUpsCard({ today, signedIn }: { today: DateKey; signedIn: b
       <ul className="td-follow">
         {data.shown.map((f) => (
           <li key={followUpId(f)}>
-            <button type="button" className="td-follow-check" aria-label={`Done: ${f.text}`} onClick={() => void mark(f, true)}><span aria-hidden /></button>
+            <button type="button" className="td-follow-check" aria-label={`Done: ${f.text}`} onClick={() => mark(f, true)}><span aria-hidden /></button>
             <Link href={`/journal?date=${f.date}`}>
               <strong>{f.text}</strong>
               <small>{f.when ? `${f.when} · ` : ''}{new Date(`${f.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</small>

@@ -6,6 +6,9 @@ import HabitCard from '@/components/habits/HabitCard';
 import ChoreCard from '@/components/chores/ChoreCard';
 import { useChores } from '@/components/chores/useChores';
 import { useHabits } from '@/components/habits/useHabits';
+import OfflineNote from '@/components/offline/OfflineNote';
+import { keep, known, PATIENCE_MS } from '@/components/offline/outbox';
+import { useKeepOffline } from '@/components/offline/prepare';
 import { notesLinks, useTiedPages } from '@/components/daily/notes-links';
 import WorkInNotes from '@/components/daily/WorkInNotes';
 import { isActive } from '@/lib/habits/habits';
@@ -52,6 +55,7 @@ function greeting(now = new Date()) {
 export default function TodayPage() {
   const h = useHabits();
   const { data, today } = h;
+  useKeepOffline('/today');
   const ch = useChores();
   const me = ch.household?.me ?? null;
   // The page's first answer says there's an account even when the habits in it couldn't be
@@ -64,8 +68,8 @@ export default function TodayPage() {
     return () => { cancelled = true; };
   }, []);
   const signedIn = h.mode === 'account' || (account && h.mode !== 'device');
-  /** Undefined while they load; null when there's no question, or no telling how it stands. */
-  const [question, setQuestion] = useState<QuestionCardData | null | undefined>(undefined);
+  /** Undefined while they load; null when there's no question, or no telling how it stands; 'offline' when the question couldn't be had. */
+  const [question, setQuestion] = useState<QuestionCardData | null | 'offline' | undefined>(undefined);
   const [standing, setStanding] = useState<ProgressCardData | null | undefined>(undefined);
   const [workout, setWorkout] = useState<WorkoutCardData | null>(null);
   /** The level panel, opened from the level badge (or /today#level). */
@@ -82,9 +86,13 @@ export default function TodayPage() {
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
+    // With no connection, the cards they'd taken off stay off.
+    const kept = () => { if (!cancelled) setSavedHidden((now) => now ?? readTodayHidden(known('today-hidden'))); };
+    const slow = setTimeout(() => { if (known('today-hidden')) kept(); }, PATIENCE_MS);
     summaryPart('hidden').then(async (part) => part?.cards ?? readTodayHidden((await fetch('/api/today', { cache: 'no-store' }).then((r) => r.json())).hidden))
-      .then((cards) => { if (!cancelled) setSavedHidden(cards); })
-      .catch(() => { if (!cancelled) setSavedHidden([]); });
+      .then((cards) => { if (cancelled) return; setSavedHidden(cards); keep('today-hidden', cards); })
+      .catch(kept)
+      .finally(() => clearTimeout(slow));
     return () => { cancelled = true; };
   }, [signedIn]);
   const hidden = signedIn ? savedHidden : h.mode === 'loading' ? null : [];
@@ -103,25 +111,25 @@ export default function TodayPage() {
     if (!res?.ok) {
       setSavedHidden(before);
       setHiddenError('That didn’t save. Try again.');
-    }
+    } else keep('today-hidden', next);
   };
 
   // Today's question, and how the question streak stands. On a hidden card the question isn't
   // read; how the streak stands still counts toward the level.
-  const known = signedIn || h.mode === 'device';
-  const wantsQuestion = known && showQuestion;
+  const settled = signedIn || h.mode === 'device';
+  const wantsQuestion = settled && showQuestion;
   useEffect(() => {
     if (!wantsQuestion) return;
     let cancelled = false;
-    loadQuestion(today).catch(() => null).then((card) => { if (!cancelled) setQuestion(card); });
+    loadQuestion(today).catch(() => 'offline' as const).then((card) => { if (!cancelled) setQuestion(card); });
     return () => { cancelled = true; };
   }, [wantsQuestion, today]);
   useEffect(() => {
-    if (!known) return;
+    if (!settled) return;
     let cancelled = false;
     loadProgress(today, signedIn).catch(() => null).then((p) => { if (!cancelled) setStanding(p); });
     return () => { cancelled = true; };
-  }, [known, signedIn, today]);
+  }, [settled, signedIn, today]);
 
   // Workouts (signed in only; signed out the tracker is a demo).
   useEffect(() => {
@@ -166,7 +174,7 @@ export default function TodayPage() {
   const dateText = new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
   // A hidden question doesn't count toward the day. Its XP still counts toward her level.
-  const core = (showQuestion && question) || undefined;
+  const core = (showQuestion && question !== 'offline' && question) || undefined;
   const streak = standing?.streak ?? 0;
   // Today's question's page in Notes, if it's been made.
   const tied = useTiedPages(core ? [core.id] : [], signedIn);
@@ -222,6 +230,8 @@ export default function TodayPage() {
         <LevelInfo sources={xpSources} weeks={standing?.weeks} onClose={() => setShowLevel(false)} />
       )}
 
+      <OfflineNote />
+
       {signedIn && <ExamHelpBanner />}
 
       {h.mode === 'device' && (
@@ -242,9 +252,9 @@ export default function TodayPage() {
             <section className={`td-card td-question${core ? ` is-${core.track}` : ''}`}>
               <div className="td-card-head">
                 <h2><span aria-hidden>🧠</span> Today’s question</h2>
-                {standing !== undefined && <span className="td-chip">🔥 {streak} day{streak === 1 ? '' : 's'}</span>}
+                {standing !== undefined && question !== 'offline' && <span className="td-chip">🔥 {streak} day{streak === 1 ? '' : 's'}</span>}
               </div>
-              {question === undefined ? <p className="hb-hint">Loading…</p> : !core ? (
+              {question === undefined ? <p className="hb-hint">Loading…</p> : question === 'offline' ? <p className="hb-hint">Couldn’t load the question. It needs a connection.</p> : !core ? (
                 <>
                   <p className="hb-hint">No question today yet.</p>
                   <Link className="btn btn-secondary" href="/daily#archive">Try one from the archive</Link>
@@ -335,7 +345,7 @@ export default function TodayPage() {
             )}
           </section>
 
-          <KitchenCard today={today} signedIn={signedIn} known={known || h.mode === 'error'} />
+          <KitchenCard today={today} signedIn={signedIn} known={settled || h.mode === 'error'} />
 
           {/* Chores */}
           <section className="td-card td-chores">

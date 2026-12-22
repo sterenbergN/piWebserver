@@ -19,7 +19,7 @@ after(() => leave());
 const followUps = async () => {
   const { parts } = await loadSummary('alice', { view: 'today', today: TODAY, timeZone: ZONE });
   assert.ok(parts.followUps?.ok);
-  return parts.followUps.data;
+  return followUpsCard(parts.followUps.data.todo);
 };
 
 test('three are shown and the rest counted; ticking one brings up the next, and undo puts it back', async () => {
@@ -49,7 +49,7 @@ test('they stay out of the agenda, which feeds the calendar and notifications', 
 });
 
 test('the card ticks through the journal, with an undo, and opens the day', () => {
-  assert.match(cards, /setFollowUp\(f, done\)/);
-  assert.match(cards, /label: 'Undo', run: \(\) => void mark\(f, false\)/);
+  assert.match(cards, /tickFollowUp\(f\.date, f\.talkId, f\.index, done, f\.text\)/);
+  assert.match(cards, /label: 'Undo', run: \(\) => mark\(f, false\)/);
   assert.match(cards, /\/journal\?date=\$\{f\.date\}/);
 });

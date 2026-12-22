@@ -10,7 +10,10 @@
 // The Notes app gets the same treatment with a cache of its own, so an update to one
 // never takes the other down with it, and so does the golf tracker (rounds are scored
 // where there's no signal; its data is in the page's own storage).
-const VERSION = 'v7';
+// Today, Habits, Chores and the Journal share one more. Their pages say who's signed in, so what's
+// kept is the page as it looks signed out, never anyone's own; the data and the changes
+// waiting to be sent are in the page's storage (lib/offline), under the account they belong to.
+const VERSION = 'v8';
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGE_CACHE = `pages-${VERSION}`;
 const READER_CACHE = 'reader-v1';
@@ -19,13 +22,18 @@ const NOTES_CACHE = 'notes-v1';
 const NOTES_PAGE = '/notes';
 const GOLF_CACHE = 'golf-v1';
 const GOLF_PAGE = '/golf';
+const DAILY_CACHE = 'daily-v1';
+const DAILY_PAGES = ['/today', '/habits', '/chores', '/journal'];
+/** Kept beside each page: the code it needs. */
+const codeList = (page) => `/offline-code${page}`;
 const READER_ASSETS = '/reader-assets/';
 const READER_PAGE_WAIT_MS = 2500;
-const PRECACHE_PAGES = ['/workout', '/workout/active', '/workout/config', '/today', '/recipes'];
+const PRECACHE_PAGES = ['/workout', '/workout/active', '/workout/config', '/recipes'];
 const OFFLINE_HTML = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Offline</title><body style="font-family:system-ui,sans-serif;background:#0a0a0c;color:#ededed;display:grid;place-items:center;min-height:100vh;margin:0;text-align:center">
-<div><div style="font-size:3rem">📡</div><h1>You're offline</h1><p style="color:#a0aec0">This page needs a connection. Your workout log still works offline.</p>
-<p><a href="/workout" style="color:#9f7aea">Open Workout</a> · <a href="" onclick="location.reload();return false" style="color:#9f7aea">Try again</a></p></div></body>`;
+<div><div style="font-size:3rem">📡</div><h1>You're offline</h1><p style="color:#a0aec0">This page needs a connection. These work without one, if you’ve opened them on this device before:</p>
+<p style="line-height:2.4;max-width:30rem">${[['/today', 'Today'], ['/habits', 'Habits'], ['/chores', 'Chores'], ['/journal', 'Journal'], ['/workout', 'Workout'], ['/recipes', 'Recipes and list'], ['/golf', 'Golf'], ['/notes', 'Notes'], ['/reader', 'Reader']].map(([href, name]) => `<a href="${href}" style="color:#9f7aea;padding:0.6rem">${name}</a>`).join(' ')}</p>
+<p><a href="" onclick="location.reload();return false" style="color:#9f7aea">Try again</a></p></div></body>`;
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -38,7 +46,7 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((key) => ![STATIC_CACHE, PAGE_CACHE, READER_CACHE, NOTES_CACHE, GOLF_CACHE].includes(key)).map((key) => caches.delete(key))))
+      .then((keys) => Promise.all(keys.filter((key) => ![STATIC_CACHE, PAGE_CACHE, READER_CACHE, NOTES_CACHE, GOLF_CACHE, DAILY_CACHE].includes(key)).map((key) => caches.delete(key))))
       .then(() => self.clients.claim())
   );
 });
@@ -64,7 +72,55 @@ async function keepApp(cacheName, pagePath, code, assets) {
   }
 }
 
+/**
+ * Keep the four everyday pages and their code. A page is replaced only once all the code it names
+ * is here, so a connection that drops halfway leaves the old one working.
+ */
+async function keepDaily(from, code) {
+  if (!DAILY_PAGES.includes(from)) return;
+  const cache = await caches.open(DAILY_CACHE);
+  const has = async (path) => !!(await cache.match(path));
+  const listOf = async (page) => { const list = await cache.match(codeList(page)); return list ? list.json() : []; };
+  const all = async (paths) => (await Promise.all(paths.map(has))).every(Boolean);
+  // Nothing new since the last visit: usually the case, and it costs the Pi nothing.
+  if (await all([...DAILY_PAGES, ...code])) return;
+
+  const get = async (path) => { if (!(await has(path))) await cache.add(path); };
+  for (const page of DAILY_PAGES) {
+    const response = await fetch(page, { credentials: 'omit' }).catch(() => null);
+    if (!response || !response.ok || response.redirected) continue;
+    const copy = response.clone();
+    const named = [...new Set((await response.text()).match(/\/_next\/static\/[^"'\\<>\s)]+/g) || [])];
+    try {
+      for (let i = 0; i < named.length; i += 8) await Promise.all(named.slice(i, i + 8).map(get));
+    } catch { continue; }
+    // What it loads later. After an update some of the old list is gone from the site, which is fine.
+    const later = page === from ? code : await listOf(page);
+    await Promise.all(later.map((path) => get(path).catch(() => {})));
+    await cache.put(page, copy);
+    await cache.put(codeList(page), new Response(JSON.stringify([...new Set([...named, ...later])]), { headers: { 'Content-Type': 'application/json' } }));
+  }
+  const wanted = new Set([...DAILY_PAGES, ...DAILY_PAGES.map(codeList), ...(await Promise.all(DAILY_PAGES.map(listOf))).flat()].map((path) => new URL(path, self.location.origin).href));
+  for (const request of await cache.keys()) if (!wanted.has(request.url)) await cache.delete(request);
+}
+
+const offlinePage = () => new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+
+/** One of the four: the network if it answers soon and is well, otherwise the kept page. The answer isn't kept: it's someone's. */
+async function dailyPage(event, page) {
+  const network = fetch(event.request);
+  event.waitUntil(network.catch(() => {}));
+  const cached = await (await caches.open(DAILY_CACHE)).match(page);
+  if (!cached) return network.catch(offlinePage);
+  const timeout = new Promise((resolve) => setTimeout(() => resolve(cached), READER_PAGE_WAIT_MS));
+  // The tunnel answers for a Pi that's down, with an error page.
+  return Promise.race([network.then((response) => (response.status >= 500 ? cached : response), () => cached), timeout]);
+}
+
 self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'daily-offline') {
+    event.waitUntil(keepDaily(event.data.page, event.data.code || []));
+  }
   if (event.data && event.data.type === 'reader-offline') {
     event.waitUntil(keepApp(READER_CACHE, READER_PAGE, event.data.code || [], event.data.assets || []));
   }
@@ -108,6 +164,11 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate' && url.pathname === GOLF_PAGE) {
     event.respondWith(appPage(event, GOLF_CACHE, GOLF_PAGE));
+    return;
+  }
+
+  if (request.mode === 'navigate' && DAILY_PAGES.includes(url.pathname)) {
+    event.respondWith(dailyPage(event, url.pathname));
     return;
   }
 
@@ -156,7 +217,7 @@ self.addEventListener('fetch', (event) => {
           if (cached) return cached;
           // The workout app works offline; other pages get a short notice.
           if (url.pathname.startsWith('/workout')) return (await cache.match('/workout')) || Response.error();
-          return new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+          return offlinePage();
         })
     );
   }

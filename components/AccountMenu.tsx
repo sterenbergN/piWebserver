@@ -6,6 +6,7 @@ import { createPortal } from 'react-dom';
 import { announceAccountChange, signOut } from './account-session';
 import { useHomeScreen } from './AddToHomeScreen';
 import { useTheme } from './ThemeProvider';
+import { useSitePopup } from '@/components/SitePopup';
 import FeedbackLink from '@/components/tickets/FeedbackLink';
 
 export type NavUser = { username: string; /** Starts on PA Today, not the main site. */ studyHome?: boolean } | null;
@@ -21,6 +22,7 @@ export default function AccountMenu({ user, isAdmin }: { user: NavUser; isAdmin:
   const [menuOpen, setMenuOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const homeScreen = useHomeScreen();
+  const { confirm, showAlert, popup } = useSitePopup();
   const { theme, toggleTheme } = useTheme();
 
   // Close the signed-in menu on an outside click or Escape.
@@ -99,12 +101,13 @@ export default function AccountMenu({ user, isAdmin }: { user: NavUser; isAdmin:
               <span aria-hidden>{theme === 'dark' ? '☀️' : '🌙'}</span>
               {theme === 'dark' ? 'Light mode' : 'Dark mode'}
             </button>
-            <button type="button" onClick={signOut}><span aria-hidden>🚪</span>Sign out</button>
+            <button type="button" onClick={() => { setMenuOpen(false); void signOut({ confirm, showAlert }); }}><span aria-hidden>🚪</span>Sign out</button>
           </div>
         </div>
       )}
       {dialogOpen && <SignInDialog onClose={() => setDialogOpen(false)} />}
       {homeScreen.dialog}
+      {popup}
     </div>
   );
 }

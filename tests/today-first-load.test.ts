@@ -11,7 +11,15 @@ let path = '/today';
 let clock = 1_000_000;
 
 const g = globalThis as Record<string, unknown>;
-g.window = { get location() { return { pathname: path }; } };
+const page = Object.assign(new EventTarget(), {});
+Object.defineProperty(page, 'location', { get: () => ({ pathname: path }) });
+g.window = page;
+g.document = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+const kept = new Map<string, string>();
+g.localStorage = {
+  getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); },
+  key: (i: number) => [...kept.keys()][i] ?? null, get length() { return kept.size; },
+};
 g.fetch = async (url: string) => {
   asked.push(url.split('?')[0]);
   const answer = answers[url.split('?')[0]] ?? { body: { success: true, from: 'route' } };
@@ -23,7 +31,7 @@ Date.now = () => clock;
 process.on('exit', () => { Date.now = realNow; });
 
 const SUMMARY = '/api/today/summary';
-const summary = (parts: Record<string, unknown>) => ({ body: { success: true, today: '2026-12-22', parts } });
+const summary = (parts: Record<string, unknown>) => ({ body: { success: true, account: 'ann', today: '2026-12-22', parts } });
 /** A fresh copy of the module's state: moving to another page lets go of the last answer. */
 async function visit(to: string) {
   const load = await import('../components/today/first-load');

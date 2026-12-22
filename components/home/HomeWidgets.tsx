@@ -12,7 +12,8 @@ import { TRACK_LABEL } from '@/lib/daily/types';
 import type { QuestionCardData, WorkoutCardData } from '@/lib/today-cards';
 
 type DailyState = {
-  question: QuestionCardData | null;
+  /** Undefined: it couldn't be had. */
+  question: QuestionCardData | null | undefined;
   streak: number;
   habits: { done: number; due: number };
   level: ReturnType<typeof levelOf>;
@@ -21,7 +22,7 @@ type DailyState = {
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
 
 async function loadDaily(today: string, signedIn: boolean): Promise<DailyState> {
-  const [question, progress, habits, xp] = await Promise.all([loadQuestion(today), loadProgress(today, signedIn), loadHabitCount('', signedIn), loadXp(signedIn)]);
+  const [question, progress, habits, xp] = await Promise.all([loadQuestion(today).catch(() => undefined), loadProgress(today, signedIn), loadHabitCount('', signedIn), loadXp(signedIn)]);
   return { question, streak: progress?.streak ?? 0, habits, level: levelOf(xp) };
 }
 
@@ -55,7 +56,7 @@ export default function HomeWidgets({ signedIn }: { signedIn: boolean }) {
         </header>
         <div className="home-widget-main">
           <small>Today’s question</small>
-          <strong>{daily ? (q ? q.title : 'No question today yet') : '…'}</strong>
+          <strong>{daily ? (q ? q.title : q === null ? 'No question today yet' : 'It needs a connection') : '…'}</strong>
           {q && <span className="home-widget-sub">{TRACK_LABEL[q.track]} · {q.status ? STATUS[q.status] : 'Not answered yet'}</span>}
         </div>
         <dl className="home-widget-stats">

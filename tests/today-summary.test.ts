@@ -58,7 +58,7 @@ test('every part is read, and says what the old routes say', async () => {
 
   const journal = await readJournal('alice');
   const card2 = part(today, 'journal');
-  assert.equal(card2.written, false);
+  assert.equal(card2.entry, null);
   assert.equal(card2.before, writingStreak(Object.keys(journal.entries), TODAY));
   assert.equal(card2.before, 2);
 
@@ -68,6 +68,7 @@ test('every part is read, and says what the old routes say', async () => {
   assert.deepEqual([coffee.brews, coffee.week, coffee.last?.rating], [2, 1, 4]);
   assert.equal(part(today, 'skills').subjects, 1);
 
+  assert.equal(today.account, 'alice');
   const xp = part(today, 'xp');
   assert.deepEqual([xp.questions, xp.habits, xp.chores, xp.workouts], [
     stats.total.xp, habitXp(await readHabits('alice', TODAY), TODAY), choreXp((await readChores('alice', TODAY)).data, 'alice'), workoutXp(history),
@@ -80,7 +81,9 @@ test('Home’s counts agree with Today’s', async () => {
   // Late and anyone's, or due today and hers. Not Carol's, not next month's, not "whenever".
   assert.deepEqual(part(home, 'choresDue'), { count: 2 });
   assert.deepEqual(part(home, 'jots'), { open: 1 });
-  for (const name of ['question', 'progress', 'workout', 'xp', 'journal'] as const) assert.deepEqual(part(home, name), part(today, name), name);
+  for (const name of ['question', 'progress', 'workout', 'xp'] as const) assert.deepEqual(part(home, name), part(today, name), name);
+
+  assert.deepEqual(part(home, 'wrote'), { today: !!part(today, 'journal').entry });
 
   // The few recipes Today is sent give the same dinner and the same list as the whole book.
   const kitchen = normalizeKitchen(part(today, 'kitchen').kitchen!);

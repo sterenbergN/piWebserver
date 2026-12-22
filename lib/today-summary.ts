@@ -12,7 +12,7 @@ import { dayAnswer, questionProgress } from '@/lib/daily/answers';
 import type { DateKey } from '@/lib/habits/dates';
 import { habitXp } from '@/lib/habits/stats';
 import { readHabits } from '@/lib/habits/store';
-import { openFollowUps } from '@/lib/journal/journal';
+import { openFollowUps, type JournalEntry } from '@/lib/journal/journal';
 import { readJournal } from '@/lib/journal/store';
 import { normalizeWorkId } from '@/lib/notes/items';
 import { pagesTiedTo } from '@/lib/notes/store';
@@ -32,7 +32,7 @@ import { countUnread } from '@/lib/tickets/unread-store';
 import { loadUserHistory } from '@/lib/workout/history';
 import { findWorkoutUser } from '@/lib/workout/users';
 import { workoutXp } from '@/lib/workout/xp';
-import { choresDue, followUpsCard, habitCount, journalCard, progressCard, questionCard, readerCard, skillsCard, workoutCard } from './today-cards';
+import { choresDue, daysBefore, habitCount, progressCard, questionCard, readerCard, skillsCard, workoutCard } from './today-cards';
 import { coffeeCard } from './today-coffee';
 import { cardRecipes, kitchenNow } from './today-kitchen';
 import type { PartName, Summary, SummaryParts, SummaryView } from './today-parts';
@@ -51,11 +51,15 @@ export type SummaryRequest = {
 
 const VIEWS: Record<SummaryView, PartName[]> = {
   today: ['hidden', 'habits', 'chores', 'study', 'notes', 'kitchen', 'help', 'tickets', 'question', 'tied', 'progress', 'workout', 'skills', 'reader', 'journal', 'followUps', 'coffee', 'recipes', 'xp'],
-  home: ['hidden', 'tickets', 'question', 'progress', 'workout', 'xp', 'habitCount', 'choresDue', 'journal', 'kitchenNow', 'jots'],
+  home: ['hidden', 'tickets', 'question', 'progress', 'workout', 'xp', 'habitCount', 'choresDue', 'wrote', 'kitchenNow', 'jots'],
 };
 
 /** On Today, the parts that belong to a card that can be taken off the page. */
 const CARD_OF: Partial<Record<PartName, TodayCard>> = { question: 'question', tied: 'question', study: 'study', reader: 'reader', skills: 'skills', notes: 'notes' };
+
+/** A talk's transcript can be long and no card shows it; the journal page gets it with the day. */
+const withoutTranscripts = (entry: JournalEntry | undefined): JournalEntry | null =>
+  (entry ? { ...entry, ...(entry.talks ? { talks: entry.talks.map((t) => ({ ...t, transcript: '' })) } : {}) } : null);
 
 /** Reads once however many parts want it. */
 const once = <T>(read: () => Promise<T>) => {
@@ -104,8 +108,8 @@ export async function loadSummary(userId: string, { view, today, timeZone, isAdm
     workout: async () => workoutCard(await history(), timeZone),
     skills: async () => { const { data, progress: answers } = await skills(); return skillsCard(boardSummary(data, answers, today)); },
     reader: async () => { const [library, places] = await Promise.all([readLibrary(userId), readProgressFile(userId)]); return readerCard(library.books, places); },
-    journal: async () => { const { entries } = await journal(); return journalCard(entries[today], Object.keys(entries), today); },
-    followUps: async () => followUpsCard(openFollowUps(await journal(), today)),
+    journal: async () => { const { entries } = await journal(); return { entry: withoutTranscripts(entries[today]), before: daysBefore(Object.keys(entries), today) }; },
+    followUps: async () => ({ todo: openFollowUps(await journal(), today) }),
     coffee: async () => coffeeCard(await loadCoffee(userId)),
     recipes: async () => { const [recipes, { kitchen: held }] = await Promise.all([book(), kitchen()]); return cardRecipes(recipes, held ?? emptyKitchen(), today); },
     xp: async () => {
@@ -115,6 +119,7 @@ export async function loadSummary(userId: string, { view, today, timeZone, isAdm
     habitCount: async () => habitCount(await habits(), today),
     choresDue: async () => ({ count: choresDue((await chores()).data, userId, today) }),
     kitchenNow: async () => { const [recipes, { kitchen: held }] = await Promise.all([book(), kitchen()]); return kitchenNow(recipes, held ?? emptyKitchen(), today); },
+    wrote: async () => ({ today: !!(await journal()).entries[today] }),
     jots: async () => ({ open: openNotes(await readQuickNotes(userId)).length }),
   };
 
@@ -130,5 +135,5 @@ export async function loadSummary(userId: string, { view, today, timeZone, isAdm
       parts[name] = { ok: false };
     }
   }));
-  return { today, parts: parts as Summary['parts'] };
+  return { account: userId, today, parts: parts as Summary['parts'] };
 }

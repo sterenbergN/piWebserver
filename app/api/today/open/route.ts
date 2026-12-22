@@ -14,7 +14,7 @@ export async function GET(request: Request) {
     const timeZone = params.get('tz');
     if (!isTimeZone(timeZone)) throw new ApiError(400, 'Which time zone?');
     const open = await loadOpen(userId, { today: clampToday(params.get('today')), timeZone, isAdmin: await isAdminAuthenticated() });
-    return NextResponse.json({ success: true, ...open }, { headers: { 'Cache-Control': 'no-store, private' } });
+    return NextResponse.json({ success: true, account: userId, ...open }, { headers: { 'Cache-Control': 'no-store, private' } });
   } catch (error) {
     return handleApiError(error, 'Load everything open failed');
   }

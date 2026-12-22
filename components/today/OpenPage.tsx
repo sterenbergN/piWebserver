@@ -2,9 +2,11 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
+import OfflineNote from '@/components/offline/OfflineNote';
+import { answersSo, changesHere, load as ask, onRetry } from '@/components/offline/outbox';
 import { useToast } from '@/components/ui/toast';
 import { localToday } from '@/lib/habits/dates';
-import { countKinds, groupOf, groupOpen, OPEN_KINDS, type OpenItem, type OpenKind } from '@/lib/today-open';
+import { countKinds, groupOf, groupOpen, OPEN_KINDS, withoutUnsent, type OpenItem, type OpenKind } from '@/lib/today-open';
 import type { OpenList } from '@/lib/today-open-load';
 import { tickOff } from './ticks';
 import './open.css';
@@ -18,23 +20,26 @@ export default function OpenPage() {
   const [status, setStatus] = useState<'loading' | 'ready' | 'signed-out' | 'error'>('loading');
   const [list, setList] = useState<OpenList | null>(null);
   const [kind, setKind] = useState<OpenKind | null>(null);
-  /** Ticks on their way, so a list that comes back meanwhile doesn't show them again. */
+  /** Ticked here, so a list that comes back meanwhile doesn't show them again. */
   const ticked = useRef(new Set<string>());
   const heading = useRef<HTMLHeadingElement>(null);
   const rows = useRef<HTMLDivElement>(null);
 
   const load = useCallback(async () => {
-    try {
+    const sent = () => answersSo('chores') + answersSo('habits') + answersSo('journal');
+    for (;;) {
+      const before = sent();
       const params = new URLSearchParams({ today: localToday(), tz: Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' });
-      const res = await fetch(`/api/today/open?${params}`, { cache: 'no-store' });
-      if (res.status === 401) { setStatus('signed-out'); return; }
-      const body = await res.json();
-      if (!body.success) throw new Error('Not loaded');
-      setList({ today: body.today, failed: body.failed, items: (body.items as OpenItem[]).filter((i) => !ticked.current.has(i.id)) });
-      setStatus('ready');
-    } catch {
+      const got = await ask(`/api/today/open?${params}`);
+      if (got === 'signed-out') { setStatus('signed-out'); return; }
       // What's already on the page stays.
-      setStatus((was) => (was === 'ready' ? was : 'error'));
+      if (!got) { setStatus((was) => (was === 'ready' ? was : 'error')); return; }
+      // A tick went through while this was on its way, so it may be from before that: ask again.
+      if (sent() !== before) continue;
+      const { today, failed, items } = got.ok as unknown as OpenList;
+      setList({ today, failed, items: withoutUnsent(items, changesHere(), today).filter((i) => !ticked.current.has(i.id)) });
+      setStatus('ready');
+      return;
     }
   }, []);
 
@@ -43,7 +48,9 @@ export default function OpenPage() {
     // Back from the page a row opened, where it may have been done.
     const onVisible = () => { if (document.visibilityState === 'visible') void load(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => document.removeEventListener('visibilitychange', onVisible);
+    // The connection's back, or a tick was turned down and its row belongs here again.
+    const offRetry = onRetry(() => { void load(); });
+    return () => { document.removeEventListener('visibilitychange', onVisible); offRetry(); };
   }, [load]);
 
   const putBack = (item: OpenItem) => {
@@ -57,10 +64,11 @@ export default function OpenPage() {
     const buttons = [...(rows.current?.querySelectorAll<HTMLButtonElement>('.op-tick') ?? [])];
     const at = buttons.indexOf(button);
     (buttons[at + 1] ?? buttons[at - 1] ?? heading.current)?.focus({ preventScroll: true });
-    ticked.current.add(item.id);
+    // The queue remembers its own ticks; these are sent straight away.
+    if (!['chore', 'habit', 'followUp'].includes(item.tick.type)) ticked.current.add(item.id);
     setList((now) => now && { ...now, items: now.items.filter((i) => i.id !== item.id) });
     try {
-      const undo = await tickOff(item.tick);
+      const undo = await tickOff(item.tick, item.title);
       toast.show(`Done: ${item.title}`, { action: { label: 'Undo', run: () => {
         undo().then(() => putBack(item)).catch((e: Error) => { ticked.current.delete(item.id); toast.show(e.message); });
       } } });
@@ -82,6 +90,7 @@ export default function OpenPage() {
         <h1 ref={heading} tabIndex={-1}>Everything open</h1>
         <p>{status === 'ready' ? (items.length ? `${items.length} thing${items.length === 1 ? '' : 's'} across your lists, soonest first. Dates go two months ahead.` : 'Your lists, all in one place.') : 'Every to-do list on the site, soonest first.'}</p>
       </header>
+      <OfflineNote />
 
       {status === 'loading' && <p className="op-note">Loading…</p>}
       {status === 'error' && <div className="op-note" role="alert"><p>Couldn’t load your lists.</p><button type="button" className="btn btn-secondary" onClick={() => { setStatus('loading'); void load(); }}>Try again</button></div>}

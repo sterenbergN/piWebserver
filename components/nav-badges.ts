@@ -1,13 +1,10 @@
-import { readDeviceChores } from '@/components/chores/useChores';
 import { readPiStats } from '@/components/home/pi-stats';
-import { loadHabitCount, loadQuestion, loadWorkout } from '@/components/today/cards';
+import { loadChoresDue, loadHabitCount, loadJournalOpen, loadQuestion, loadWorkout } from '@/components/today/cards';
 import { sharedJson, summaryPart } from '@/components/today/first-load';
-import { normalizeChoresData, type ChoresData } from '@/lib/chores/chores';
 import { localToday } from '@/lib/habits/dates';
 import { readLocalKitchen } from '@/lib/recipes/grocery-client';
 import { normalizeKitchen } from '@/lib/recipes/kitchen';
 import { normalizeQuickNotes, openNotes } from '@/lib/quick-notes/quick-notes';
-import { choresDue as countChoresDue } from '@/lib/today-cards';
 import { kitchenNow as tonightAndList } from '@/lib/today-kitchen';
 import { readTodayHidden } from '@/lib/today-prefs';
 import { formatRelativeDay } from '@/lib/workout/session-insights';
@@ -26,27 +23,12 @@ async function habitsLeft() {
   return due - done;
 }
 
-async function choresDue(today: string) {
-  const part = await summaryPart('choresDue', WHO);
-  if (part) return part.count;
-  const body = await json(`/api/chores?today=${today}`);
-  const data: ChoresData = body?.success ? normalizeChoresData(body.data, today) : readDeviceChores(today);
-  return countChoresDue(data, body?.household?.me ?? null, today);
-}
-
 async function questionOpen(today: string) {
   const [question, hidden] = await Promise.all([
     loadQuestion(today, WHO),
     summaryPart('hidden', WHO).then(async (part) => part?.cards ?? readTodayHidden((await json('/api/today'))?.hidden)),
   ]);
   return !!question && !hidden.includes('question') && !question.status;
-}
-
-async function journalOpen(today: string) {
-  const part = await summaryPart('journal', WHO);
-  if (part) return !part.written;
-  const body = await json(`/api/journal?date=${today}`);
-  return Boolean(body?.success && !body.entry);
 }
 
 async function kitchenNow(today: string) {
@@ -85,8 +67,8 @@ export function loadNavInfo(): Promise<NavInfo> {
   const count = (n: number) => (n > 0 ? String(n) : '');
   const info = (async (): Promise<NavInfo> => {
     const [habits, chores, question, journal, kitchen, lifted, temp, jots] = await Promise.all([
-      habitsLeft().catch(() => 0), choresDue(today).catch(() => 0), questionOpen(today).catch(() => false),
-      journalOpen(today).catch(() => false), kitchenNow(today).catch(() => ({ left: 0, tonight: '' })), lastLift().catch(() => ''), piTemperature().catch(() => ''),
+      habitsLeft().catch(() => 0), loadChoresDue(WHO).catch(() => 0), questionOpen(today).catch(() => false),
+      loadJournalOpen(WHO).catch(() => false), kitchenNow(today).catch(() => ({ left: 0, tonight: '' })), lastLift().catch(() => ''), piTemperature().catch(() => ''),
       quickNotesOpen().catch(() => 0),
     ]);
     const toDo = habits + chores + (question ? 1 : 0) + (journal ? 1 : 0);

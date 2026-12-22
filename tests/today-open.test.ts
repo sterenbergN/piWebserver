@@ -3,13 +3,14 @@ import { strict as assert } from 'node:assert';
 import fs from 'fs/promises';
 import { readFileSync } from 'fs';
 import type { AgendaItem, AgendaKind } from '../lib/agenda/agenda';
-import { normalizeChoresData } from '../lib/chores/chores';
+import { normalizeChoresData, seenNow } from '../lib/chores/chores';
 import { addDays } from '../lib/habits/dates';
 import { allPlaces, navGroups } from '../components/nav-links';
-import { countKinds, groupOf, groupOpen, openItems, type OpenItem } from '../lib/today-open';
+import { countKinds, groupOf, groupOpen, openItems, withoutUnsent, type OpenItem } from '../lib/today-open';
+import type { Change } from '../lib/offline/outbox';
+import { readChores } from '../lib/chores/store';
 import { loadOpen } from '../lib/today-open-load';
 import { addTodo, getDay, openTodos, setDone } from '../lib/worklog/store';
-import { tickOff } from '../components/today/ticks';
 import { data, enterSeededSite, TODAY, WEEK, write, YESTERDAY, ZONE } from './today-seed';
 
 const smoke = readFileSync('scripts/smoke-check.mjs', 'utf-8');
@@ -57,7 +58,7 @@ test('every list is there, once each, in its group', async () => {
 test('a meal and its chore are one thing, ticked by the chore', async () => {
   const { items } = await load();
   assert.ok(!find(items, 'chore:cook'));
-  assert.deepEqual(find(items, 'meal:m1')?.tick, { type: 'chore', id: 'cook' });
+  assert.deepEqual(find(items, 'meal:m1')?.tick, { type: 'chore', id: 'cook', seen: seenNow((await readChores('alice', TODAY)).data, 'cook') });
 });
 
 test('a study block and its deadline are one thing; a deadline with nothing planned stands alone', async () => {
@@ -128,26 +129,26 @@ test('work log to-dos: what’s left on recent days, once, and not what was done
   assert.equal((await openTodos('carol', TODAY)).length, 2);
 });
 
-test('each tick is its own page’s action, and undo is the opposite one', async () => {
-  const sent: { url: string; body: any }[] = [];
-  const real = globalThis.fetch;
-  globalThis.fetch = (async (url: string, init: RequestInit) => { sent.push({ url, body: JSON.parse(String(init.body)) }); return Response.json({ success: true, todo: [] }); }) as typeof fetch;
-  try {
-    const undoChore = await tickOff({ type: 'chore', id: 'c' });
-    await undoChore();
-    assert.equal(sent[0].body.action.type, 'done');
-    assert.deepEqual(sent[1].body.action, { type: 'undo', entryId: sent[0].body.action.entryId });
-    const undoHabit = await tickOff({ type: 'habit', id: 'h', value: 8, before: 3 });
-    await undoHabit();
-    assert.deepEqual(sent.slice(2).map((s) => s.body.action.value), [8, 3], 'a half-done habit goes back to where it was');
-    const undoFollow = await tickOff({ type: 'followUp', date: TODAY, talkId: 't', index: 0 });
-    await undoFollow();
-    assert.deepEqual(sent.slice(4).map((s) => [s.url, s.body.done]), [['/api/journal', true], ['/api/journal', false]]);
-    globalThis.fetch = (async () => Response.json({ success: false, message: 'No such note' }, { status: 400 })) as typeof fetch;
-    await assert.rejects(tickOff({ type: 'note', id: 'n' }), /No such note/);
-  } finally {
-    globalThis.fetch = real;
-  }
+test('what this device ticked and hasn’t sent is off the list; what it took back is on it', async () => {
+  const { items } = await load();
+  const f = items.find((i) => i.tick?.type === 'followUp')!;
+  const { talkId, index } = f.tick as { talkId: string; index: number };
+  const body = (lane: Change['lane'], b: Record<string, unknown>, seq: number): Change => ({ id: `change-${seq}`, lane, seq, day: TODAY, body: b });
+  const done = [
+    body('chores', { action: { type: 'done', id: 'mine', date: TODAY, entryId: 'e1' } }, 1),
+    body('habits', { action: { type: 'log', habitId: 'open', date: TODAY, value: 99 } }, 2),
+    body('journal', { op: 'tick', date: TODAY, talkId, followUp: index, done: true }, 3),
+  ];
+  const gone = items.filter((i) => !withoutUnsent(items, done, TODAY).includes(i)).map((i) => i.id).sort();
+  assert.deepEqual(gone, ['chore:mine', f.id, 'habit:open'].sort());
+  const back = [
+    body('chores', { action: { type: 'undo', entryId: 'e1' } }, 4),
+    body('habits', { action: { type: 'log', habitId: 'open', date: TODAY, value: 0 } }, 5),
+    body('journal', { op: 'tick', date: TODAY, talkId, followUp: index, done: false }, 6),
+  ];
+  assert.deepEqual(withoutUnsent(items, [...done, ...back], TODAY), items);
+  // Yesterday's habit, or a mood, is no tick of these.
+  assert.deepEqual(withoutUnsent(items, [body('habits', { action: { type: 'log', habitId: 'open', date: YESTERDAY, value: 99 } }, 7), body('journal', { op: 'write', date: TODAY, mood: 3 }, 8)], TODAY), items);
 });
 
 test('the page is in the menu, for accounts, and in the install check', () => {

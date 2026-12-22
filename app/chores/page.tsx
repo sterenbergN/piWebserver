@@ -9,6 +9,8 @@ import ChoreCard from '@/components/chores/ChoreCard';
 import ChoreEditor, { CHORE_TEMPLATES } from '@/components/chores/ChoreEditor';
 import HouseholdPanel from '@/components/chores/HouseholdPanel';
 import { useChores, type Member } from '@/components/chores/useChores';
+import OfflineNote from '@/components/offline/OfflineNote';
+import { useKeepOffline } from '@/components/offline/prepare';
 import Confetti from '@/components/habits/Confetti';
 import { Plant } from '@/components/habits/Garden';
 import { habitColor } from '@/components/habits/HabitCard';
@@ -48,6 +50,7 @@ function vibrate(pattern: number | number[]) {
 export default function ChoresPage() {
   const c = useChores();
   const { data, today, household } = c;
+  useKeepOffline('/chores');
   const me = household?.me ?? null;
   const members = household?.members ?? [];
   const { confirm, popup } = useSitePopup();
@@ -124,7 +127,7 @@ export default function ChoresPage() {
     setToast(`+${xp} XP · ${chore.name}`);
   };
 
-  const save = (input: ChoreInput) => c.dispatch({ type: 'save', chore: editing && editing !== 'new' ? { ...input, id: editing.id } : input });
+  const save = (input: ChoreInput) => c.dispatch(editing && editing !== 'new' ? { type: 'save', chore: { ...input, id: editing.id }, was: editing } : { type: 'save', chore: input });
   const remove = async (chore: Chore) => {
     const ok = await confirm({ title: `Delete “${chore.name}”?`, message: 'It and its history go for good, and the XP from it goes too. To keep the XP, mark it done or change its schedule instead.', confirmLabel: 'Delete', danger: true });
     if (ok && c.dispatch({ type: 'delete', id: chore.id })) setEditing(null);
@@ -166,6 +169,8 @@ export default function ChoresPage() {
       </header>
 
       {showLevel && ready && <LevelInfo sources={xpSources} onClose={() => setShowLevel(false)} />}
+
+      <OfflineNote />
 
       {c.mode === 'account' && <ExamHelpBanner />}
 

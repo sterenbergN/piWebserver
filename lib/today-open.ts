@@ -3,10 +3,12 @@
 // which can be ticked right here. What's read, and from where, is in today-open-load.ts.
 
 import type { AgendaItem } from '@/lib/agenda/agenda';
-import { isOpen, type ChoresData } from '@/lib/chores/chores';
+import { isOpen, seenNow, type ChoreAction, type ChoreSeen, type ChoresData } from '@/lib/chores/chores';
 import { addDays, type DateKey } from '@/lib/habits/dates';
-import type { HabitsData } from '@/lib/habits/habits';
+import type { HabitAction, HabitsData } from '@/lib/habits/habits';
+import type { FollowUpTick } from '@/lib/journal/device';
 import type { OpenFollowUp } from '@/lib/journal/journal';
+import type { Change } from '@/lib/offline/outbox';
 import type { QuickNote } from '@/lib/quick-notes/quick-notes';
 import { spotId } from '@/lib/search-mine-kinds';
 import type { PlanData } from '@/lib/study/plan';
@@ -28,7 +30,8 @@ export type OpenKind = keyof typeof OPEN_KINDS;
 
 /** How a row is ticked, for the ones an existing action does in one go and can take back. */
 export type OpenTick =
-  | { type: 'chore'; id: string }
+  /** `seen`: how the chore stood, so a tick that arrives late doesn't count twice what someone else has done. */
+  | { type: 'chore'; id: string; seen: ChoreSeen }
   | { type: 'habit'; id: string; value: number; before: number }
   | { type: 'study'; id: string }
   | { type: 'followUp'; date: DateKey; talkId: string; index: number }
@@ -68,6 +71,7 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
   const out: OpenItem[] = [];
   const chores = sources.chores?.data.chores.filter(isOpen) ?? [];
   // A meal on the plan can have a chore to cook it: one thing to do, ticked by its chore.
+  const choreTick = (id: string) => ({ tick: { type: 'chore' as const, id, seen: seenNow(sources.chores!.data, id) } });
   const cooking = new Map(chores.flatMap((c) => (c.meal ? [[c.meal.id, c] as const] : [])));
   const seen = new Set<string>();
   /** The first of something that comes round again is the one to do. */
@@ -82,7 +86,7 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
     const theirs = chore?.assignee && chore.assignee !== sources.chores?.me;
     out.push({
       id: `meal:${id}`, kind: 'meal', title, day, href: '/recipes?view=week', detail: join(detail, theirs && `${sources.chores?.names[chore.assignee!] ?? 'Someone else'} is cooking`),
-      ...(chore && !theirs ? { tick: { type: 'chore' as const, id: chore.id } } : {}),
+      ...(chore && !theirs ? choreTick(chore.id) : {}),
     });
   };
 
@@ -96,7 +100,7 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
     if (item.kind === 'chore') {
       const chore = chores.find((c) => c.id === id);
       if (chore?.meal && meals.has(chore.meal.id)) continue;
-      if (first(`chore:${id}`)) out.push({ id: `chore:${id}`, kind: 'chore', title: item.title, day: item.day, href: `/chores#${spotId(id)}`, detail: item.detail, tick: { type: 'chore', id } });
+      if (first(`chore:${id}`)) out.push({ id: `chore:${id}`, kind: 'chore', title: item.title, day: item.day, href: `/chores#${spotId(id)}`, detail: item.detail, ...(chore ? choreTick(id) : {}) });
     } else if (item.kind === 'meal') {
       meal(id, item.title, item.day, item.detail);
     } else if (item.kind === 'study') {
@@ -128,7 +132,7 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
   // Chores with no date: the agenda has nowhere to put them.
   for (const chore of chores) {
     if (chore.due || (chore.assignee && chore.assignee !== sources.chores?.me) || (chore.meal && meals.has(chore.meal.id))) continue;
-    out.push({ id: `chore:${chore.id}`, kind: 'chore', title: chore.name, day: null, href: `/chores#${spotId(chore.id)}`, tick: { type: 'chore', id: chore.id } });
+    out.push({ id: `chore:${chore.id}`, kind: 'chore', title: chore.name, day: null, href: `/chores#${spotId(chore.id)}`, ...choreTick(chore.id) });
   }
   if (sources.kitchen?.left) out.push({ id: 'groceries', kind: 'groceries', title: `${sources.kitchen.left} thing${sources.kitchen.left === 1 ? '' : 's'} to buy`, day: null, href: '/recipes?view=list', detail: 'Grocery list' });
   for (const f of sources.followUps ?? []) {
@@ -139,6 +143,31 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
 
   // Stable, so what shares a day keeps the order above.
   return out.sort((a, b) => (a.day ?? '9999').localeCompare(b.day ?? '9999'));
+}
+
+/** Without what this device has already ticked and not sent yet: the server's list doesn't know. */
+export function withoutUnsent(items: OpenItem[], changes: Change[], today: DateKey): OpenItem[] {
+  const doneChores = new Map<string, string>();
+  const logged = new Map<string, number>();
+  const followUps = new Map<string, boolean>();
+  for (const { lane, body } of changes) {
+    if (lane === 'chores') {
+      const action = body.action as ChoreAction;
+      if (action.type === 'done' || action.type === 'skip') doneChores.set(action.id, action.entryId ?? '');
+      if (action.type === 'undo') for (const [id, entry] of doneChores) if (entry === action.entryId) doneChores.delete(id);
+    } else if (lane === 'habits') {
+      const action = body.action as HabitAction;
+      if (action.type === 'log' && action.date === today) logged.set(action.habitId, action.value);
+    } else if (body.op === 'tick') {
+      const tick = body as unknown as FollowUpTick;
+      followUps.set(`${tick.talkId}:${tick.followUp}`, tick.done);
+    }
+  }
+  return items.filter(({ tick }) =>
+    tick?.type === 'chore' ? !doneChores.has(tick.id)
+      : tick?.type === 'habit' ? (logged.get(tick.id) ?? 0) < tick.value
+        : tick?.type === 'followUp' ? !followUps.get(`${tick.talkId}:${tick.index}`)
+          : true);
 }
 
 export const OPEN_GROUPS = { overdue: 'Overdue', today: 'Today', week: 'This week', later: 'Later', none: 'No date' } as const;

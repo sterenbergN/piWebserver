@@ -8,11 +8,12 @@ import type { HelpState } from '@/components/study/ExamHelpBanner';
 import type { ChoresData } from '@/lib/chores/chores';
 import type { DateKey } from '@/lib/habits/dates';
 import type { HabitsData } from '@/lib/habits/habits';
+import type { JournalEntry, OpenFollowUp } from '@/lib/journal/journal';
 import type { TiedPage } from '@/lib/notes/store';
 import type { XpSources } from '@/lib/progress/sources';
 import type { QuickNotesData } from '@/lib/quick-notes/quick-notes';
 import type { KitchenState } from '@/lib/recipes/kitchen';
-import type { FollowUpsData, JournalCardData, ProgressCardData, QuestionCardData, ReaderCardData, SkillsCardData, WorkoutCardData } from './today-cards';
+import type { ProgressCardData, QuestionCardData, ReaderCardData, SkillsCardData, WorkoutCardData } from './today-cards';
 import type { CoffeeCardData } from './today-coffee';
 import type { CardRecipes } from './today-kitchen';
 import type { TodayCard } from './today-prefs';
@@ -38,8 +39,10 @@ export type SummaryParts = {
   workout: WorkoutCardData;
   skills: SkillsCardData;
   reader: ReaderCardData;
-  journal: JournalCardData;
-  followUps: FollowUpsData;
+  /** Today's entry, without its talks' transcripts, and the days in a row with one up to yesterday. */
+  journal: { entry: JournalEntry | null; before: number };
+  /** All of them: this device takes off the ones it has ticked and not sent yet. */
+  followUps: { todo: OpenFollowUp[] };
   coffee: CoffeeCardData;
   recipes: CardRecipes;
   xp: XpSources;
@@ -48,7 +51,8 @@ export type SummaryParts = {
   choresDue: { count: number };
   kitchenNow: { left: number; tonight: string };
   jots: { open: number };
+  wrote: { today: boolean };
 };
 export type PartName = keyof SummaryParts;
 
-export type Summary = { today: DateKey; parts: { [K in PartName]?: { ok: true; data: SummaryParts[K] } | { ok: false } } };
+export type Summary = { /** Whose it is. */ account: string; today: DateKey; parts: { [K in PartName]?: { ok: true; data: SummaryParts[K] } | { ok: false } } };

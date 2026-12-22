@@ -12,7 +12,7 @@ import type { Track } from '@/lib/daily/types';
 import { localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
 import { isActive, type HabitsData } from '@/lib/habits/habits';
 import { isDueOn, isWeekly } from '@/lib/habits/stats';
-import { writingStreak, type JournalEntry, type Mood, type OpenFollowUp } from '@/lib/journal/journal';
+import { writingStreak, type OpenFollowUp } from '@/lib/journal/journal';
 import { booksInProgress, readingState, type BookMeta, type Progress } from '@/lib/reader/items';
 import type { BoardSummary } from '@/lib/skills/model';
 import { trainingStreak } from '@/lib/workout/session-insights';
@@ -88,17 +88,9 @@ export function readerCard(books: BookMeta[], progress: Record<string, Progress>
   };
 }
 
-/** Today's entry, and the days in a row with one up to yesterday: writing (or not) today adds one or doesn't. */
-export type JournalCardData = { written: boolean; text: string; mood: Mood | null; talks: number; before: number };
-
-export function journalCard(entry: Pick<JournalEntry, 'text' | 'mood' | 'talks'> | null | undefined, dates: Iterable<DateKey>, today: DateKey): JournalCardData {
-  return {
-    written: !!entry, text: entry?.text ?? '', mood: entry?.mood ?? null, talks: entry?.talks?.length ?? 0,
-    before: writingStreak([...dates].filter((d) => d !== today), today),
-  };
-}
+/** Days in a row with a journal entry up to yesterday: writing (or not) today adds one or doesn't. */
+export const daysBefore = (dates: Iterable<DateKey>, today: DateKey) => writingStreak([...dates].filter((d) => d !== today), today);
 
 /** How many follow-ups from your journal's talks Today shows. */
 export const FOLLOW_UPS_SHOWN = 3;
-export type FollowUpsData = { shown: OpenFollowUp[]; total: number };
-export const followUpsCard = (todo: OpenFollowUp[]): FollowUpsData => ({ shown: todo.slice(0, FOLLOW_UPS_SHOWN), total: todo.length });
+export const followUpsCard = (todo: OpenFollowUp[]) => ({ shown: todo.slice(0, FOLLOW_UPS_SHOWN), total: todo.length });

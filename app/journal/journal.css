@@ -287,3 +287,12 @@ button.jr-talk-chip:hover { color: var(--foreground); border-color: var(--accent
 }
 :root[data-theme="light"] .jr-pe .pe-toolbar { background: var(--input-bg); }
 :root[data-theme="light"] .jr-pe .pe-preview { background: var(--input-bg); }
+
+/* A day written on two devices */
+.jr-two { margin-bottom: 0.9rem; padding: 0.9rem 1rem; border: 1px solid var(--warning-text); border-radius: 14px; background: var(--input-bg); }
+.jr-two h3 { margin: 0; font-size: 1rem; }
+.jr-two h4 { margin: 0 0 0.3rem; font-size: 0.85rem; color: var(--muted); }
+.jr-two-texts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0.75rem; margin-top: 0.9rem; }
+.jr-two-texts > div { min-width: 0; padding: 0.7rem 0.8rem; border: 1px solid var(--surface-border); border-radius: 10px; background: var(--surface-glass); }
+.jr-two-texts p { max-height: 16rem; margin: 0 0 0.6rem; overflow-y: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.55; }
+.jr-two .hb-small-btn { min-height: 40px; }
