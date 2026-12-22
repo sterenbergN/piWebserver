@@ -283,6 +283,8 @@ export function buildPlayerPayload(state: GameState, playerId: string) {
     me: { ...state.players[playerId], isVip },
     data: state.playerData[playerId] || null,
     awards: state.phase === 'FINAL_RESULTS' ? computeAwards(state) : null,
+    /** With no TV to announce a new season leader or a record, the phones do. */
+    hallBeat: (state.settings?.phonesOnly && state.phase === 'FINAL_RESULTS' && state.play?.beat) || null,
     /** The vote for the next game (tallies, and this phone's own vote). */
     nextGameVote: state.phase === 'FINAL_RESULTS'
       ? { ...nextGameVote(state), myVote: (state.gameData?.nextVotes?.[playerId] as string | undefined) ?? null }

@@ -56,7 +56,7 @@ const validSets = (sets: SetLike[] | undefined) => (sets || []).filter((s) => Nu
 
 export type Totals = { workouts: number; sets: number; volume: number; avgMinutes: number | null; perWeek: number; days: number };
 
-function totals(workouts: Workout[], days: number): Totals {
+export function totals(workouts: Workout[], days: number): Totals {
   let sets = 0;
   let volume = 0;
   const durations: number[] = [];

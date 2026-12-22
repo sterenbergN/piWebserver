@@ -508,7 +508,7 @@ function Recipes() {
               Pantry{toCheck ? <span className="rc-divider-count">{toCheck}</span> : null}
             </button>
             <button type="button" className={view === 'coffee' ? 'is-active' : ''} aria-current={view === 'coffee' ? 'page' : undefined} onClick={() => go({ view: 'coffee' })}>
-              ☕ Coffee
+              Coffee
             </button>
           </nav>
           <button

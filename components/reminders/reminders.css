@@ -13,7 +13,7 @@
 .rmd-steps { margin: 0 0 0.6rem; padding-left: 1.3rem; display: grid; gap: 0.35rem; font-size: 0.92rem; line-height: 1.5; }
 .rmd .btn { min-height: 44px; }
 
-.rmd-list { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.4rem; }
+.rmd-list { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.4rem; }
 .rmd-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding: 0.5rem 0.75rem; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--input-bg); }
 .rmd-list li > .rmd-warn { flex-basis: 100%; margin: 0; font-size: 0.82rem; }
 .rmd-kind { display: flex; align-items: center; gap: 0.75rem; flex: 1 1 12rem; min-width: 0; min-height: 44px; cursor: pointer; }
@@ -23,7 +23,10 @@
 .rmd-name small { display: block; color: var(--muted); font-size: 0.82rem; line-height: 1.4; }
 /* 16px: anything smaller and an iPhone zooms in on the field. */
 .rmd input.rmd-time { width: auto; min-width: 7rem; min-height: 44px; font-size: 16px; }
-.rmd-between { display: flex; align-items: center; gap: 0.5rem; }
+.rmd-between { display: flex; align-items: center; gap: 0.5rem; min-width: 0; }
+/* Two side by side have to fit a phone. */
+.rmd .rmd-between input.rmd-time[type="time"] { flex: 1 1 7rem; padding-inline: 0.5rem; }
+.rmd-between input::-webkit-calendar-picker-indicator { margin-inline-start: 0; }
 
 .rmd-address { display: grid; gap: 0.35rem; margin-bottom: 0.6rem; font-weight: 600; font-size: 0.9rem; }
 .rmd-address input { width: 100%; min-height: 44px; font-size: 16px; text-overflow: ellipsis; }

@@ -204,8 +204,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(request)
         .then((response) => {
-          // Kept fresh so the recipe box still opens with no signal at the store.
-          if (response && response.ok && !response.redirected && (url.pathname.startsWith('/workout') || url.pathname === '/recipes')) {
+          // Kept fresh so the recipe box still opens with no signal at the store, and a wall tablet after a restart.
+          if (response && response.ok && !response.redirected && (url.pathname.startsWith('/workout') || url.pathname === '/recipes' || url.pathname === '/wall/screen')) {
             const copy = response.clone();
             caches.open(PAGE_CACHE).then((cache) => cache.put(url.pathname, copy));
           }

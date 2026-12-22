@@ -26,6 +26,8 @@ import { canPause, isKartRace, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
 import { DISCONNECT_GRACE_MS, claimVip, ensureVip, takeController } from './presence';
 import { doneMap } from './progress';
+import { buildResult, isCutShort } from './hall';
+import { recordPlay } from './hall-store';
 import { dropLiveDials, isLiveDialAction, liveDialAction, liveDialsOf } from './live-dials';
 import { RULES_MS, nextGameVote, rulesMoment, suggestNextGames, wantsRules } from './next-game';
 
@@ -181,6 +183,7 @@ async function loadLocked(code: string): Promise<GameState | null> {
   }
   scheduleAutoAdvance(state);
   if (state.settings?.phonesOnly) scheduleVipCheck(code);
+  recordHall(state);
   return state;
 }
 
@@ -201,11 +204,43 @@ async function writeState(state: GameState) {
 export async function saveGameState(state: GameState): Promise<void> {
   state.updatedAt = Date.now();
   prepareNextGameVote(state);
+  prepareHallResult(state);
   memory.liveRooms.add(state.roomCode);
   await writeState(state);
   scheduleAutoAdvance(state);
   emitStateUpdate(state.roomCode);
+  recordHall(state);
   await saveHouseholdSeen(state);
+}
+
+/**
+ * On reaching the final results, note what the hall of fame will keep of this game. It's saved with
+ * the room, so what happens next (someone leaving, scores reset, a restart) can't change or lose it.
+ */
+function prepareHallResult(state: GameState) {
+  const { play } = state;
+  if (!play || play.done || play.result) return;
+  try {
+    if (isCutShort(state)) play.cut = true;
+    if (state.phase !== 'FINAL_RESULTS') return;
+    const built = buildResult(state, Date.now());
+    if (built) Object.assign(play, built);
+    else play.done = true;
+  } catch (error) {
+    // The final show matters more than its record.
+    console.error('Party: could not work out a result for the hall of fame', error);
+    play.done = true;
+  }
+}
+
+/** Send a waiting result to the hall of fame. Not awaited: the room's lock is held here. */
+function recordHall(state: GameState) {
+  const { play, roomCode } = state;
+  if (!play?.result || play.done) return;
+  void recordPlay(play, (beat) => updateRoom(roomCode, (room) => {
+    if (room.play?.id !== play.id || room.play.done) return false;
+    room.play = { id: play.id, done: true, ...(beat ? { beat } : {}) };
+  }));
 }
 
 /** Keep the household's memory of seen prompts up to date when a room's changes. */
@@ -371,6 +406,26 @@ export function sanitizePlayerName(name: unknown): string {
   return typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_NAME_LENGTH) : '';
 }
 
+/** Who's joining, as the server knows them: the account their session is signed in to, if any. */
+export type Joiner = { userId?: string | null; /** They'd rather not be kept in the hall of fame. */ asGuest?: boolean };
+
+/** Tie a seat to whoever just took it. A rejoin counts afresh: anyone can type the name of a player who dropped. */
+function seatPerson(state: GameState, playerId: string, who: Joiner = {}) {
+  const people = { ...(state.people ?? {}) };
+  delete people[playerId];
+  if (who.asGuest) people[playerId] = { unnamed: true };
+  else if (who.userId) {
+    // One seat per account: a second phone plays as a guest, unless it's replacing one that's gone.
+    const other = Object.keys(people).find((pid) => people[pid].userId === who.userId);
+    const held = other && state.players[other]?.connected && !state.players[other].left;
+    if (!held) {
+      if (other) delete people[other];
+      people[playerId] = { userId: who.userId };
+    }
+  }
+  state.people = people;
+}
+
 export type JoinResult =
   | { playerId: string; rejoined?: boolean; audience?: boolean }
   | { error: string; audienceAvailable?: boolean };
@@ -384,7 +439,7 @@ const seatedCount = (state: GameState) => state.playerOrder.filter((pid) => stat
 export async function joinRoom(
   roomCode: string,
   playerName: string,
-  options: { asAudience?: boolean; avatar?: unknown; hostId?: string; fromAudience?: string } = {},
+  options: { asAudience?: boolean; avatar?: unknown; hostId?: string; fromAudience?: string; who?: Joiner } = {},
 ): Promise<JoinResult> {
   const code = normalizeRoomCode(roomCode);
   if (!code) return { error: 'Room codes are 4 letters' };
@@ -408,6 +463,7 @@ export async function joinRoom(
       if (!existing.connected && !fromAudienceId) {
         existing.connected = true;
         delete existing.disconnectedAt;
+        seatPerson(state, existing.id, options.who);
         // The room's creator takes the VIP controls back (phones-only rooms).
         if (holdsHostToken) claimVip(state, existing.id);
         const key = Object.keys(state.playerKeys || {}).find((k) => state.playerKeys![k] === existing.id) || newPlayerKey(state, existing.id);
@@ -436,6 +492,7 @@ export async function joinRoom(
       : AVATARS.find((a) => !usedAvatars.has(a)) || AVATARS[state.playerOrder.length % AVATARS.length];
     state.players[playerId] = { id: playerId, name, score: 0, connected: true, avatarColor: color, avatar };
     state.playerOrder.push(playerId);
+    seatPerson(state, playerId, options.who);
     if (holdsHostToken) claimVip(state, playerId);
     // A phones-only room whose VIP has gone gets one as soon as someone is here.
     else ensureVip(state);
@@ -556,12 +613,12 @@ export function resolvePlayerKey(state: GameState, key: string | null | undefine
 const TV_GAME_DATA_KEYS = ['targetRounds', 'format', 'totalRaces', 'heatSize', 'aiBots', 'speedClass', 'itemsMode', 'laps', 'botLevel', 'baseScores'] as const;
 
 /**
- * State as sent to the host screen: everything except credentials, who voted for what, and
+ * State as sent to the host screen: everything except credentials, accounts, who voted for what, and
  * the game's own data. `gameData` and `playerData` hold answers, roles, the spy's place and
  * the Clue Crew key, so the TV gets only the lobby settings and a `done` tick per player.
  */
 export function hostView(state: GameState) {
-  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, aiOwner: _aiOwner, gameData, playerData: _playerData, ...rest } = state;
+  const { playerKeys: _keys, audienceKeys: _audienceKeys, audienceVote: _poll, audience, studyDeck: _deck, seen: _seen, aiOwner: _aiOwner, people: _people, play, gameData, playerData: _playerData, ...rest } = state;
   const poll = activeAudienceVote(state);
   const tvGameData: Record<string, unknown> = {};
   for (const k of TV_GAME_DATA_KEYS) if (gameData?.[k] !== undefined) tvGameData[k] = gameData[k];
@@ -577,6 +634,8 @@ export function hostView(state: GameState) {
     audienceVote: poll ? { prompt: poll.prompt, voteCount: Object.keys(poll.votes).length } : null,
     audienceLeaders: Object.values(audience || {}).filter((m) => m.score > 0).sort((a, b) => b.score - a.score).slice(0, 3),
     awards: state.phase === 'FINAL_RESULTS' ? computeAwards(state) : null,
+    /** A new season leader or a record, for after the podium. Public player ids only. */
+    hallBeat: (state.phase === 'FINAL_RESULTS' && play?.beat) || null,
     /** The phones' vote for the next game: tallies only, never who voted for what. */
     nextGameVote: state.phase === 'FINAL_RESULTS' ? nextGameVote(state) : null,
   };
@@ -725,6 +784,7 @@ function purgePlayer(state: GameState, target: string) {
   revokeKartPlayer(state.roomCode, target);
   delete state.players[target];
   delete state.playerData[target];
+  delete state.people?.[target];
   if (state.playerKeys) {
     for (const [k, pid] of Object.entries(state.playerKeys)) if (pid === target) delete state.playerKeys[k];
   }
@@ -832,6 +892,7 @@ function resetToLobby(state: GameState) {
     clueGivers: state.gameData?.clueGivers,
   };
   state.audienceVote = null;
+  delete state.play;
 }
 
 /** Remove players who left, then say why the current game can't start now (or null if it can). */
@@ -869,6 +930,8 @@ async function beginGame(state: GameState): Promise<string | null> {
   for (const pid of state.playerOrder) baseScores[pid] = state.players[pid]?.score || 0;
   await LOGIC[state.gameType].onStart(state);
   state.gameData = { ...(state.gameData || {}), baseScores };
+  // Room codes come round again, so the game's id has its own random part.
+  state.play = { id: `${state.roomCode}-${crypto.randomBytes(8).toString('hex')}` };
   const played = state.settings?.playedGames || [];
   if (!played.includes(state.gameType)) state.settings = { ...(state.settings || {}), playedGames: [...played, state.gameType] };
   return null;

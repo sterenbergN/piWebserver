@@ -90,6 +90,8 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       corners: [{
         label: 'Tucked inside',
         items: [
+          { href: '/recap', label: 'Recap', icon: '🎆', blurb: 'Your week and your year, on a few cards', keywords: 'wrapped review summary look back highlights 2026 share picture', account: true },
+          { href: '/garden', label: 'Garden', icon: '🏡', blurb: 'Everything you keep up, growing in one place', keywords: 'plants trees pond grow household together season', account: true },
           { href: '/habits#garden', label: 'Habit garden', icon: '🌱', blurb: 'Your habits, growing', keywords: 'plants' },
           { href: '/habits#stats', label: 'Habit stats', icon: '📊', blurb: 'Streaks and charts' },
           { href: '/daily#practice', label: 'Practice', icon: '🎲', blurb: 'Questions any time, by topic', keywords: 'quiz' },
@@ -98,6 +100,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
           { href: '/chores#garden', label: 'Chore garden', icon: '🪴', blurb: 'Every chore grows a plant', keywords: 'plants' },
           { href: '/chores#home', label: 'Household', icon: '🏠', blurb: 'Share chores, meals and groceries', keywords: 'invite family share' },
           { href: '/open', label: 'Everything open', icon: '📋', blurb: 'Every to-do list on the site, soonest first', keywords: 'todo to-do tasks open all overdue due list pending', account: true },
+          { href: '/wall', label: 'Wall screen', icon: '🖼️', blurb: 'Your household’s day on a spare tablet or TV', keywords: 'dashboard kiosk display always on clock family kitchen tablet household', account: true },
           { href: '/reminders', label: 'Reminders', icon: '🔔', blurb: 'Notifications on your phone, and your days in your calendar', keywords: 'notifications push alerts notify remind calendar ical ics google apple subscribe quiet hours', account: true },
           { href: '/journal/posts', label: 'Private posts', icon: '🔏', blurb: 'Longer pieces, just for you', keywords: 'writing', account: true },
         ],
@@ -161,6 +164,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       items: [
         { href: '/party', label: 'Party games', icon: '🎉', short: 'Party', blurb: 'Join friends with a room code', keywords: 'jackbox kart join group friends' },
         { href: '/party?tab=host', label: 'Host a party', icon: '📺', short: 'Host', blurb: 'On the TV, or phones only', keywords: 'jackbox start tv group friends' },
+        { href: '/party/hall', label: 'Hall of fame', icon: '🏛️', short: 'Hall', blurb: 'Party champions, records and rivalries', keywords: 'party standings season winners records awards head to head', account: true },
         { href: '/game', label: 'Arcade', icon: '🕹️', blurb: 'Solo games with leaderboards', keywords: 'games high score' },
       ],
       corners: [

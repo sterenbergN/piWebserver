@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { GRID_SIZE, createGame, queueDirection, step, tickMs, type Direction, type SnakeState } from '@/lib/games/snake';
-import { LeaderboardPanel, ScoreForm, useLeaderboard } from './leaderboard';
+import { GameOverScore, LeaderboardPanel, useScores } from './leaderboard';
 
 const KEY_DIRECTIONS: Record<string, Direction> = {
   ArrowUp: 'up', w: 'up', W: 'up',
@@ -19,8 +19,8 @@ export default function SnakeGame() {
   const [best, setBest] = useState(0);
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
-  const { leaderboard, qualifies, submit, submitting: submittingName, error: submitError, setError: setSubmitError } = useLeaderboard('snake');
-  const [nameSubmitted, setNameSubmitted] = useState(false);
+  const scores = useScores('snake', { over: game.status === 'over', score: game.score });
+  const { waiting } = scores;
 
   useEffect(() => {
     try { setBest(Number(localStorage.getItem(BEST_KEY)) || 0); } catch { /* storage unavailable */ }
@@ -34,9 +34,7 @@ export default function SnakeGame() {
   const restart = useCallback(() => {
     setGame(createGame());
     setPaused(false);
-    setNameSubmitted(false);
-    setSubmitError('');
-  }, [setSubmitError]);
+  }, []);
 
   // Game loop
   useEffect(() => {
@@ -60,8 +58,6 @@ export default function SnakeGame() {
     return () => document.removeEventListener('visibilitychange', onVisibility);
   }, []);
 
-  const isEligibleHighScore = game.status === 'over' && !nameSubmitted && qualifies(game.score);
-
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return; // let the name field work
@@ -79,14 +75,14 @@ export default function SnakeGame() {
         } else if (!(e.target instanceof HTMLButtonElement)) {
           e.preventDefault();
         }
-      } else if (e.key === 'Enter' && game.status === 'over' && !isEligibleHighScore) {
+      } else if (e.key === 'Enter' && game.status === 'over' && !waiting) {
         e.preventDefault();
         restart();
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [game.status, game.direction, turn, restart, isEligibleHighScore]);
+  }, [game.status, game.direction, turn, restart, waiting]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
@@ -110,10 +106,6 @@ export default function SnakeGame() {
 
   const { snake, food, score, status } = game;
 
-  const handleNameSubmit = async (name: string) => {
-    if (await submit(name, score)) setNameSubmitted(true);
-  };
-
   const dpadButton = (direction: Direction, label: string, area: string) => (
     <button
       key={direction}
@@ -131,7 +123,7 @@ export default function SnakeGame() {
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
          <h1 style={{ marginBottom: '0.5rem' }}>🐍 Snake</h1>
          <p style={{ color: 'var(--accent-light)', fontSize: '1.25rem', margin: 0 }}>
-           Score: {score} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(best, score)}</span>
+           Score: {score} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(scores.shownBest(best), score)}</span>
          </p>
       </div>
 
@@ -180,11 +172,7 @@ export default function SnakeGame() {
                   <h2 style={{ color: '#eb4d4b', fontSize: 'clamp(1.6rem, 7vw, 2.5rem)', marginBottom: '0.5rem', letterSpacing: '2px', textAlign: 'center' }}>SYSTEM FAILURE</h2>
                   <p style={{ fontSize: '1.2rem', marginBottom: '1.25rem', color: 'white' }}>Final Score: <span style={{ color: 'var(--accent-light)' }}>{score}</span></p>
 
-                  {isEligibleHighScore ? (
-                    <ScoreForm score={score} submitting={submittingName} error={submitError} onSubmit={handleNameSubmit} onSkip={restart} />
-                  ) : (
-                    <button className="btn btn-primary" onClick={restart}>Reboot Sequence</button>
-                  )}
+                  <GameOverScore scores={scores} score={score} again="Reboot Sequence" onRestart={restart} />
                </div>
             )}
 
@@ -225,7 +213,7 @@ export default function SnakeGame() {
           </p>
         </div>
 
-        <LeaderboardPanel title="Snake Leaderboard" entries={leaderboard} empty={<>No sequences recorded.<br />The terminal awaits.</>} />
+        <LeaderboardPanel title="Snake Leaderboard" entries={scores.leaderboard} empty={<>No sequences recorded.<br />The terminal awaits.</>} />
       </div>
     </div>
   );

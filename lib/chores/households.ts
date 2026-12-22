@@ -2,10 +2,12 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { readJson, updateJson, writeJsonAtomic } from '@/lib/json-store';
+import { foldCooked, removeCooked } from '@/lib/recipes/cooked-store';
 import { emptyKitchen } from '@/lib/recipes/kitchen';
 import { foldKitchen, householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { generateId } from '@/lib/workout/data';
 import { loadUsersData } from '@/lib/workout/users';
+import { removeWall } from '@/lib/wall/store';
 import { applyChoreAction, emptyChoresData, normalizeChoresData, type ChoresData } from './chores';
 
 // Chores, the meal plan and the grocery list belong to a household, so everyone
@@ -103,6 +105,8 @@ export async function joinHousehold(userId: string, rawCode: string, today: stri
     target.members.push(userId);
     return { target, mergeFrom: alone ? mine.id : null };
   });
+  // The old household's wall screen link goes: they'd still have it after moving out.
+  await removeWall(mine.id);
   if (result.mergeFrom) {
     const leftBehind = normalizeChoresData(await readJson(choresFile(result.mergeFrom), emptyChoresData()), today);
     if (leftBehind.chores.length) {
@@ -114,6 +118,7 @@ export async function joinHousehold(userId: string, rawCode: string, today: stri
     }
     await fs.rm(choresFile(result.mergeFrom), { force: true });
     await foldKitchen(householdKitchenFile(result.mergeFrom), householdKitchenFile(result.target.id));
+    await foldCooked(result.mergeFrom, result.target.id);
   }
   return result.target;
 }
@@ -136,6 +141,7 @@ export async function leaveHousehold(userId: string) {
     if (household) household.members = household.members.filter((m) => m !== userId);
   });
   await unassignMemberChores(mine.id, userId);
+  await removeWall(mine.id);
   const fresh = await householdFor(userId);
   // Stored empty, not missing: a missing kitchen takes in whatever the device has, here the list just left.
   await writeJsonAtomic(householdKitchenFile(fresh.id), emptyKitchen());
@@ -153,9 +159,11 @@ export async function removeFromHousehold(userId: string) {
     data.households = data.households.filter((h) => h !== household);
     return { householdId: household.id, emptied: true };
   });
+  if (result) await removeWall(result.householdId);
   if (result?.emptied) {
     await fs.rm(choresFile(result.householdId), { force: true });
     await fs.rm(householdKitchenFile(result.householdId), { force: true });
+    await removeCooked(result.householdId);
   } else if (result) {
     await unassignMemberChores(result.householdId, userId);
   }

@@ -14,6 +14,7 @@ test('every section in the navigation goes on the home screen as some app', () =
     if (section === '/') continue; // the site's main app
     if (section === '/reminders') continue; // adds the whole site: that's the app its notifications open
     if (section === '/open') continue; // its rows lead to every other section, outside an app of its own
+    if (section === '/garden' || section === '/recap') continue; // looked at from the site's main app, not one of their own
     assert.ok(homeApp(section.slice(1)) || ownManifest(section.slice(1)), `${section} has no home-screen app`);
   }
 });

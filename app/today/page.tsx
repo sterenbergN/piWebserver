@@ -6,6 +6,7 @@ import HabitCard from '@/components/habits/HabitCard';
 import ChoreCard from '@/components/chores/ChoreCard';
 import { useChores } from '@/components/chores/useChores';
 import { useHabits } from '@/components/habits/useHabits';
+import RecapOffer from '@/components/recap/RecapOffer';
 import OfflineNote from '@/components/offline/OfflineNote';
 import { keep, known, PATIENCE_MS } from '@/components/offline/outbox';
 import { useKeepOffline } from '@/components/offline/prepare';
@@ -247,6 +248,7 @@ export default function TodayPage() {
       {/* Two columns that stack on their own, so a long habit list leaves no gap beside it. */}
       <div className="td-grid">
         <div className="td-col">
+          {signedIn && <RecapOffer className="td-recap" />}
           {/* Today's question */}
           {showQuestion && (
             <section className={`td-card td-question${core ? ` is-${core.track}` : ''}`}>

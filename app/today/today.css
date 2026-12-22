@@ -23,6 +23,7 @@
   .td-habits { order: 2; }
   .td-chores { order: 3; }
   .td-skills { order: 4; }
+  .td-recap { order: 5; }
   .td-journal { order: 5; }
   .td-followups { order: 5; }
   .td-quick-notes { order: 6; }

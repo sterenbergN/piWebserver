@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { LeaderboardPanel, ScoreForm, useLeaderboard } from './leaderboard';
+import { GameOverScore, LeaderboardPanel, useScores } from './leaderboard';
 import { gameInfo, type GameId } from '@/lib/games/registry';
 
 // Shared pieces for the canvas games: a sharp canvas at a fixed logical size,
@@ -134,28 +134,26 @@ export function GameFrame({ game, score, stats, over, overTitle, onRestart, aspe
 }) {
   const info = gameInfo(game);
   const best = useBest(game, over ? score : 0);
-  const { leaderboard, qualifies, submit, submitting, error, setError } = useLeaderboard(game);
-  const [submitted, setSubmitted] = useState(false);
-  useEffect(() => { if (!over) { setSubmitted(false); setError(''); } }, [over, setError]);
-  const eligible = over && !submitted && qualifies(score);
+  const scores = useScores(game, { over, score });
+  const { waiting } = scores;
 
   // Enter starts a new game from the game-over screen (unless you're typing a name).
   useEffect(() => {
-    if (!over || eligible) return;
+    if (!over || waiting) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
       if (e.key === 'Enter') { e.preventDefault(); onRestart(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [over, eligible, onRestart]);
+  }, [over, waiting, onRestart]);
 
   return (
     <div className="animate-fade-in" style={{ padding: '1rem 0 2rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div style={{ textAlign: 'center', marginBottom: '1.25rem' }}>
         <h1 style={{ marginBottom: '0.4rem' }}>{info.emoji} {info.label}</h1>
         <p style={{ color: 'var(--accent-light)', fontSize: '1.2rem', margin: 0 }}>
-          Score: {score.toLocaleString()} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(best, score).toLocaleString()}{stats ? <> · {stats}</> : null}</span>
+          Score: {score.toLocaleString()} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(scores.shownBest(best), score).toLocaleString()}{stats ? <> · {stats}</> : null}</span>
         </p>
       </div>
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2.5rem', width: '100%', justifyContent: 'center' }}>
@@ -166,19 +164,14 @@ export function GameFrame({ game, score, stats, over, overTitle, onRestart, aspe
               <Overlay>
                 <h2 style={{ color: 'var(--danger-text)', fontSize: 'clamp(1.5rem, 7vw, 2.2rem)', margin: 0 }}>{overTitle ?? 'Game over'}</h2>
                 <p style={{ margin: 0, fontSize: '1.15rem' }}>Score <span style={{ color: 'var(--accent-light)' }}>{score.toLocaleString()}</span></p>
-                {eligible ? (
-                  <ScoreForm score={score} submitting={submitting} error={error} onSkip={onRestart}
-                    onSubmit={async (name) => { if (await submit(name, score)) setSubmitted(true); }} />
-                ) : (
-                  <button className="btn btn-primary" onClick={onRestart} autoFocus>{submitted ? 'Saved! Play again' : 'Play again'}</button>
-                )}
+                <GameOverScore scores={scores} score={score} again="Play again" onRestart={onRestart} />
               </Overlay>
             )}
           </div>
           {controls}
           <p style={{ marginTop: '1rem', opacity: 0.7, textAlign: 'center', maxWidth: 420 }}>{help}</p>
         </div>
-        <LeaderboardPanel title={`${info.label} Leaderboard`} entries={leaderboard} empty={<>No scores yet.<br />Be the first on the board.</>} />
+        <LeaderboardPanel title={`${info.label} Leaderboard`} entries={scores.leaderboard} empty={<>No scores yet.<br />Be the first on the board.</>} />
       </div>
     </div>
   );

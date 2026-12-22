@@ -3,6 +3,7 @@ import path from 'path';
 import { AI_FOLDER } from './ai/settings';
 import { CALENDAR_FOLDER } from './calendar/store';
 import { PUSH_FOLDER } from './push/store';
+import { WALL_FOLDER } from './wall/store';
 
 /** Holds the FatSecret secret, which stays on the server like the AI key. */
 const FOOD_SETTINGS = '.data/food/settings.json';
@@ -10,9 +11,9 @@ import { ZipWriter, extractZipEntry, readZipEntries, readZipEntry } from './zip-
 
 /**
  * Never in a backup, and never put back from one: API keys, the push keys with the phones'
- * push addresses, and private calendar addresses (an old one may have been switched off since).
+ * push addresses, and private calendar and wall screen links (an old one may have been switched off since).
  */
-const isSecret = (file: string) => [AI_FOLDER, PUSH_FOLDER, CALENDAR_FOLDER].some((folder) => file.startsWith(folder)) || file === FOOD_SETTINGS;
+const isSecret = (file: string) => [AI_FOLDER, PUSH_FOLDER, CALENDAR_FOLDER, WALL_FOLDER].some((folder) => file.startsWith(folder)) || file === FOOD_SETTINGS;
 
 // Backups of everything the site stores: private data (.data), home-page
 // content (public/content) and the uploads metadata (album lists, blog posts
@@ -174,13 +175,14 @@ const AREAS: [string, string[]][] = [
   ['Recipes, meal plans & grocery lists', ['.data/recipes/', 'public/uploads/recipes/']],
   ['Loop Lab notebooks and saved diagrams', ['.data/loop-lab/']],
   ['Golf & disc golf rounds, courses and bags', ['.data/golf/', '.data/golf-saved-games']],
+  ['Party hall of fame', ['.data/party-hall/']],
   ['Watched movies', ['.data/movies-watched']],
   ['Home page & resume', ['public/content/']],
   ['Blog posts', ['public/uploads/blog/']],
   ['Gallery', ['public/uploads/gallery/']],
   ['Library', ['public/uploads/library/']],
   ['CAD models', ['public/uploads/cad/']],
-  ['Arcade leaderboards', ['public/uploads/leaderboard/']],
+  ['Arcade leaderboards', ['public/uploads/leaderboard/', '.data/arcade/']],
   ['Site settings & history', ['.data/']],
   ['Other uploads', ['public/uploads/']],
 ];

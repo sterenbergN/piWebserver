@@ -33,10 +33,10 @@ export type StorageReport = {
 const LABELS: Record<string, string> = {
   // public/uploads
   gallery: 'Photo gallery', blog: 'Blog posts & images', library: 'Library documents', recipes: 'Recipe photos',
-  cad: '3D models', leaderboard: 'Game leaderboards',
+  cad: '3D models', leaderboard: 'Game leaderboards', arcade: 'Arcade bests',
   // .data
   notes: 'Notes', 'notes-files': 'Note files & recordings', reader: 'Reader progress', 'reader-books': 'Reader books & audiobooks',
-  workouts: 'Workouts', skills: 'Skills', party: 'Party games', 'party-prompts.json': 'Party prompts', chores: 'Chores',
+  workouts: 'Workouts', skills: 'Skills', party: 'Party games', 'party-hall': 'Party hall of fame', 'party-prompts.json': 'Party prompts', chores: 'Chores',
   movies: 'Movies', golf: 'Golf', daily: 'Daily questions', 'private-posts': 'Private journal', 'blog-drafts.json': 'Blog drafts',
   'analytics.json': 'Visit log', 'stats-history.json': 'Pi stats history', 'account-exports': 'Account exports',
   study: 'Study', habits: 'Habits', 'quick-notes': 'Quick notes', worklog: 'Work log ties', food: 'Food log', wishlist: 'Wishlists', tickets: 'Tickets', journal: 'Journal', 'loop-lab': 'Loop Lab',

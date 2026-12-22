@@ -340,8 +340,10 @@ test('the host view carries no credentials, study answers, AI access or seen-pro
   state.aiOwner = { key: 'owner-key', who: { userId: 'u', isAdmin: true } };
   state.studyDeck = [{ id: 'q', question: 'Q?', choices: ['a', 'b'], answer: [0] } as never];
   state.seen = { triviaQuestions: ['Q?'] };
+  state.people = { p0: { userId: 'acct-secret' } };
+  state.play = { id: 'play-secret', result: { id: 'play-secret', at: 0, game: 'trivia-death', awards: [], players: [{ id: 'acct-secret', points: 1, place: 1 }] } };
   const json = JSON.stringify(engine.hostView(state));
-  for (const secret of ['K_secret', 'AK_secret', 'owner-key', 'studyDeck', '"seen"']) assert.ok(!json.includes(secret), secret);
+  for (const secret of ['K_secret', 'AK_secret', 'owner-key', 'studyDeck', '"seen"', 'acct-secret', 'play-secret']) assert.ok(!json.includes(secret), secret);
 });
 
 // ─── 11. Not repeating prompts ────────────────────────────────────────────────
