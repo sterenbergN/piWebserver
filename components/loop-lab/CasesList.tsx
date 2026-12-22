@@ -3,28 +3,28 @@
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { benchOn, metaOf } from '@/lib/loop-lab/catalog';
-import { CASES } from '@/lib/loop-lab/content';
+import type { CaseCard } from '@/lib/loop-lab/content';
 import { getProcess } from '@/lib/loop-lab/processes';
 
 /** The case studies, filtered by verdict or searched by name, process or controller. */
-export default function CasesList() {
+export default function CasesList({ cases }: { cases: CaseCard[] }) {
   const [family, setFamily] = useState<'all' | 'pid-wins' | 'escalation'>('all');
   const [search, setSearch] = useState('');
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return CASES.filter((c) => {
+    return cases.filter((c) => {
       if (family !== 'all' && c.family !== family) return false;
       if (!q) return true;
       const proc = getProcess(c.process);
-      const ctrls = c.steps.flatMap((s) => s.presets?.map((p) => metaOf(p.controller.kind)?.short ?? p.controller.kind) ?? []);
+      const ctrls = c.kinds.map((k) => metaOf(k)?.short ?? k);
       const haystack = `${c.title} ${c.question} ${proc.name} ${ctrls.join(' ')}`.toLowerCase();
       return haystack.includes(q);
     });
-  }, [family, search]);
+  }, [cases, family, search]);
 
-  const pidWinsCount = CASES.filter((c) => c.family === 'pid-wins').length;
-  const escalationCount = CASES.filter((c) => c.family === 'escalation').length;
+  const pidWinsCount = cases.filter((c) => c.family === 'pid-wins').length;
+  const escalationCount = cases.filter((c) => c.family === 'escalation').length;
 
   return (
     <div className="ll ll-index">
@@ -42,7 +42,7 @@ export default function CasesList() {
             aria-pressed={family === 'all'}
             onClick={() => setFamily('all')}
           >
-            All ({CASES.length})
+            All ({cases.length})
           </button>
           <button
             aria-pressed={family === 'pid-wins'}
@@ -80,9 +80,7 @@ export default function CasesList() {
           {filtered.map((c) => {
             const proc = getProcess(c.process);
             const featuredControllers = Array.from(
-              new Set(
-                c.steps.flatMap((s) => s.presets?.map((p) => metaOf(p.controller.kind)?.short ?? p.controller.kind) ?? [])
-              )
+              new Set(c.kinds.map((k) => metaOf(k)?.short ?? k))
             );
 
             return (
@@ -96,7 +94,7 @@ export default function CasesList() {
                   ) : (
                     <span className="ll-badge is-warn">PID falls short</span>
                   )}
-                  <span className="ll-badge">{c.steps.length} steps</span>
+                  <span className="ll-badge">{c.steps} steps</span>
                 </div>
 
                 <h2 className="ll-case-title">

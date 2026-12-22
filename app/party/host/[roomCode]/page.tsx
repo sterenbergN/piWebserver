@@ -4,20 +4,11 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { GAME_TITLES, ReactionLayer, ScoreTicker, SoundBar, TitleCard, useImmersive, useShowDirector } from '@/components/party/HostShow';
 import { HowToPlayModal } from '@/components/party/PhoneExtras';
 import TvLobby, { ControllerQrButton } from '@/components/party/TvLobby';
-import KartClashHostView from '@/components/party/KartClashHostView';
-import { DebateDuelHost } from '@/components/party/DebateDuelViews';
-import { ClueCrewHost } from '@/components/party/ClueCrewViews';
-import { QuipClashHost } from '@/components/party/games/QuipClashViews';
-import { FakerHost } from '@/components/party/games/FakerViews';
-import { TriviaDeathHost } from '@/components/party/games/TriviaDeathViews';
-import { BracketBattlesHost } from '@/components/party/games/BracketBattlesViews';
-import { ReadySetBetHost } from '@/components/party/games/ReadySetBetViews';
-import { SpyfallHost } from '@/components/party/games/SpyfallViews';
-import { HerdMentalityHost } from '@/components/party/games/HerdMentalityViews';
-import { WavelengthHost } from '@/components/party/games/WavelengthViews';
+import {
+  KartClashHostView, DebateDuelHost, ClueCrewHost, QuipClashHost, FakerHost, TriviaDeathHost, BracketBattlesHost,
+  ReadySetBetHost, SpyfallHost, HerdMentalityHost, WavelengthHost, BluffClashHost, EmojiTelephoneHost, GameLoading,
+} from '@/components/party/gameViews';
 import { publishLiveDials } from '@/components/party/games/liveMeter';
-import { BluffClashHost } from '@/components/party/games/BluffClashViews';
-import { EmojiTelephoneHost } from '@/components/party/games/EmojiTelephoneViews';
 import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, gameLabel } from '@/lib/party/catalog';
 import { FinalShow } from '@/components/party/show/FinalShow';
@@ -282,6 +273,8 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
       <div className="host-stage party-content">
         {/* ===== LOBBY ===== */}
         {state.phase === 'LOBBY' && <TvLobby state={state} sendAction={sendAction} show={show} onRequestQuit={() => setShowQuitDialog(true)} onShowRules={() => setShowRulesModal(true)} />}
+
+        <GameLoading screen="tv" game={state.gameType} name={gameName} phase={state.phase} />
 
         {/* ===== QUIP CLASH ===== */}
         {state.gameType === 'quip-clash' && <QuipClashHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}

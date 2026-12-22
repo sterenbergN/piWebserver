@@ -1,6 +1,6 @@
 'use client';
 
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 
 // Small single-series charts for the analytics page. Marks follow one spec:
 // thin bars with rounded tops, 2px lines, 8px dots with a surface ring, solid
@@ -24,7 +24,7 @@ const tooltipStyle = {
 export function WeeklyBars({ data, valueKey, unit, height = 170 }: { data: { label: string }[]; valueKey: string; unit: string; height?: number }) {
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label={`${unit} per week`}>
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis }) => (
         <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: -12 }} barCategoryGap="25%">
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval="preserveStartEnd" minTickGap={18} />
@@ -32,7 +32,7 @@ export function WeeklyBars({ data, valueKey, unit, height = 170 }: { data: { lab
           <Tooltip cursor={{ fill: 'rgba(var(--accent-rgb), 0.08)' }} contentStyle={tooltipStyle} labelFormatter={(label) => `Week of ${label}`} formatter={(value) => [`${Number(value).toLocaleString()} ${unit}`, '']} separator="" />
           <Bar dataKey={valueKey} fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={24} />
         </BarChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }
@@ -45,7 +45,7 @@ export function StrengthLine({ data, goal, height = 200 }: { data: { label: stri
   const pad = Math.max(5, (max - min) * 0.15);
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label="Estimated one-rep max by session">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis }) => (
         <LineChart data={data} margin={{ top: 12, right: 12, bottom: 0, left: -12 }}>
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval="preserveStartEnd" minTickGap={18} />
@@ -62,7 +62,7 @@ export function StrengthLine({ data, goal, height = 200 }: { data: { label: stri
           <Line type="monotone" dataKey="e1rm" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"
             dot={{ r: 4, fill: 'var(--accent)', stroke: 'var(--background)', strokeWidth: 2 }} activeDot={{ r: 6, stroke: 'var(--background)', strokeWidth: 2 }} isAnimationActive={false} />
         </LineChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }

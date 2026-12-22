@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { addDays, dayOfWeek, eachDay, weekStart, type DateKey } from '@/lib/habits/dates';
 import { isActive, isDone, type Habit, type HabitsData } from '@/lib/habits/habits';
 import { completion, dayScore, dayStatus, habitStarts, habitStreak, isWeekly, perfectStreak, weekdayRates, type DayStatus } from '@/lib/habits/stats';
@@ -132,7 +132,7 @@ export default function HabitStats({ data, today, frozen, freezes }: Props) {
       <section className="hb-panel">
         <h3>Completion rate, 7-day average</h3>
         <div className="hb-chart" role="img" aria-label="Seven-day average completion rate over the last 90 days">
-          <ResponsiveContainer width="100%" height="100%">
+          <Chart>{({ CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis }) => (
             <LineChart data={stats.trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
               <CartesianGrid vertical={false} stroke="var(--surface-border)" />
               <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval="preserveStartEnd" minTickGap={28} />
@@ -141,7 +141,7 @@ export default function HabitStats({ data, today, frozen, freezes }: Props) {
               <Line type="monotone" dataKey="pct" stroke={focus ? `var(--habit-${focus.color})` : 'var(--accent)'} strokeWidth={2} dot={false}
                 activeDot={{ r: 5, stroke: 'var(--background)', strokeWidth: 2 }} connectNulls isAnimationActive={false} />
             </LineChart>
-          </ResponsiveContainer>
+          )}</Chart>
         </div>
       </section>
 
@@ -149,7 +149,7 @@ export default function HabitStats({ data, today, frozen, freezes }: Props) {
         <h3>By day of the week</h3>
         {onlyWeekly ? <p className="hb-hint">Weekly habits can be done any day, so they aren’t split by weekday.</p> : (
           <div className="hb-chart is-short" role="img" aria-label="Completion rate by day of the week, last 90 days">
-            <ResponsiveContainer width="100%" height="100%">
+            <Chart>{({ Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis }) => (
               <BarChart data={stats.weekdays} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="28%">
                 <CartesianGrid vertical={false} stroke="var(--surface-border)" />
                 <XAxis dataKey="day" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 11 }} />
@@ -158,7 +158,7 @@ export default function HabitStats({ data, today, frozen, freezes }: Props) {
                   formatter={(v, _n, item) => { const p = item?.payload as { done: number; due: number }; return [`${v}% (${p.done} of ${p.due})`, '']; }} />
                 <Bar dataKey="pct" fill={focus ? `var(--habit-${focus.color})` : 'var(--accent)'} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
               </BarChart>
-            </ResponsiveContainer>
+            )}</Chart>
           </div>
         )}
       </section>

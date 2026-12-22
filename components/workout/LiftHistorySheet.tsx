@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { formatRelativeDay, liftSessions } from '@/lib/workout/session-insights';
 
 type LiftHistorySheetProps = {
@@ -57,7 +57,7 @@ export default function LiftHistorySheet({ liftId, liftName, history, onClose }:
             <div className="workout-tile" style={{ padding: '1rem 0.5rem 0.5rem' }}>
               <h3 style={{ margin: '0 0 0.5rem 0.5rem', fontSize: '0.95rem' }}>Estimated 1RM (lbs)</h3>
               <div style={{ height: 200 }}>
-                <ResponsiveContainer width="100%" height="100%">
+                <Chart>{({ CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis }) => (
                   <LineChart data={chartData} margin={{ top: 8, right: 12, bottom: 0, left: -12 }}>
                     <CartesianGrid stroke="var(--surface-border)" vertical={false} />
                     <XAxis dataKey="date" tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} minTickGap={16} />
@@ -69,7 +69,7 @@ export default function LiftHistorySheet({ liftId, liftName, history, onClose }:
                     />
                     <Line type="monotone" dataKey="e1rm" stroke="var(--accent)" strokeWidth={2} dot={{ r: 4, strokeWidth: 2, fill: 'var(--background)' }} activeDot={{ r: 5 }} />
                   </LineChart>
-                </ResponsiveContainer>
+                )}</Chart>
               </div>
             </div>
           )}

@@ -1,7 +1,7 @@
 'use client';
 
 import './health.css';
-import { Area, Bar, BarChart, CartesianGrid, ComposedChart, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { formatMinutes, type SeriesPoint } from '@/lib/workout/health-insights';
 
 // Charts for the health page and workout history. Same marks as the
@@ -28,7 +28,7 @@ const clock = (iso?: string) => (iso ? new Date(iso).toLocaleTimeString(undefine
 export function StepsBars({ data, average, height = 150 }: { data: SeriesPoint[]; average: number | null; height?: number }) {
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label="Steps per day">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ Bar, BarChart, CartesianGrid, ReferenceLine, Tooltip, XAxis, YAxis }) => (
         <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: -6 }} barCategoryGap="22%">
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} interval="preserveStartEnd" minTickGap={22} />
@@ -44,7 +44,7 @@ export function StepsBars({ data, average, height = 150 }: { data: SeriesPoint[]
           />
           <Bar dataKey="steps" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
         </BarChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }
@@ -70,7 +70,7 @@ function SleepTooltip({ active, payload }: { active?: boolean; payload?: { paylo
 export function SleepBars({ data, usualHours, height = 160 }: { data: SeriesPoint[]; usualHours: number | null; height?: number }) {
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label="Hours asleep per night">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ Bar, BarChart, CartesianGrid, ReferenceLine, Tooltip, XAxis, YAxis }) => (
         <BarChart data={data} margin={{ top: 8, right: 4, bottom: 0, left: -10 }} barCategoryGap="22%">
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} interval="preserveStartEnd" minTickGap={22} />
@@ -79,7 +79,7 @@ export function SleepBars({ data, usualHours, height = 160 }: { data: SeriesPoin
           <Tooltip cursor={{ fill: 'rgba(var(--accent-rgb), 0.08)' }} content={<SleepTooltip />} />
           <Bar dataKey="sleepHours" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={22} isAnimationActive={false} />
         </BarChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }
@@ -98,7 +98,7 @@ export function TrendLine({ data, dataKey, unit, digits = 0, height = 120 }: { d
   const dots = data.length <= 31;
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label={`${String(dataKey)} over time`}>
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis }) => (
         <LineChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: -8 }}>
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} interval="preserveStartEnd" minTickGap={22} />
@@ -115,7 +115,7 @@ export function TrendLine({ data, dataKey, unit, digits = 0, height = 120 }: { d
             dot={dots ? { r: 3, fill: 'var(--accent)', stroke: 'var(--background)', strokeWidth: 2 } : false}
             activeDot={{ r: 5, stroke: 'var(--background)', strokeWidth: 2 }} isAnimationActive={false} />
         </LineChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }
@@ -129,7 +129,7 @@ export function HeartRangeChart({ data, height = 150 }: { data: SeriesPoint[]; h
   const dots = data.length <= 31;
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label="Heart rate through each day: average, lowest and highest">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ Area, CartesianGrid, ComposedChart, Line, Tooltip, XAxis, YAxis }) => (
         <ComposedChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: -8 }}>
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} interval="preserveStartEnd" minTickGap={22} />
@@ -146,7 +146,7 @@ export function HeartRangeChart({ data, height = 150 }: { data: SeriesPoint[]; h
             dot={dots ? { r: 3, fill: 'var(--accent)', stroke: 'var(--background)', strokeWidth: 2 } : false}
             activeDot={{ r: 5, stroke: 'var(--background)', strokeWidth: 2 }} isAnimationActive={false} />
         </ComposedChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }
@@ -170,7 +170,7 @@ export function HeartRateChart({ trace, sets = [], avg, height = 150 }: { trace:
   const end = data.length ? data[data.length - 1].t : 0;
   return (
     <div className="an-chart" style={{ height }} role="img" aria-label="Heart rate during the workout">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis }) => (
         <LineChart data={data} margin={{ top: 10, right: 10, bottom: 0, left: -8 }}>
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="t" type="number" domain={[0, end]} tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} tickFormatter={(s) => `${Math.round(s / 60)}m`} minTickGap={24} />
@@ -191,7 +191,7 @@ export function HeartRateChart({ trace, sets = [], avg, height = 150 }: { trace:
           />
           <Line type="monotone" dataKey="bpm" stroke="var(--accent)" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" dot={false} activeDot={{ r: 5, stroke: 'var(--background)', strokeWidth: 2 }} isAnimationActive={false} />
         </LineChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }

@@ -1,26 +1,16 @@
 import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
-import AdmZip from 'adm-zip';
+import crypto from 'crypto';
+import { createReadStream } from 'fs';
+import { Readable } from 'stream';
+import { albumPhotos, pickAlbum, zipNameFor, zipPhotos, type Album } from '@/lib/album-zip';
+import { sendFile } from '@/lib/send-file';
 import { resolvePublicPath } from '@/lib/security/paths';
 import { isAdminAuthenticated } from '@/lib/security/server-auth';
 
 const baseDir = path.join(process.cwd(), 'public', 'uploads');
-
-function collectAllImages(album: any): string[] {
-  const srcs: string[] = album.images?.map((i: any) => i.src) || [];
-  for (const sub of (album.albums || [])) srcs.push(...collectAllImages(sub));
-  return srcs;
-}
-
-function findAlbum(albums: any[], id: string): any | null {
-  for (const a of albums) {
-    if (a.id === id) return a;
-    const found = findAlbum(a.albums || [], id);
-    if (found) return found;
-  }
-  return null;
-}
+const tempDir = path.join(process.cwd(), 'public', 'temp', 'downloads');
 
 export async function GET(request: Request) {
   try {
@@ -39,63 +29,43 @@ export async function GET(request: Request) {
       }
       const filename = path.basename(absolutePath);
 
-      const fileBuffer = await fs.readFile(absolutePath);
-      return new NextResponse(fileBuffer, {
-        headers: {
-          'Content-Disposition': `attachment; filename="${filename}"`,
-          'Content-Type': 'application/octet-stream',
-        },
+      const sent = await sendFile(request, absolutePath, {
+        'Content-Disposition': `attachment; filename="${filename}"`,
+        'Content-Type': 'application/octet-stream',
+        'Cache-Control': 'no-cache, private',
       });
+      return sent ?? NextResponse.json({ success: false, message: 'That photo isn’t here any more' }, { status: 404 });
     }
 
     if (!id) return NextResponse.json({ success: false }, { status: 400 });
 
     const albumsFile = path.join(baseDir, 'gallery', 'albums.json');
-    let albums: any[] = [];
+    let albums: Album[] = [];
     try {
       albums = JSON.parse(await fs.readFile(albumsFile, 'utf-8'));
     } catch {
       return NextResponse.json({ success: false, message: 'No albums found' }, { status: 404 });
     }
 
-    const target = id === 'all' 
-      ? { id: 'all', name: 'All_Photos', images: [], albums } // virtual root
-      : findAlbum(albums, id);
+    const target = pickAlbum(albums, id);
 
     if (!target) {
       return NextResponse.json({ success: false, message: 'Album not found' }, { status: 404 });
     }
 
-    const srcs = collectAllImages(target);
-    const zip = new AdmZip();
+    // Built on the drive, sent from there, and deleted once it's sent (or the visitor leaves).
+    await fs.mkdir(tempDir, { recursive: true });
+    const zipFile = path.join(tempDir, `direct_${crypto.randomUUID()}.tmp`);
+    await zipPhotos(albumPhotos(target), zipFile, resolvePublicPath);
+    const { size } = await fs.stat(zipFile);
+    const stream = createReadStream(zipFile);
+    stream.on('close', () => { fs.unlink(zipFile).catch(() => {}); });
 
-    for (let i = 0; i < srcs.length; i++) {
-        const src = srcs[i];
-        const absolutePath = resolvePublicPath(src);
-        if (!absolutePath) {
-          continue;
-        }
-        
-        try {
-            // Check if file exists before adding
-            await fs.access(absolutePath);
-            // Ensure unique filenames within zip if there are duplicates
-            const ext = path.extname(absolutePath);
-            const name = path.basename(absolutePath, ext);
-            zip.addLocalFile(absolutePath, '', `${name}_${i}${ext}`);
-        } catch {
-            // file doesn't exist on disk, skip
-        }
-    }
-
-    const zipBuffer = zip.toBuffer();
-    const safeName = target.name.replace(/[^a-zA-Z0-9]/g, '_');
-
-    return new NextResponse(zipBuffer, {
+    return new NextResponse(Readable.toWeb(stream) as ReadableStream<Uint8Array>, {
         headers: {
-            'Content-Disposition': `attachment; filename="album_${safeName}.zip"`,
+            'Content-Disposition': `attachment; filename="album_${zipNameFor(target)}.zip"`,
             'Content-Type': 'application/zip',
-            'Content-Length': zipBuffer.length.toString()
+            'Content-Length': size.toString()
         }
     });
 

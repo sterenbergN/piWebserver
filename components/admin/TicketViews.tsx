@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Legend, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { displayName } from '@/lib/tickets/prompt';
 import { areaOf, areaTiles, BOARD_COLUMNS, countBy, layoutGraph, needsReason, ticketGraph, timeToClose, weeklyFlow, type Place } from '@/lib/tickets/insights';
 import type { Ticket, TicketStatus } from '@/lib/tickets/tickets';
@@ -44,7 +44,7 @@ export function InsightsView({ tickets }: { tickets: Ticket[] }) {
       </div>
       <figure className="tkv-chart">
         <figcaption>Each week: filed, closed, and still open at the end</figcaption>
-        <ResponsiveContainer width="100%" height={230}>
+        <Chart height={230}>{({ Bar, CartesianGrid, ComposedChart, Legend, Line, Tooltip, XAxis, YAxis }) => (
           <ComposedChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: -18 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--surface-border)" vertical={false} />
             <XAxis dataKey="label" tick={{ fill: 'var(--muted)', fontSize: 11 }} tickLine={false} axisLine={false} interval="preserveStartEnd" />
@@ -55,7 +55,7 @@ export function InsightsView({ tickets }: { tickets: Ticket[] }) {
             <Bar dataKey="closed" name="Closed" fill="var(--success)" radius={[4, 4, 0, 0]} />
             <Line dataKey="open" name="Still open" stroke="var(--info)" strokeWidth={2} dot={false} type="monotone" />
           </ComposedChart>
-        </ResponsiveContainer>
+        )}</Chart>
       </figure>
       <div className="tkv-split">
         <section>

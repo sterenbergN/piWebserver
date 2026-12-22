@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { bodyweightTrend } from '@/lib/workout/session-insights';
 import { fetchWorkoutJson } from '@/lib/workout/offline-cache';
 
@@ -71,7 +71,7 @@ export default function BodyweightCard({ onWeightChange }: { onWeightChange?: (w
 
       {chartData.length > 1 && (
         <div style={{ height: 110, marginBottom: '0.5rem' }}>
-          <ResponsiveContainer width="100%" height="100%">
+          <Chart>{({ Line, LineChart, Tooltip, XAxis, YAxis }) => (
             <LineChart data={chartData} margin={{ top: 6, right: 6, bottom: 0, left: -20 }}>
               <XAxis dataKey="label" tick={{ fill: 'var(--muted)', fontSize: 10 }} tickLine={false} axisLine={false} minTickGap={24} />
               <YAxis tick={{ fill: 'var(--muted)', fontSize: 10 }} tickLine={false} axisLine={false} domain={['dataMin - 2', 'dataMax + 2']} allowDecimals={false} />
@@ -82,7 +82,7 @@ export default function BodyweightCard({ onWeightChange }: { onWeightChange?: (w
               <Line type="monotone" dataKey="weight" stroke="var(--muted)" strokeWidth={0} dot={{ r: 2, fill: 'var(--muted)' }} isAnimationActive={false} />
               <Line type="monotone" dataKey="average" stroke="var(--accent)" strokeWidth={2} dot={false} />
             </LineChart>
-          </ResponsiveContainer>
+          )}</Chart>
         </div>
       )}
 

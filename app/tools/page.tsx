@@ -2,10 +2,14 @@
 
 import { useEffect, useState } from 'react';
 import CalculatorTool from '@/components/tools/CalculatorTool';
-import MoviePickerTool from '@/components/tools/MoviePickerTool';
-import RestaurantPickerTool from '@/components/tools/RestaurantPickerTool';
-import ConverterTool from '@/components/tools/ConverterTool';
+import { lazyView } from '@/components/LazyView';
 import './tools.css';
+
+// The calculators come with the page, being what it opens on; the others load when they're opened.
+const opening = <p className="tl-muted" role="status">Opening…</p>;
+const MoviePickerTool = lazyView(() => import('@/components/tools/MoviePickerTool'), (m) => m.default, opening);
+const RestaurantPickerTool = lazyView(() => import('@/components/tools/RestaurantPickerTool'), (m) => m.default, opening);
+const ConverterTool = lazyView(() => import('@/components/tools/ConverterTool'), (m) => m.default, opening);
 
 const TOOLS = [
   { id: 'calculators', icon: '🧮', label: 'Calculators' },

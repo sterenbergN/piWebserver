@@ -2,8 +2,8 @@
 
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
-import CoffeeApp from '@/components/coffee/CoffeeApp';
 import CookedOffer from '@/components/food/CookedOffer';
+import { lazyView } from '@/components/LazyView';
 import { useSitePopup } from '@/components/SitePopup';
 import { eatenOn } from '@/lib/food/cooked';
 import { localToday, type DateKey } from '@/lib/habits/dates';
@@ -27,6 +27,9 @@ import { TimerAlerts, TimerPills } from './shared';
 import { useKitchen } from './useKitchen';
 import { useRecipeTimers } from './useRecipeTimers';
 import './recipes.css';
+
+// Loads when the Coffee tab is opened.
+const CoffeeApp = lazyView(() => import('@/components/coffee/CoffeeApp'), (m) => m.default, <p className="rc-empty" role="status">Opening Coffee…</p>);
 
 const UNITS_PREF = 'recipes:units';
 

@@ -43,7 +43,7 @@ async function loadMeals(userId: string, today: DateKey): Promise<AgendaSources[
   return { kitchen: normalizeKitchen(stored, today), titles };
 }
 
-/** Days a habit's other half was done: the Habits page only ticks linked habits when it's opened. */
+/** Days a habit's other half was done, for ticks from before the server made them as things happen (lib/habits/sync.ts). */
 async function linkedDays(link: HabitLink, userId: string, timeZone: string): Promise<Set<DateKey>> {
   switch (link) {
     case 'workout':
@@ -56,6 +56,8 @@ async function linkedDays(link: HabitLink, userId: string, timeZone: string): Pr
       return new Set([...studyDays(await readProgress(userId)), ...Object.keys((await readPlan(userId)).eatenOn)]);
     case 'skills':
       return new Set(reviewDays(await readSkillsProgress(userId)));
+    default: // golf, reading, food, coffee: newer than ticking on the server, so the habit itself always says.
+      return new Set();
   }
 }
 

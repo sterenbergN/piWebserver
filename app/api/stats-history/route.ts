@@ -1,14 +1,11 @@
 import { NextResponse } from 'next/server';
-import fs from 'fs/promises';
-import path from 'path';
+import { statsHistory } from '@/lib/stats-collector';
 
-const STATS_HISTORY_FILE = path.join(process.cwd(), '.data', 'stats-history.json');
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const raw = await fs.readFile(STATS_HISTORY_FILE, 'utf-8');
-    const history = JSON.parse(raw);
-    return NextResponse.json({ success: true, history });
+    return NextResponse.json({ success: true, history: await statsHistory() });
   } catch {
     return NextResponse.json({ success: false, history: [] });
   }

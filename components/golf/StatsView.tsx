@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { formatDistance, unitFor } from '@/lib/golf/geo';
 import { formatToPar, playerFor } from '@/lib/golf/round';
 import { golfStats, pct, roundsFor, summarizeThrows, throwsFor, type Rate } from '@/lib/golf/stats';
@@ -215,7 +215,7 @@ export default function StatsView({ golf, me, go }: ScreenProps) {
                 )}
               </div>
               <div className="golf-chart" role="img" aria-label={`Score to par in each ${holes}-hole round`}>
-                <ResponsiveContainer width="100%" height="100%">
+                <Chart>{({ CartesianGrid, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis }) => (
                   <LineChart data={trend} margin={{ top: 12, right: 12, bottom: 0, left: -18 }}>
                     <CartesianGrid vertical={false} stroke="var(--surface-border)" />
                     <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval="preserveStartEnd" minTickGap={18} />
@@ -224,7 +224,7 @@ export default function StatsView({ golf, me, go }: ScreenProps) {
                     <Tooltip cursor={{ stroke: 'var(--surface-border)' }} contentStyle={tooltipStyle} formatter={(value, _n, item) => [`${formatToPar(Number(value))} · ${(item?.payload as { detail: string }).detail}`, '']} separator="" />
                     <Line type="monotone" dataKey="toPar" stroke="var(--accent-light)" strokeWidth={2} dot={{ r: 4, fill: 'var(--accent-light)', stroke: 'var(--card-bg)', strokeWidth: 2 }} activeDot={{ r: 5 }} isAnimationActive={false} />
                   </LineChart>
-                </ResponsiveContainer>
+                )}</Chart>
               </div>
             </section>
           )}

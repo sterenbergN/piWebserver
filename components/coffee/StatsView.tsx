@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import {
   beanLabel, brewRatio, formatDuration, formatRatio, formatTemp, grindNumber, methodInfo, recipeOf, tasteSignal, type BrewDraft, type MethodId,
 } from '@/lib/coffee/model';
@@ -78,7 +78,7 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
 
       <div className="cf-chart-grid">
         <ChartCard title="Brews per week" note="last 12 weeks">
-          <ResponsiveContainer width="100%" height={180}>
+          <Chart height={180}>{({ Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis }) => (
             <BarChart data={weeks} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
               <CartesianGrid vertical={false} stroke={GRID} />
               <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={16} />
@@ -89,7 +89,7 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
               }} />
               <Bar dataKey="count" fill={MARK} radius={[4, 4, 0, 0]} maxBarSize={28} isAnimationActive={false} />
             </BarChart>
-          </ResponsiveContainer>
+          )}</Chart>
         </ChartCard>
 
         <ChartCard title="Ratio and rating" note={ratios.length < 2 ? 'rate a few brews to see this' : `${ratios.length} rated brews`}>
@@ -102,7 +102,7 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
 
         <ChartCard title="Days off roast and rating" note={fresh.length ? 'average rating' : 'add roast dates to your beans'}>
           {fresh.length ? (
-            <ResponsiveContainer width="100%" height={180}>
+            <Chart height={180}>{({ Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis }) => (
               <BarChart data={fresh} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
                 <CartesianGrid vertical={false} stroke={GRID} />
                 <XAxis dataKey="label" tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} />
@@ -113,7 +113,7 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
                 }} />
                 <Bar dataKey="avg" fill={MARK} radius={[4, 4, 0, 0]} maxBarSize={36} isAnimationActive={false} />
               </BarChart>
-            </ResponsiveContainer>
+            )}</Chart>
           ) : <EmptyChart />}
         </ChartCard>
       </div>
@@ -239,7 +239,7 @@ function PointChart({ points, xLabel }: { points: { x: number; y: number; id: st
   const hi = Math.ceil(hi0 / step) * step + (hi0 % step === 0 ? step : 0);
   const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, i) => Math.round((lo + i * step) * 100) / 100);
   return (
-    <ResponsiveContainer width="100%" height={180}>
+    <Chart height={180}>{({ CartesianGrid, Scatter, ScatterChart, Tooltip, XAxis, YAxis, ZAxis }) => (
       <ScatterChart margin={{ top: 8, right: 22, left: 0, bottom: 0 }}>
         <CartesianGrid stroke={GRID} />
         <XAxis type="number" dataKey="x" domain={[lo, hi]} ticks={ticks} interval={0} tick={AXIS} tickLine={false} axisLine={{ stroke: GRID }} tickFormatter={xLabel} />
@@ -251,7 +251,7 @@ function PointChart({ points, xLabel }: { points: { x: number; y: number; id: st
         }} />
         <Scatter data={merged} fill={MARK} stroke="var(--card-bg)" strokeWidth={2} fillOpacity={0.85} isAnimationActive={false} />
       </ScatterChart>
-    </ResponsiveContainer>
+    )}</Chart>
   );
 }
 

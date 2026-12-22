@@ -2,26 +2,13 @@ import { NextResponse } from 'next/server';
 import fs from 'fs/promises';
 import path from 'path';
 import crypto from 'crypto';
+import { albumPhotos, pickAlbum, zipNameFor, zipPhotos, type Album } from '@/lib/album-zip';
+import { writeJsonAtomic } from '@/lib/json-store';
 import { resolvePublicPath } from '@/lib/security/paths';
 import { isAdminAuthenticated } from '@/lib/security/server-auth';
 
 const baseDir = path.join(process.cwd(), 'public', 'uploads');
 const tempDir = path.join(process.cwd(), 'public', 'temp', 'downloads');
-
-function collectAllImages(album: any): string[] {
-  const srcs: string[] = album.images?.map((i: any) => i.src) || [];
-  for (const sub of (album.albums || [])) srcs.push(...collectAllImages(sub));
-  return srcs;
-}
-
-function findAlbum(albums: any[], id: string): any | null {
-  for (const a of albums) {
-    if (a.id === id) return a;
-    const found = findAlbum(a.albums || [], id);
-    if (found) return found;
-  }
-  return null;
-}
 
 async function cleanupOldZips() {
   try {
@@ -56,23 +43,21 @@ export async function POST(request: Request) {
     await cleanupOldZips();
 
     const albumsFile = path.join(baseDir, 'gallery', 'albums.json');
-    let albums: any[] = [];
+    let albums: Album[] = [];
     try {
       albums = JSON.parse(await fs.readFile(albumsFile, 'utf-8'));
     } catch {
       return NextResponse.json({ success: false, message: 'No albums found' }, { status: 404 });
     }
 
-    const target = id === 'all' 
-      ? { id: 'all', name: 'All_Photos', images: [], albums } // virtual root
-      : findAlbum(albums, id);
+    const target = pickAlbum(albums, id);
 
     if (!target) {
       return NextResponse.json({ success: false, message: 'Album not found' }, { status: 404 });
     }
 
-    const srcs = collectAllImages(target);
-    const safeName = target.name.replace(/[^a-zA-Z0-9]/g, '_');
+    const srcs = albumPhotos(target);
+    const safeName = zipNameFor(target);
     const jobId = crypto.randomUUID();
     const progressFile = path.join(tempDir, `${jobId}.json`);
     const targetZipName = `album_${safeName}_${jobId.substring(0,6)}.zip`;
@@ -88,60 +73,28 @@ export async function POST(request: Request) {
       error: null
     };
     
-    await fs.writeFile(progressFile, JSON.stringify(progressData));
-
-    // Dynamic import inside async to prevent module level blocking
-    const AdmZip = (await import('adm-zip')).default;
+    await writeJsonAtomic(progressFile, progressData);
 
     // Start background processing
     (async () => {
       try {
-        const zip = new AdmZip();
-        
-        for (let i = 0; i < srcs.length; i++) {
-          const src = srcs[i];
-          const absolutePath = resolvePublicPath(src);
-          if (!absolutePath) {
-            continue;
-          }
-          
-          try {
-            await fs.access(absolutePath);
-            const ext = path.extname(absolutePath);
-            const name = path.basename(absolutePath, ext);
-            zip.addLocalFile(absolutePath, '', `${name}_${i}${ext}`);
-          } catch {
-            // skip if missing
-          }
-
+        await zipPhotos(srcs, targetZipPath, resolvePublicPath, async (done) => {
           // Update progress every 10 files or on the last file
-          if (i % 10 === 0 || i === srcs.length - 1) {
-             progressData.progress = i + 1;
-             await fs.writeFile(progressFile, JSON.stringify(progressData));
-             // Yield to event loop to prevent complete lockup
-             await new Promise(r => setTimeout(r, 10));
-          }
-        }
-
-        // Write zip to disk. Note: for huge files, toBuffer might use a lot of memory, 
-        // writeZip sync handles it but blocks. We write to file system.
-        await new Promise<void>((resolve, reject) => {
-             try {
-                zip.writeZip(targetZipPath);
-                resolve();
-             } catch(e) { reject(e); }
+          if (done % 10 !== 1 && done !== srcs.length) return;
+          progressData.progress = done;
+          await writeJsonAtomic(progressFile, progressData);
         });
 
         // Update progress to completed
         progressData.status = 'completed';
         progressData.progress = srcs.length;
         progressData.url = `/api/download-album/file?name=${targetZipName}`;
-        await fs.writeFile(progressFile, JSON.stringify(progressData));
+        await writeJsonAtomic(progressFile, progressData);
 
       } catch (error: any) {
         progressData.status = 'error';
         progressData.error = error?.message || 'Unknown error occurred during zipping';
-        await fs.writeFile(progressFile, JSON.stringify(progressData)).catch(()=>{});
+        await writeJsonAtomic(progressFile, progressData).catch(()=>{});
       }
     })();
 

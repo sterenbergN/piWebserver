@@ -87,10 +87,14 @@ function cpuFromOs(): CpuSample {
   return { all: sumTimes(cores), cores };
 }
 
+/** The CPU's running totals. A rate needs two of these (`cpuUseBetween`). */
+export async function readCpuSample(): Promise<CpuSample> {
+  return (await fs.readFile('/proc/stat', 'utf8').then(parseProcStat).catch(() => null)) ?? cpuFromOs();
+}
+
 async function takeSample(): Promise<Sample> {
   const net = await fs.readFile('/proc/net/dev', 'utf8').then(parseNetDevByInterface).catch(() => null);
-  const cpu = (await fs.readFile('/proc/stat', 'utf8').then(parseProcStat).catch(() => null)) ?? cpuFromOs();
-  return { at: Date.now(), net, cpu };
+  return { at: Date.now(), net, cpu: await readCpuSample() };
 }
 
 /** Percentages of the time that passed between two readings of one CPU (or all of them). */

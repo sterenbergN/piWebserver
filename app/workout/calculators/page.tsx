@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
-import { LineChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import PageHeader from '@/components/workout/PageHeader';
 import '@/components/workout/weight-plan.css';
 import { useSitePopup } from '@/components/SitePopup';
@@ -434,7 +434,7 @@ function WorkoutCalculatorsContent() {
               <div className="workout-tile">
                 <h3 style={{ margin: '0 0 0.75rem 0' }}>{calorieMetrics.timelineWeeks}-Week Projection</h3>
                 <div style={{ height: '220px', marginBottom: '0.75rem' }}>
-                  <ResponsiveContainer width="100%" height="100%">
+                  <Chart>{({ LineChart, Line, Tooltip, XAxis, YAxis, CartesianGrid }) => (
                     <LineChart data={calorieMetrics.projection}>
                       <CartesianGrid stroke="var(--surface-border)" strokeDasharray="3 3" />
                       <XAxis
@@ -455,7 +455,7 @@ function WorkoutCalculatorsContent() {
                       />
                       <Line type="monotone" dataKey="weightLbs" stroke="var(--accent)" strokeWidth={3} dot={{ r: 2 }} />
                     </LineChart>
-                  </ResponsiveContainer>
+                  )}</Chart>
                 </div>
                 {(() => {
                   const points = calorieMetrics.projection;

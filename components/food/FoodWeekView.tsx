@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { Bar, CartesianGrid, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { dayLabel, fmt, foodApi } from '@/lib/food/client';
 import type { MaintenanceEstimate, MaintenanceShortfall } from '@/lib/food/maintenance';
 import type { Nutrients } from '@/lib/food/types';
@@ -48,7 +48,7 @@ export default function FoodWeekView({ end, onPickDay }: { end: string; onPickDa
       <section className="workout-tile">
         <h3 className="workout-section-title" style={{ marginTop: 0 }}>Calories vs target</h3>
         <div className="food-week-chart" role="img" aria-label="Calories per day against the target">
-          <ResponsiveContainer width="100%" height="100%">
+          <Chart>{({ Bar, CartesianGrid, ComposedChart, Line, Tooltip, XAxis, YAxis }) => (
             <ComposedChart data={chart} margin={{ top: 8, right: 8, bottom: 0, left: -6 }} barCategoryGap="22%"
               onClick={(state) => { const i = Number(state?.activeTooltipIndex); if (Number.isInteger(i) && chart[i]) onPickDay(chart[i].date); }}>
               <CartesianGrid vertical={false} stroke="var(--surface-border)" />
@@ -63,7 +63,7 @@ export default function FoodWeekView({ end, onPickDay }: { end: string; onPickDa
               <Bar dataKey="kcal" fill="var(--accent-light)" radius={[4, 4, 0, 0]} maxBarSize={26} isAnimationActive={false} />
               <Line dataKey="target" type="stepAfter" stroke="var(--muted)" strokeDasharray="4 3" strokeWidth={2} dot={false} isAnimationActive={false} />
             </ComposedChart>
-          </ResponsiveContainer>
+          )}</Chart>
         </div>
         <p className="workout-hint" style={{ margin: '0.4rem 0 0' }}>Dashed line: target. Tap a day to open it.</p>
       </section>

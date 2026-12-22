@@ -1,10 +1,9 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Film } from '@/lib/movies-data';
-import { TOP_FILMS } from '@/lib/movies-data';
 import type { MovieReview, UserMovieState } from '@/lib/tools/movies-types';
-import { rankFilm } from '@/lib/tools/movies-types';
+import { rankFilm } from '@/lib/tools/movies-rank';
 
 interface Details {
   title: string;
@@ -217,14 +216,38 @@ function getInitialLocalState(): UserMovieState {
   };
 }
 
+/** The film list comes from the API (it's 124 KB, too much for the page's own code), then the picker opens. */
 export default function MoviePickerTool() {
+  const [films, setFilms] = useState<Film[] | 'failed' | null>(null);
+  const load = useCallback(() => {
+    fetch('/api/tools/movies')
+      .then(r => r.json())
+      .then(d => {
+        if (!d.success || !Array.isArray(d.movies)) throw new Error('No films');
+        setFilms(d.movies);
+      })
+      .catch(() => setFilms('failed'));
+  }, []);
+  useEffect(load, [load]);
+
+  if (films === 'failed') {
+    return (
+      <section className="tl-card" role="status">
+        <p className="tl-muted" style={{ marginTop: 0 }}>Couldn’t load the film list.</p>
+        <button type="button" className="btn btn-primary tl-btn" onClick={() => { setFilms(null); load(); }}>Try again</button>
+      </section>
+    );
+  }
+  if (!films) return <p className="tl-muted" role="status">Getting the film list…</p>;
+  return <MoviePicker movies={films} />;
+}
+
+function MoviePicker({ movies }: { movies: Film[] }) {
   // Movie Hub Navigation
   const [activeTab, setActiveTab] = useState<'picker' | 'rankings' | 'watchlist'>('picker');
   const [pickerMode, setPickerMode] = useState<'wheel' | 'duel' | 'vibe' | 'group'>('wheel');
 
   // Server & User state
-  const [movies, setMovies] = useState<Film[]>(TOP_FILMS);
-  const [loadError, setLoadError] = useState(false);
   const [userState, setUserState] = useState<UserMovieState>(getInitialLocalState);
   const [authStatus, setAuthStatus] = useState<{
     authenticated: boolean;
@@ -358,15 +381,7 @@ export default function MoviePickerTool() {
 
   // Initial load
   useEffect(() => {
-    // 1. Fetch TOP_FILMS from API
-    fetch('/api/tools/movies')
-      .then(r => r.json())
-      .then(d => {
-        if (d.success && Array.isArray(d.movies)) setMovies(d.movies);
-      })
-      .catch(() => setLoadError(true));
-
-    // 2. Fetch authenticated user data & users list
+    // Fetch authenticated user data & users list
     fetch('/api/tools/movies/user')
       .then(r => r.json())
       .then(d => {
@@ -1163,14 +1178,6 @@ export default function MoviePickerTool() {
     }
     return list;
   }, [allFilms, librarySubfilter, librarySearch, userState.watchlist, userState.watched, userState.customFilms]);
-
-  if (loadError) {
-    return (
-      <section className="tl-card">
-        <p className="tl-muted" style={{ margin: 0 }}>Couldn’t load the film list. Refresh to try again.</p>
-      </section>
-    );
-  }
 
   return (
     <>
