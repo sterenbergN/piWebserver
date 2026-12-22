@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import CasesList from '@/components/loop-lab/CasesList';
+import { caseCards } from '@/lib/loop-lab/content';
 
 export const metadata: Metadata = {
   title: 'Case studies · Loop Lab',
@@ -7,5 +8,5 @@ export const metadata: Metadata = {
 };
 
 export default function CasesPage() {
-  return <CasesList />;
+  return <CasesList cases={caseCards()} />;
 }

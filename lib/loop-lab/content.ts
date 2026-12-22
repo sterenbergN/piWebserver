@@ -2734,3 +2734,19 @@ The fix is the recipe: dose the reactant instead of charging it all, heat up mor
 ];
 
 export const getCase = (id: string) => CASES.find((c) => c.id === id);
+
+/** What a list of cases needs. The pages hand these to the browser, so the texts themselves stay on the server. */
+export type CaseCard = Pick<CaseStudy, 'id' | 'process' | 'title' | 'question' | 'family'> & { steps: number; kinds: ControllerKind[] };
+
+export const caseCards = (cases: CaseStudy[] = CASES): CaseCard[] => cases.map(({ id, process, title, question, family, steps }) => ({
+  id, process, title, question, family, steps: steps.length,
+  kinds: [...new Set(steps.flatMap((s) => s.presets?.map((p) => p.controller.kind) ?? []))],
+}));
+
+export type CaseLink = Pick<CaseStudy, 'id' | 'title'>;
+
+export function caseNeighbours(id: string): { prev?: CaseLink; next?: CaseLink } {
+  const at = CASES.findIndex((c) => c.id === id);
+  const link = (c?: CaseStudy): CaseLink | undefined => c && { id: c.id, title: c.title };
+  return { prev: link(CASES[at - 1]), next: link(CASES[at + 1]) };
+}

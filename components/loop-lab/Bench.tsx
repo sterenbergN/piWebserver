@@ -17,6 +17,7 @@ import DriftPanel from './Drift';
 import OscillationPanel from './Oscillation';
 import { plantSummary } from '@/lib/loop-lab/plant';
 import { defaultParams } from '@/lib/loop-lab/model';
+import { useProcessText } from './useProcessText';
 import { useRunsMany } from './useRuns';
 import { AutomationView, ControlView, MechanicalView } from './Views';
 
@@ -73,6 +74,7 @@ export default function Bench() {
   }, [proc, exp.params]);
   // Import is only there for the identified plant; anywhere else, show the results.
   const shown: TabId = tab === 'identify' && !ownData ? 'tests' : tab;
+  const [text, textNote] = useProcessText(proc.id, shown === 'mechanical' || shown === 'control' || shown === 'automation');
 
   // The undo/redo handlers read the latest state from here, so they can stay stable.
   // It's synced after each commit, before any input can reach a handler.
@@ -379,9 +381,9 @@ export default function Bench() {
             />
           )}
           {shown === 'live' && <LivePanel key={proc.id} proc={proc} exp={exp} />}
-          {shown === 'mechanical' && <MechanicalView proc={proc} exp={exp} onParams={(params) => updateExp({ ...exp, params })} />}
-          {shown === 'control' && <ControlView proc={proc} exp={exp} runs={current?.runs} />}
-          {shown === 'automation' && <AutomationView proc={proc} exp={exp} />}
+          {shown === 'mechanical' && <MechanicalView proc={proc} exp={exp} text={text?.mechanical ?? textNote} onParams={(params) => updateExp({ ...exp, params })} />}
+          {shown === 'control' && <ControlView proc={proc} exp={exp} text={text?.control ?? textNote} runs={current?.runs} />}
+          {shown === 'automation' && <AutomationView proc={proc} exp={exp} text={text?.automation ?? textNote} commissioning={text?.commissioning} />}
           {shown === 'identify' && <IdentifyPanel onUse={(e) => { startFrom(e); chooseTab('tests'); }} />}
           {shown === 'notebook' && <NotebookPanel notebook={notebook} onLoad={(e) => { startFrom(e); chooseTab('tests'); }} onCompare={compareEntry} />}
         </div>

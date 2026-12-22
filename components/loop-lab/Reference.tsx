@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { MathText, Tex } from '@/components/daily/MathText';
 import { benchLink, CONTROLLER_GROUPS, metaOf, PROCESS_GROUPS } from '@/lib/loop-lab/catalog';
-import { CASES, CONTROLLER_CONTENT, PROCESS_CONTENT } from '@/lib/loop-lab/content';
+import type { CaseLink, ControllerContent, ProcessContent } from '@/lib/loop-lab/content';
 import { controllerMeta, defaultController, isAvailable, type ControllerConfig, type ControllerKind, type PidParams } from '@/lib/loop-lab/controllers';
 import { defaultParams, type Params, type ProcessId } from '@/lib/loop-lab/model';
 import { defaultSummary, plantSummary } from '@/lib/loop-lab/plant';
@@ -50,7 +50,7 @@ function StableSlider({ value, min, max, step, label, onChange }: {
   );
 }
 
-export function ProcessReference({ id }: { id: ProcessId }) {
+export function ProcessReference({ id, text, cases }: { id: ProcessId; text: ProcessContent; cases: CaseLink[] }) {
   const proc = getProcess(id);
   const [params, setParams] = useState<Params>(() => defaultExperiment(id).params);
   useEffect(() => {
@@ -63,7 +63,6 @@ export function ProcessReference({ id }: { id: ProcessId }) {
   }), [id, params]);
 
   const [tab, setTab] = useState<'compare' | 'mechanical' | 'control' | 'automation' | 'tests'>('compare');
-  const cases = CASES.filter((c) => c.process === id);
 
   const defaults = useMemo(() => defaultParams(proc), [proc]);
   const now = useMemo(() => plantSummary(proc, params), [proc, params]);
@@ -105,7 +104,7 @@ export function ProcessReference({ id }: { id: ProcessId }) {
 
       <div className="ll-verdict-box">
         <div className="ll-step-num">Verdict: {proc.family === 'pid-wins' ? 'PID is the answer' : 'PID falls short'}</div>
-        <MathText className="ll-prose">{PROCESS_CONTENT[id].verdict}</MathText>
+        <MathText className="ll-prose">{text.verdict}</MathText>
       </div>
 
       <div className="ll-tabs" role="tablist" aria-label="Perspective" style={{ marginTop: '1.5rem' }}>
@@ -117,9 +116,9 @@ export function ProcessReference({ id }: { id: ProcessId }) {
       </div>
       <div className="ll-view ll-flat">
         {tab === 'compare' && <ComparePanel proc={proc} params={exp.params} plantChanges={nChanged} />}
-        {tab === 'mechanical' && <MechanicalView proc={proc} exp={exp} onParams={setParams} />}
-        {tab === 'control' && <ControlView proc={proc} exp={exp} />}
-        {tab === 'automation' && <AutomationView proc={proc} exp={exp} />}
+        {tab === 'mechanical' && <MechanicalView proc={proc} exp={exp} text={text.mechanical} onParams={setParams} />}
+        {tab === 'control' && <ControlView proc={proc} exp={exp} text={text.control} />}
+        {tab === 'automation' && <AutomationView proc={proc} exp={exp} text={text.automation} commissioning={text.commissioning} />}
         {tab === 'tests' && (
           <div>
             <p className="ll-small" style={{ marginBottom: '0.75rem' }}>Every controller on this process runs exactly these scripts, so their scorecards can be compared.</p>
@@ -152,9 +151,8 @@ const DOC_SECTIONS = [
   { id: 'example', label: 'On a process' },
 ];
 
-export function ControllerReference({ kind }: { kind: ControllerKind }) {
+export function ControllerReference({ kind, content: c }: { kind: ControllerKind; content: ControllerContent }) {
   const meta = controllerMeta(kind);
-  const c = CONTROLLER_CONTENT[kind];
   const [procId, setProcId] = useState<ProcessId>(SHOWN_ON[kind] ?? 'flow');
   const proc = getProcess(procId);
   const [ctrl, setCtrl] = useState<ControllerConfig>(() => defaultController(kind, getProcess(SHOWN_ON[kind] ?? 'flow')));

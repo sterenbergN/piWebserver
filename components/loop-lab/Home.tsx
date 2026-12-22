@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
-import { CASES, getCase } from '@/lib/loop-lab/content';
+import type { CaseCard } from '@/lib/loop-lab/content';
 import {
   CONTROLLER_KINDS,
   defaultController,
@@ -17,8 +17,6 @@ import { defaultSummary } from '@/lib/loop-lab/plant';
 import Chart, { fmt } from './Chart';
 import PlantBadges from './PlantBadges';
 import { computeRuns, type RunSet } from './useRuns';
-
-const STARTERS = ['flow-pi', 'tank-schedule', 'hx-cascade-ff'];
 
 type ShowcaseId = 'hx' | 'feeder' | 'tank';
 
@@ -152,7 +150,7 @@ function HeroChart() {
   );
 }
 
-export default function Home() {
+export default function Home({ starters, caseCount }: { starters: CaseCard[]; caseCount: number }) {
   const [procFilter, setProcFilter] = useState<'all' | 'pid-wins' | 'escalation'>('all');
 
   const filteredProcesses = useMemo(() => {
@@ -202,7 +200,7 @@ export default function Home() {
         <Link className="ll-path" href="/loop-lab/cases">
           <div className="ll-path-icon" aria-hidden>📖</div>
           <h2>Worked Case Studies</h2>
-          <p>{CASES.length} step-by-step industrial problems with live simulations and honest engineering verdicts.</p>
+          <p>{caseCount} step-by-step industrial problems with live simulations and honest engineering verdicts.</p>
           <span className="ll-path-go">Explore Cases</span>
         </Link>
         <div className="ll-path">
@@ -335,22 +333,18 @@ export default function Home() {
       <section className="ll-section">
         <div className="ll-section-head">
           <h2>Good places to start</h2>
-          <Link href="/loop-lab/cases">All {CASES.length} case studies →</Link>
+          <Link href="/loop-lab/cases">All {caseCount} case studies →</Link>
         </div>
         <div className="ll-rows">
-          {STARTERS.map((id) => {
-            const c = getCase(id);
-            if (!c) return null;
-            return (
-              <Link key={id} className="ll-row" href={`/loop-lab/cases/${id}`}>
-                <span className="ll-row-mark" aria-hidden>{getProcess(c.process).icon}</span>
-                <span className="ll-row-text">
-                  <strong>{c.title}</strong>
-                  <span>{c.question}</span>
-                </span>
-              </Link>
-            );
-          })}
+          {starters.map((c) => (
+            <Link key={c.id} className="ll-row" href={`/loop-lab/cases/${c.id}`}>
+              <span className="ll-row-mark" aria-hidden>{getProcess(c.process).icon}</span>
+              <span className="ll-row-text">
+                <strong>{c.title}</strong>
+                <span>{c.question}</span>
+              </span>
+            </Link>
+          ))}
         </div>
       </section>
     </div>

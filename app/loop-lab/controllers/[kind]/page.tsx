@@ -21,5 +21,5 @@ export async function generateMetadata({ params }: { params: Promise<{ kind: str
 export default async function ControllerPage({ params }: { params: Promise<{ kind: string }> }) {
   const { kind } = await params;
   if (!isKind(kind)) notFound();
-  return <ControllerReference kind={kind} />;
+  return <ControllerReference kind={kind} content={CONTROLLER_CONTENT[kind]} />;
 }

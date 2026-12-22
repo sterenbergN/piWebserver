@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import { MathText } from '@/components/daily/MathText';
 import { benchLink } from '@/lib/loop-lab/catalog';
-import { CASES, getCase, type CasePreset } from '@/lib/loop-lab/content';
+import type { CaseLink, CasePreset, CaseStudy as Study } from '@/lib/loop-lab/content';
 import { defaultParams, type ProcessDef } from '@/lib/loop-lab/model';
 import { getProcess } from '@/lib/loop-lab/processes';
 import type { Experiment } from '@/lib/loop-lab/setup';
@@ -76,8 +76,7 @@ export function useCurrentSection(ids: string[]) {
   return current;
 }
 
-export default function CaseStudy({ id }: { id: string }) {
-  const study = getCase(id)!;
+export default function CaseStudy({ study, prev, next }: { study: Study; prev?: CaseLink; next?: CaseLink }) {
   const proc = getProcess(study.process);
   // Every distinct setup in the case keeps one colour throughout.
   const seen = new Map<string, CasePreset>();
@@ -85,8 +84,6 @@ export default function CaseStudy({ id }: { id: string }) {
   const allPresets = [...seen.values()];
   const colorOf = (label: string) => PALETTE[Math.max(0, allPresets.findIndex((p) => p.label === label)) % PALETTE.length];
   const baseline = allPresets[0];
-  const at = CASES.findIndex((c) => c.id === id);
-  const prev = CASES[at - 1], next = CASES[at + 1];
   const sectionIds = study.steps.map((_, i) => `step-${i + 1}`);
   const current = useCurrentSection(sectionIds);
 

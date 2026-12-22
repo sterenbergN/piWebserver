@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import CaseStudy from '@/components/loop-lab/CaseStudy';
-import { CASES, getCase } from '@/lib/loop-lab/content';
+import { CASES, caseNeighbours, getCase } from '@/lib/loop-lab/content';
 
 export const dynamicParams = false;
 
@@ -16,6 +16,7 @@ export async function generateMetadata({ params }: { params: Promise<{ id: strin
 
 export default async function CasePage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  if (!getCase(id)) notFound();
-  return <CaseStudy id={id} />;
+  const study = getCase(id);
+  if (!study) notFound();
+  return <CaseStudy study={study} {...caseNeighbours(id)} />;
 }

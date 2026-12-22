@@ -1,8 +1,7 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { MathText, Tex } from '@/components/daily/MathText';
-import { PROCESS_CONTENT } from '@/lib/loop-lab/content';
 import { linearPidAt } from '@/lib/loop-lab/controllers';
 import { exportCode, exportReference, pidCompactParams } from '@/lib/loop-lab/export';
 import { texNum } from './format';
@@ -29,17 +28,20 @@ import { PALETTE } from './Results';
 
 const linspace = (a: number, b: number, n: number) => Array.from({ length: n }, (_, i) => a + ((b - a) * i) / (n - 1));
 
+/** A process's written part. The pages pass it in, so the browser gets one process's text and not all of them;
+ *  on the bench it can still be on its way, and then this is the note that says so. */
+const Prose = ({ children }: { children: ReactNode }) => (typeof children === 'string' ? <MathText className="ll-prose">{children}</MathText> : <>{children}</>);
+
 // ─── Mechanical ─────────────────────────────────────────────────────────────
 
 /** The plant as built. With `onParams`, its settings can be changed here too. */
-export function MechanicalView({ proc, exp, onParams }: { proc: ProcessDef; exp: Experiment; onParams?: (p: Params) => void }) {
+export function MechanicalView({ proc, exp, text, onParams }: { proc: ProcessDef; exp: Experiment; text: ReactNode; onParams?: (p: Params) => void }) {
   const p = useMemo(() => cleanParams(proc, exp.params), [proc, exp.params]);
   const d = useMemo(() => nominalDisturbances(proc), [proc]);
   const s = useMemo(() => findSteady(proc, p, d, proc.nominalPv), [proc, p, d]);
   const plots = useMemo(() => mechanicalPlots(proc, p, d), [proc, p, d]);
-  const content = PROCESS_CONTENT[proc.id];
   return (
-    <MechanicalLayout proc={proc} p={p} d={d} x={steadyState(proc, s)} plots={plots} text={content.mechanical}
+    <MechanicalLayout proc={proc} p={p} d={d} x={steadyState(proc, s)} plots={plots} text={text}
       editor={onParams ? <PlantEditor proc={proc} params={exp.params} onChange={onParams} /> : null} />
   );
 }
@@ -322,7 +324,7 @@ function mechanicalPlots(proc: ProcessDef, p: Params, d: Params): MechPlot[] {
 }
 
 function MechanicalLayout({ proc, p, d, x, plots, text, editor }: {
-  proc: ProcessDef; p: Params; d: Params; x: number[]; plots: MechPlot[]; text: string; editor: React.ReactNode;
+  proc: ProcessDef; p: Params; d: Params; x: number[]; plots: MechPlot[]; text: ReactNode; editor: ReactNode;
 }) {
   return (
     <div>
@@ -331,7 +333,7 @@ function MechanicalLayout({ proc, p, d, x, plots, text, editor }: {
         <p className="ll-small" style={{ textAlign: 'center' }}>At steady state at {fmt(proc.nominalPv, 3)} {proc.pv.unit}, nominal disturbances{editor ? ': it follows your settings' : ''}.</p>
       </div>
       {editor}
-      <div className="ll-card"><MathText className="ll-prose">{text}</MathText></div>
+      <div className="ll-card"><Prose>{text}</Prose></div>
       {plots.map((pl) => (
         <div className="ll-card" key={pl.title}>
           <div className="ll-chart-title">{pl.title}</div>
@@ -385,7 +387,7 @@ const PROBE_LABEL: Record<string, string> = {
   cv2: 'Second controller output', valve2: 'Second valve stem', pv2True: 'Second variable (true)',
 };
 
-export function ControlView({ proc, exp, runs }: { proc: ProcessDef; exp: Experiment; runs?: Run[] }) {
+export function ControlView({ proc, exp, text, runs }: { proc: ProcessDef; exp: Experiment; text: ReactNode; runs?: Run[] }) {
   const p = useMemo(() => cleanParams(proc, exp.params), [proc, exp.params]);
   const [opIndex, setOpIndex] = useState(1);
   const [allPoints, setAllPoints] = useState(true);
@@ -401,7 +403,6 @@ export function ControlView({ proc, exp, runs }: { proc: ProcessDef; exp: Experi
   const plant = pathModel(full, full.C, full.theta);
   const cl = useMemo(() => (here ? closedLoop(here.plant, here.ctrl, here.delay) : null), [here]);
 
-  const content = PROCESS_CONTENT[proc.id];
   const toggleProbe = (k: ProbeKey) => setProbes((ps) => (ps.includes(k) ? ps.filter((x) => x !== k) : [...ps, k]));
   const run = runs?.[Math.min(probeRun, (runs?.length ?? 1) - 1)];
   const long = run && run.scenario.duration > 600;
@@ -491,7 +492,7 @@ export function ControlView({ proc, exp, runs }: { proc: ProcessDef; exp: Experi
       {exp.controller.kind !== 'onoff' && <div className="ll-card"><OperatingPointSteps proc={proc} exp={exp} /></div>}
       {here && here.ctrl.ff.length > 0 && <div className="ll-card"><FeedforwardResponse proc={proc} a={here} /></div>}
 
-      <div className="ll-card"><MathText className="ll-prose">{content.control}</MathText></div>
+      <div className="ll-card"><Prose>{text}</Prose></div>
     </div>
   );
 }
@@ -836,9 +837,8 @@ export function CodeTabs({ proc, exp }: { proc: ProcessDef; exp: Experiment }) {
   );
 }
 
-export function AutomationView({ proc, exp }: { proc: ProcessDef; exp: Experiment }) {
+export function AutomationView({ proc, exp, text, commissioning }: { proc: ProcessDef; exp: Experiment; text: ReactNode; commissioning?: string[] }) {
   const rows = pidCompactParams(proc, exp.controller, exp.params);
-  const content = PROCESS_CONTENT[proc.id];
   const model = cleanParams(proc, exp.params);
   const lin = exp.controller.kind !== 'onoff' ? linearPidAt(proc, exp.controller, model, proc.nominalPv, findSteady(proc, model, nominalDisturbances(proc), proc.nominalPv).valve) : null;
   return (
@@ -847,7 +847,7 @@ export function AutomationView({ proc, exp }: { proc: ProcessDef; exp: Experimen
         <div className="ll-card-head"><h3>P&amp;ID</h3><span className="ll-small">ISA-5.1 tags</span></div>
         <PAndIdFor proc={proc} config={exp.controller} />
       </div>
-      <div className="ll-card"><MathText className="ll-prose">{content.automation}</MathText></div>
+      <div className="ll-card"><Prose>{text}</Prose></div>
       <div className="ll-card">
         <div className="ll-card-head"><h3>Siemens PID_Compact settings</h3><span className="ll-small">for the current controller</span></div>
         {rows ? (
@@ -871,7 +871,7 @@ export function AutomationView({ proc, exp }: { proc: ProcessDef; exp: Experimen
       <div className="ll-card">
         <h3 style={{ fontSize: '1rem', marginBottom: '0.4rem' }}>Commissioning checklist</h3>
         <ul className="ll-list" style={{ listStyle: 'none', paddingLeft: 0 }}>
-          {content.commissioning.map((c) => (
+          {commissioning?.map((c) => (
             <li key={c}><label className="ll-check" style={{ alignItems: 'flex-start' }}><input type="checkbox" style={{ marginTop: '0.25rem' }} /> <span>{c}</span></label></li>
           ))}
         </ul>
