@@ -1,6 +1,8 @@
 'use client';
 
 import { Fragment, useMemo, useState } from 'react';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
 import { rirLabel } from '@/components/workout/SetEditSheet';
 import { calcAverage1RM } from '@/lib/workout/analytics';
 import { exerciseKey } from '@/lib/workout/exercises';
@@ -123,6 +125,16 @@ export default function HistoryTab({ history, lifts, gymNames, canEdit, ownerId,
   // Weeks with any workout (for streak marks), keyed by their Monday.
   const trainedWeeks = useMemo(() => new Set(matches.map((w) => localDayKey(weekStart(new Date(w.timestamp))))), [matches]);
 
+  // A search result points at one workout (#at-…): open it in the list, however far back it is.
+  useSpotlight(history.length > 0, (id) => {
+    const w = history.find((h) => h.id === id);
+    if (!w) return;
+    const start = localDayKey(weekStart(new Date(w.timestamp)));
+    const newer = new Set(history.map((h) => localDayKey(weekStart(new Date(h.timestamp)))).filter((week) => week >= start)).size;
+    setQuery(''); setGym(''); setType(''); setView('list'); setOpen(id);
+    setPages((n) => Math.max(n, Math.ceil(newer / WEEKS_PER_PAGE)));
+  });
+
   const shown = weeks.slice(0, pages * WEEKS_PER_PAGE);
   const shownMonth = month || (matches[0] ? new Date(matches[0].timestamp) : new Date());
 
@@ -132,7 +144,7 @@ export default function HistoryTab({ history, lifts, gymNames, canEdit, ownerId,
     const isOpen = open === id;
     const hr = w.id ? heart[w.id] : undefined;
     return (
-      <div key={id} className={`an-workout${isOpen ? ' is-open' : ''}`}>
+      <div key={id} id={spotId(id)} className={`an-workout${isOpen ? ' is-open' : ''}`}>
         <button type="button" className="an-workout-head" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : id)}>
           <span className="workout-card-text">
             <span className="workout-card-title">{w.isDeload ? '🧘 ' : ''}{typeOf(w)}{w.notes ? ' 📝' : ''}</span>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useSpotlight } from '@/components/useSpotlight';
 import { useSitePopup } from '@/components/SitePopup';
 import HabitCard from '@/components/habits/HabitCard';
 import HabitEditor, { TEMPLATES } from '@/components/habits/HabitEditor';
@@ -58,6 +59,9 @@ export default function HabitsPage() {
     // replaceState is silent; tell the navbar so the tab counts as a place you've been.
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
+
+  // A search result points at one habit (#at-…).
+  useSpotlight(h.mode === 'account' || h.mode === 'device', () => setTab('today'));
 
   // The profile level also counts XP from daily questions, chores and studying.
   const [otherXp, setOtherXp] = useState<{ questions: number; chores: number; study: number; skills: number } | null>(null);

@@ -42,6 +42,13 @@ function rememberedUser() {
 
 const bookInUrl = () => new URLSearchParams(window.location.search).get('book');
 
+/** `at=<page>.<s>.<o>`: a note's place, from a search result. */
+function placeInUrl(): Anchor | null {
+  const [page, s, o] = (new URLSearchParams(window.location.search).get('at') ?? '').split('.').map((n) => (n ? Number(n) : NaN));
+  if (!Number.isFinite(page)) return null;
+  return { page, ...(Number.isFinite(s) ? { s } : {}), ...(Number.isFinite(o) ? { o } : {}) };
+}
+
 export default function ReaderApp() {
   const [phase, setPhase] = useState<Phase>('starting');
   const [books, setBooks] = useState<BookMeta[]>([]);
@@ -99,7 +106,12 @@ export default function ReaderApp() {
   useEffect(() => {
     setSettings(loadSettings());
     const fromUrl = bookInUrl();
-    if (fromUrl) setOpen({ id: fromUrl, at: null });
+    if (fromUrl) {
+      const at = placeInUrl();
+      setOpen((open) => (open?.id === fromUrl ? open : { id: fromUrl, at }));
+      // Only the first time: after that a refresh goes to where you've read to.
+      if (at) window.history.replaceState(null, '', `/reader?book=${encodeURIComponent(fromUrl)}`);
+    }
     void refresh();
     void prepareOffline().catch(() => {});
 

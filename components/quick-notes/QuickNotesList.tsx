@@ -1,16 +1,26 @@
 'use client';
 
 import Link from 'next/link';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
+import dynamic from 'next/dynamic';
 import { useEffect, useRef, useState } from 'react';
-import { doneNotes, MAX_NOTE_LENGTH, noteAge, openNotes, type QuickNote } from '@/lib/quick-notes/quick-notes';
+import { doneNotes, MAX_NOTE_LENGTH, noteAge, openNotes, type BecameKind, type QuickNote } from '@/lib/quick-notes/quick-notes';
 import { herePage, type useQuickNotes } from './useQuickNotes';
+import { oneLine, turnOf } from '@/lib/quick-notes/turn-into';
+import { habitFrom, turnInto, type Turned } from './turnInto';
+import TurnMenu from './TurnMenu';
 import './quick-notes.css';
+
+// The habit editor and its styles, only once a note is turned into a habit.
+const HabitFromNote = dynamic(() => import('./HabitFromNote'), { ssr: false });
 
 type Notes = ReturnType<typeof useQuickNotes>;
 
 /**
  * Open notes newest first, each a tap to check off or clear; the checked-off
  * ones folded underneath with one button to clear them all. Clearing can be undone.
+ * Each can be turned into a chore, a grocery item and so on, which checks it off.
  */
 export default function QuickNotesList({ notes, limit, editable = false, showDone = true, onNavigate, empty }: {
   notes: Notes;
@@ -26,10 +36,18 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
   const [undo, setUndo] = useState<{ text: string; notes: QuickNote[] } | null>(null);
   const [doneOpen, setDoneOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
+  const [turning, setTurning] = useState<string | null>(null);
+  const [turned, setTurned] = useState<{ note: QuickNote; result: Turned } | null>(null);
+  const [problem, setProblem] = useState('');
+  const [habitNote, setHabitNote] = useState<QuickNote | null>(null);
+  const said = useRef<HTMLParagraphElement>(null);
   const open = openNotes(notes.data);
   const done = doneNotes(notes.data);
   const shown = limit ? open.slice(0, limit) : open;
   const now = new Date();
+
+  // On the notes' own page, a search result points at one note (#at-…), checked off or not.
+  useSpotlight(editable && notes.status === 'ready', (id) => { if (done.some((n) => n.id === id)) setDoneOpen(true); });
 
   useEffect(() => {
     if (!undo) return;
@@ -37,8 +55,47 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
     return () => clearTimeout(t);
   }, [undo]);
 
+  // The note leaves the list when it's turned into something, and focus with it: carry on from what's said about it.
+  useEffect(() => { if (turned) said.current?.focus(); }, [turned]);
+
+  /** Make it first, then check the note off: when making it fails, the note is as it was. */
+  const turn = async (note: QuickNote, make: () => Promise<Turned>) => {
+    if (turning) return;
+    setTurning(note.id);
+    setProblem('');
+    setTurned(null);
+    setUndo(null);
+    try {
+      const result = await make();
+      setTurned({ note, result });
+      if (!await notes.dispatch({ type: 'became', id: note.id, became: { kind: result.kind, path: result.path } })) setProblem('It was added, but the note couldn’t be checked off.');
+    } catch (error) {
+      setProblem(`Your note is still here. ${error instanceof Error && error.message ? error.message : 'That didn’t work. Try again.'}`);
+    }
+    setTurning(null);
+  };
+  const pick = (note: QuickNote, kind: BecameKind) => {
+    if (kind === 'habit') setHabitNote(note);
+    else void turn(note, () => turnInto(kind, note));
+  };
+  const turnBack = async () => {
+    if (!turned || turning) return;
+    const { note, result } = turned;
+    setTurning(note.id);
+    setTurned(null);
+    // The note comes back whatever happens to what it became.
+    await notes.dispatch({ type: 'done', ids: [note.id], done: false });
+    try {
+      await result.remove?.();
+    } catch (error) {
+      setProblem(`The note is back, but it’s still ${turnOf(result.kind).now} too. ${error instanceof Error ? error.message : ''}`);
+    }
+    setTurning(null);
+  };
+
   const clear = (list: QuickNote[], text: string) => {
     if (!list.length) return;
+    setTurned(null);
     setUndo({ text, notes: list.map((n) => ({ ...n })) });
     void notes.dispatch({ type: 'remove', ids: list.map((n) => n.id) });
   };
@@ -49,7 +106,7 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
   };
 
   const row = (note: QuickNote) => (
-    <li key={note.id} className={`qn-row${note.doneAt ? ' is-done' : ''}`}>
+    <li key={note.id} id={editable ? spotId(note.id) : undefined} className={`qn-row${note.doneAt ? ' is-done' : ''}`}>
       <input type="checkbox" className="qn-check" checked={!!note.doneAt} aria-label={note.doneAt ? `Uncheck “${note.text}”` : `Check off “${note.text}”`}
         onChange={(e) => void notes.dispatch({ type: 'done', ids: [note.id], done: e.target.checked })} />
       <div className="qn-body">
@@ -65,11 +122,13 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
         )}
         <small className="qn-meta">
           <time dateTime={note.createdAt} title={new Date(note.createdAt).toLocaleString()}>{noteAge(note.createdAt, now)}</time>
+          {note.became && <> · <Link href={note.became.path} onClick={onNavigate}>{turnOf(note.became.kind).icon} Now {turnOf(note.became.kind).now}</Link></>}
           {note.from && (
             <> · <Link href={note.from.path} onClick={onNavigate}>{note.from.title || note.from.path}</Link></>
           )}
         </small>
       </div>
+      {!note.doneAt && <TurnMenu note={note} busy={turning === note.id} onPick={(kind) => pick(note, kind)} />}
       <button type="button" className="qn-clear" aria-label={`Clear “${note.text}”`} title="Clear" onClick={() => clear([note], 'Cleared a note')}>×</button>
     </li>
   );
@@ -78,6 +137,20 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
     <div className="qn-list">
       {notes.error && (
         <p className="qn-alert" role="alert">{notes.error} <button type="button" className="qn-link" onClick={notes.clearError}>OK</button></p>
+      )}
+      {problem && (
+        <p className="qn-alert" role="alert">{problem} <button type="button" className="qn-link" onClick={() => setProblem('')}>OK</button></p>
+      )}
+      {turned && (
+        <p ref={said} className="qn-undo qn-turned" role="status" tabIndex={-1}>
+          <span><span aria-hidden>{turnOf(turned.result.kind).icon}</span> {turned.result.text}</span>
+          <Link href={turned.result.path} onClick={onNavigate}>Open it</Link>
+          <button type="button" className="qn-link" onClick={() => void turnBack()}>Undo</button>
+          <button type="button" className="qn-link" aria-label="Hide this message" onClick={() => setTurned(null)}>OK</button>
+        </p>
+      )}
+      {habitNote && (
+        <HabitFromNote name={oneLine(habitNote.text, 60)} onClose={() => setHabitNote(null)} onSave={(habit) => void turn(habitNote, () => habitFrom(habit))} />
       )}
       {undo && (
         <p className="qn-undo" role="status">{undo.text} <button type="button" className="qn-link" onClick={restore}>Undo</button></p>

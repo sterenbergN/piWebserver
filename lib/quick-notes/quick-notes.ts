@@ -16,13 +16,20 @@ export type QuickNote = {
   doneAt?: string;
   /** The page it was written on. */
   from?: { path: string; title?: string };
+  /** What it was turned into, and where that is. Only on a checked-off note. */
+  became?: { kind: BecameKind; path: string };
 };
+
+export const BECAME_KINDS = ['chore', 'grocery', 'lookup', 'worklog', 'habit'] as const;
+export type BecameKind = (typeof BECAME_KINDS)[number];
 
 export type QuickNotesData = { notes: QuickNote[] };
 
 export type QuickNoteAction =
   | { type: 'add'; text: string; id?: string; from?: { path?: unknown; title?: unknown } }
   | { type: 'done'; ids: string[]; done: boolean }
+  /** Checked off because it's something else now (a chore, a grocery item…). */
+  | { type: 'became'; id: string; became: { kind?: unknown; path?: unknown } }
   | { type: 'edit'; id: string; text: string }
   | { type: 'remove'; ids: string[] }
   | { type: 'clear-done' }
@@ -52,6 +59,12 @@ function cleanFrom(value: unknown): QuickNote['from'] {
   return cleanTitle ? { path, title: cleanTitle } : { path };
 }
 
+function cleanBecame(value: unknown): QuickNote['became'] {
+  const kind = BECAME_KINDS.find((k) => k === (value as { kind?: unknown } | null)?.kind);
+  const path = cleanFrom(value)?.path;
+  return kind && path ? { kind, path } : undefined;
+}
+
 function cleanNote(value: unknown): QuickNote | null {
   if (!value || typeof value !== 'object') return null;
   const raw = value as Record<string, unknown>;
@@ -63,6 +76,8 @@ function cleanNote(value: unknown): QuickNote | null {
   if (doneAt) note.doneAt = doneAt;
   const from = cleanFrom(raw.from);
   if (from) note.from = from;
+  const became = doneAt && cleanBecame(raw.became);
+  if (became) note.became = became;
   return note;
 }
 
@@ -125,8 +140,17 @@ export function applyQuickNoteAction(data: QuickNotesData, action: QuickNoteActi
       for (const note of data.notes) {
         if (!ids.has(note.id)) continue;
         if (action.done) note.doneAt ??= at;
-        else delete note.doneAt;
+        else { delete note.doneAt; delete note.became; }
       }
+      return undefined;
+    }
+    case 'became': {
+      const note = data.notes.find((n) => n.id === action.id);
+      if (!note) throw new QuickNoteInputError('That note isn’t there any more.');
+      const became = cleanBecame(action.became);
+      if (!became) throw new QuickNoteInputError('Unknown change.');
+      note.became = became;
+      note.doneAt ??= at;
       return undefined;
     }
     case 'edit': {

@@ -1,58 +1,96 @@
 // Site-wide search over published content. Pure scoring so it's testable; the
-// API route gathers the documents from disk.
+// API routes gather the documents from disk: api/search what anyone may see, and
+// api/search/mine a signed-in person's own things (lib/search-mine.ts).
 
-export type SearchDoc = {
-  kind: 'post' | 'album' | 'photo' | 'document' | 'project' | 'page';
+import { findInText } from './notes/search';
+
+export type PublicKind = 'post' | 'album' | 'photo' | 'document' | 'project' | 'page';
+
+export type SearchDoc<K extends string = PublicKind> = {
+  kind: K;
   title: string;
   url: string;
   /** Short line shown under the title. */
   subtitle?: string;
   /** Extra searchable text that isn't shown (e.g. a post's markdown). */
   body?: string;
+  /** When it's from (sorts as text): between equal matches, the latest comes first. */
+  at?: string;
+  /** The body was read from handwriting, so a word that's nearly right counts too. */
+  loose?: boolean;
 };
 
-export type SearchHit = SearchDoc & { score: number; snippet?: string };
+export type SearchHit<K extends string = PublicKind> = Omit<SearchDoc<K>, 'body' | 'loose' | 'at'> & { score: number; snippet?: string };
 
-const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
+const norm = (s: string) => s.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g, '');
 
-/** A short excerpt of `text` around the first match of any term. */
-function snippet(text: string, terms: string[]) {
-  const lower = norm(text);
-  const at = Math.min(...terms.map((t) => lower.indexOf(t)).filter((i) => i >= 0));
-  if (!Number.isFinite(at)) return undefined;
+// Searched text in its plain form, kept for as long as the document is: working it
+// out again for every letter typed is most of the cost of a search on the Pi.
+type Plain = { title: string; subtitle: string; body: string };
+const plainOf = new WeakMap<object, Plain>();
+function plain(doc: SearchDoc<string>): Plain {
+  let held = plainOf.get(doc);
+  if (!held) {
+    held = { title: norm(doc.title), subtitle: norm(doc.subtitle || ''), body: norm(doc.body || '') };
+    plainOf.set(doc, held);
+  }
+  return held;
+}
+
+/** A short excerpt of `text` around where a match starts. */
+function excerpt(text: string, at: number) {
   const start = Math.max(0, at - 40);
-  const clean = text.slice(start, at + 100).replace(/[#*_`>\[\]()!]/g, '').replace(/\s+/g, ' ').trim();
-  return `${start > 0 ? '…' : ''}${clean}…`;
+  const end = Math.min(text.length, at + 100);
+  const clean = text.slice(start, end).replace(/[#*_`>\[\]()!]/g, '').replace(/\s+/g, ' ').trim();
+  return `${start > 0 ? '…' : ''}${clean}${end < text.length ? '…' : ''}`;
 }
 
 /**
  * Rank documents for a query: every term must appear somewhere; matches in
  * the title count most, then the subtitle, then the body.
  */
-export function searchDocs(docs: SearchDoc[], query: string, limit = 20): SearchHit[] {
+export function searchDocs<K extends string = PublicKind>(docs: SearchDoc<K>[], query: string, limit = 20): SearchHit<K>[] {
   const terms = norm(query).split(/\s+/).filter((t) => t.length > 0).slice(0, 8);
   if (terms.length === 0) return [];
-  const hits: SearchHit[] = [];
+  const hits: { hit: SearchHit<K>; at: string }[] = [];
   for (const doc of docs) {
-    const title = norm(doc.title);
-    const subtitle = norm(doc.subtitle || '');
-    const body = norm(doc.body || '');
+    const { title, subtitle, body } = plain(doc);
     let score = 0;
     let all = true;
+    let inBodyAt = -1;
     for (const term of terms) {
       const inTitle = title.includes(term);
       const inSub = subtitle.includes(term);
-      const inBody = body.includes(term);
-      if (!inTitle && !inSub && !inBody) { all = false; break; }
-      score += (inTitle ? 10 : 0) + (inSub ? 4 : 0) + (inBody ? 1 : 0);
+      let bodyAt = body.indexOf(term);
+      if (!inTitle && !inSub && bodyAt < 0 && doc.loose) bodyAt = findInText(body, term, true)?.[0] ?? -1;
+      if (!inTitle && !inSub && bodyAt < 0) { all = false; break; }
+      if (bodyAt >= 0 && (inBodyAt < 0 || bodyAt < inBodyAt)) inBodyAt = bodyAt;
+      score += (inTitle ? 10 : 0) + (inSub ? 4 : 0) + (bodyAt >= 0 ? 1 : 0);
       if (title.startsWith(term)) score += 3;
     }
     if (!all) continue;
     if (doc.kind === 'post' || doc.kind === 'project') score += 1;
     const inTitleOnly = terms.every((t) => title.includes(t));
-    hits.push({ ...doc, score, snippet: !inTitleOnly && doc.body ? snippet(doc.body, terms) : undefined });
+    const { body: text, loose: _loose, at, ...shown } = doc;
+    hits.push({ hit: { ...shown, score, snippet: !inTitleOnly && text && inBodyAt >= 0 ? excerpt(text, inBodyAt) : undefined }, at: at ?? '' });
   }
-  return hits.sort((a, b) => b.score - a.score || a.title.localeCompare(b.title)).slice(0, limit);
+  return hits
+    .sort((a, b) => b.hit.score - a.hit.score || b.at.localeCompare(a.at) || a.hit.title.localeCompare(b.hit.title))
+    .slice(0, limit).map((h) => h.hit);
+}
+
+export type HitGroup<K extends string> = { kind: K; hits: SearchHit<K>[]; /** How many matched, shown or not. */ total: number };
+
+/** The same results a kind at a time, the kind with the best match first, a few of each. */
+export function groupHits<K extends string>(hits: SearchHit<K>[], each = 5): HitGroup<K>[] {
+  const groups = new Map<K, HitGroup<K>>();
+  for (const hit of hits) {
+    const group = groups.get(hit.kind) ?? { kind: hit.kind, hits: [], total: 0 };
+    group.total++;
+    if (group.hits.length < each) group.hits.push(hit);
+    groups.set(hit.kind, group);
+  }
+  return [...groups.values()];
 }
 
 /** Static pages worth finding by name. */
@@ -117,5 +155,6 @@ export const SITE_PAGES: SearchDoc[] = [
   { kind: 'page', title: 'Movie picker', url: '/tools#movies', subtitle: 'Tools', body: 'film watch random' },
   { kind: 'page', title: 'Restaurant finder', url: '/tools#food', subtitle: 'Tools', body: 'food eat dinner' },
   { kind: 'page', title: 'Golf & disc golf', url: '/golf', subtitle: 'Score rounds, measure shots with GPS, see your stats', body: 'golf disc golf scorecard handicap gps distance basket lost disc' },
+  { kind: 'page', title: 'File converter', url: '/tools#convert', subtitle: 'Tools: PDFs, photos, audio and Office files', body: 'convert pdf png jpg heic webp mp3 mp4 docx pptx zip' },
   { kind: 'page', title: 'System stats', url: '/stats', subtitle: 'Raspberry Pi temperature, memory and storage', body: 'server pi cpu' },
 ];

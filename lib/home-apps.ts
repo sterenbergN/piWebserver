@@ -1,5 +1,5 @@
 import type { Metadata } from 'next';
-import { navGroups } from '@/components/nav-links';
+import { DESK_COLOR, navGroups } from '@/components/nav-links';
 
 // Every section of the site can go on a phone's home screen as its own app, opening
 // straight to that section, not to the site's main app (app/manifest.ts, which opens on
@@ -20,6 +20,8 @@ const MAIN_APP = new Set(['/']);
 const ROOM_HEX: Record<string, string> = {
   'var(--habit-1)': '#3987e5', 'var(--habit-2)': '#d95926', 'var(--habit-3)': '#199e70', 'var(--habit-4)': '#c98500',
   'var(--habit-5)': '#d55181', 'var(--habit-6)': '#008300', 'var(--habit-7)': '#9085e9', 'var(--habit-8)': '#e66767',
+  // The Desk's pages moved out of My day, and their icons stay as they're already installed.
+  [DESK_COLOR]: '#c98500',
 };
 
 export const HOME_APPS: HomeApp[] = [

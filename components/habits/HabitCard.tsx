@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
+import { spotId } from '@/lib/search-mine-kinds';
 import { isDone, type Habit } from '@/lib/habits/habits';
 import { XP } from '@/lib/habits/stats';
 
@@ -100,7 +101,7 @@ export default function HabitCard({ habit, value = 0, meta, onSet, disabled }: P
   };
 
   return (
-    <div className={`hb-card${done ? ' is-done' : ''}${slipped ? ' is-slipped' : ''}`} style={habitColor(habit)}>
+    <div id={spotId(habit.id)} className={`hb-card${done ? ' is-done' : ''}${slipped ? ' is-slipped' : ''}`} style={habitColor(habit)}>
       {/* Keyed by the burst so the pop replays on every completion. */}
       <span key={burst} className={`hb-emoji${burst ? ' is-popped' : ''}`} aria-hidden>{habit.emoji}</span>
       <div className="hb-card-text">

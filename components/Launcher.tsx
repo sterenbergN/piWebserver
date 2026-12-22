@@ -9,12 +9,14 @@ import { addGroceryItem } from '@/lib/recipes/grocery-client';
 import { evaluate, formatCalcValue, type AngleMode } from '@/lib/daily/expr';
 import { allPlaces, matchNavItems, orderRooms, type NavGroup } from './nav-links';
 import { loadNavInfo, type NavInfo } from './nav-badges';
-import { Door, ExploreMeter, RoomGrid, type RoomContext } from './Rooms';
-import { useFoundPlaces, useRecentPages } from './useNavPins';
+import MineHits, { openMine, useMineHits } from './MineHits';
+import { Door, ExploreMeter, PlaceIcon, RoomGrid, type RoomContext } from './Rooms';
+import { readVisits, useFoundPlaces, useRecentPages } from './useNavPins';
 import QuickNotesList from './quick-notes/QuickNotesList';
 import { herePage, useQuickNotes } from './quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
 import { KEYS_COMMAND } from '@/lib/shortcuts';
+import { usualPlaces } from '@/lib/nav-usage';
 import './launcher.css';
 
 // Only fetched when someone asks for the key, so the panel itself stays quick to open.
@@ -40,7 +42,7 @@ const NOTE_CMD = /^(?:\/(?:note|notes|n|jot)|jot)(?:\s+([\s\S]*))?$/i;
 const QUESTION_START = /^(who|what|whats|what's|when|where|why|how|which|is|are|can|could|should|would|does|do|did|will)\b/i;
 
 const MODES: { id: Mode; icon: string; label: string; placeholder: string }[] = [
-  { id: 'find', icon: '🔍', label: 'Find', placeholder: 'Jump to a page or search the site' },
+  { id: 'find', icon: '🔍', label: 'Find', placeholder: 'Find a page, or anything of yours' },
   { id: 'ask', icon: '❓', label: 'Ask a question', placeholder: 'What do you want to look up later?' },
   { id: 'list', icon: '🛒', label: 'Grocery list', placeholder: 'An item for the list, e.g. 2 lemons' },
   { id: 'note', icon: '🗒️', label: 'Quick note', placeholder: 'Jot something down…' },
@@ -102,8 +104,15 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
   const byHref = (href: string) => items.find((i) => i.href === href);
   // A visitor's pins are only the defaults, which the rooms already show.
   const pinnedItems = signedIn ? pins.flatMap((href) => byHref(href) ?? []) : [];
+  // Worked out once as the panel opens (it only ever loads in the browser), so nothing moves while you're choosing.
+  const [usual] = useState(() => usualPlaces(readVisits(), Date.now(), (href) => {
+    const place = byHref(href);
+    return !!place && href !== current && (signedIn || !place.account);
+  }));
+  const usualItems = usual.flatMap((href) => byHref(href) ?? []);
   const recentItems = recent.flatMap((href) => (href !== current && !pinnedItems.some((p) => p.href === href) ? byHref(href) ?? [] : [])).slice(0, 4);
-  const shortcuts = [...pinnedItems, ...recentItems];
+  // What's already in the usual row isn't said twice.
+  const shortcuts = [...pinnedItems, ...recentItems].filter((item) => !usual.includes(item.href));
   const ctx: RoomContext = { signedIn, studyFirst, found, info, pins, togglePin, editing, current, onFollow, onLeave: onClose };
   const pageHits = useMemo(() => matchNavItems(items, q), [items, q]);
   const pageUrls = new Set(pageHits.map((i) => i.href));
@@ -118,9 +127,12 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
   // In Find these are only offers, which switch modes when picked.
   const groceryOffer = ADD_PREFIX.test(q) ? q.replace(ADD_PREFIX, '').trim() : '';
   const looksLikeQuestion = signedIn && (/\?$/.test(q) || QUESTION_START.test(q));
+  const command = !!calcMatch || !!noteMatch || keysMatch;
+  const mine = useMineHits(q, signedIn && finding && !command);
   const modes = MODES.filter((m) => (m.id !== 'ask' && m.id !== 'note') || signedIn);
   const modeInfo = MODES.find((m) => m.id === mode)!;
   const subjectId = typeof window === 'undefined' ? undefined : subjectHere();
+  const nothing = pageHits.length + contentHits.length + mine.groups.length === 0;
   // "Skills · Site name" → "Skills".
   const askedOn = typeof document === 'undefined' ? '' : document.title.split(/\s[|·–-]\s/)[0].trim();
 
@@ -298,12 +310,16 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
     }
     // Find: open the best match. A question opens the question box (it isn't saved
     // until Enter there); anything else with no match does nothing.
-    const url = pageHits[0]?.href ?? contentHits[0]?.url;
+    const page = pageHits[0]?.href;
+    const own = mine.q === q ? mine.groups[0]?.hits[0]?.url : undefined;
+    const url = page ?? contentHits[0]?.url;
     if (signedIn && /\?$/.test(q)) switchTo('ask');
+    else if (!page && own) openOwn(own);
     else if (url) { onClose(); router.push(url); }
     else if (looksLikeQuestion) switchTo('ask');
   };
 
+  const openOwn = (url: string) => { onClose(); openMine(url, router.push); };
   const jumpTo = (id: string) => panelRef.current?.querySelector(`[data-room="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   const openCalculator = (expression = '') => {
     onClose();
@@ -337,7 +353,7 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
         <div className={`lc-search is-${mode}`}>
           <span aria-hidden>{modeInfo.icon}</span>
           <input ref={inputRef} value={query} onChange={(e) => onType(e.target.value)} onKeyDown={onInputKey}
-            placeholder={modeInfo.placeholder} aria-label={modeInfo.label} enterKeyHint={finding ? 'go' : 'done'} maxLength={finding ? undefined : mode === 'note' ? 2000 : 500} />
+            placeholder={finding && !signedIn ? 'Jump to a page or search the site' : modeInfo.placeholder} aria-label={modeInfo.label} enterKeyHint={finding ? 'go' : 'done'} maxLength={finding ? undefined : mode === 'note' ? 2000 : 500} />
           <button type="button" className="lc-close" onClick={onClose} aria-label="Close">Esc</button>
         </div>
         <div className="lc-modes" role="group" aria-label="What the box does">
@@ -452,6 +468,7 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
                   <ul className="rm-doors lc-hits">{pageHits.map((item) => <Door key={item.href} item={item} ctx={ctx} />)}</ul>
                 </section>
               )}
+              {mine.groups.length > 0 && <MineHits groups={mine.groups} onOpen={openOwn} />}
               {contentHits.length > 0 && (
                 <section aria-label="On the site">
                   <h2>On the site</h2>
@@ -467,10 +484,11 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
                   ))}
                 </section>
               )}
-              {!calcMatch && !noteMatch && !keysMatch && (
+              {mine.failed && !mine.waiting && <p className="lc-none" role="status">Couldn’t look through your own things just now.</p>}
+              {!command && (
                 <section aria-label="Actions">
-                  {pageHits.length + contentHits.length === 0 && <p className="lc-none">Nothing on the site matches “{q}”.</p>}
-                  {!looksLikeQuestion && pageHits.length + contentHits.length === 0 && askOffer}
+                  {nothing && <p className="lc-none" role="status">{mine.waiting ? 'Looking through your things…' : `Nothing${signedIn ? ' of yours or' : ''} on the site matches “${q}”.`}</p>}
+                  {!looksLikeQuestion && nothing && askOffer}
                   {listOffer}
                 </section>
               )}
@@ -491,6 +509,14 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
                   </button>
                 ))}
               </div>
+              {usualItems.length > 0 && (
+                <section className="lc-usual" aria-label="Your usual">
+                  <h2>Your usual</h2>
+                  <ul className="rm-icons">
+                    {usualItems.map((item) => <PlaceIcon key={item.href} item={item} ctx={ctx} />)}
+                  </ul>
+                </section>
+              )}
               {shortcuts.length > 0 && (
                 <section className="lc-chips" aria-label="Your shortcuts">
                   {shortcuts.map((item) => (

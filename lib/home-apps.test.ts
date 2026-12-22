@@ -44,3 +44,7 @@ test('the workout tracker installs as itself, not as the home page', () => {
   assert.equal(manifest.start_url, '/workout');
   assert.equal(manifest.scope, '/workout');
 });
+
+test('pages that moved to the Desk keep the icon colour already on people’s home screens', () => {
+  for (const slug of ['skills', 'worklog', 'wishlist']) assert.equal(homeApp(slug)!.color, '#c98500', slug);
+});

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { countVisit, readUsage } from '@/lib/nav-usage';
 import { defaultPins } from './nav-links';
 
 // The pages you've pinned (on this device), shown in the header and the phone
@@ -10,6 +11,7 @@ import { defaultPins } from './nav-links';
 const PINS_KEY = 'nav:pins';
 const RECENT_KEY = 'nav:recent';
 const FOUND_KEY = 'nav:found';
+const VISITS_KEY = 'nav:visits';
 const RECENT_KEPT = 6;
 
 const listeners = new Set<() => void>();
@@ -76,3 +78,14 @@ export function rememberPage(href: string) {
   if (current[0] === href) return;
   write(RECENT_KEY, [href, ...current.filter((p) => p !== href)].slice(0, RECENT_KEPT));
 }
+
+/** Count a visit to a place, for "Your usual" in the Explore panel. Stays on this device. */
+export function countPlace(href: string, now = Date.now()) {
+  const before = readUsage(read(VISITS_KEY));
+  const after = countVisit(before, href, now);
+  if (after === before) return;
+  try { localStorage.setItem(VISITS_KEY, JSON.stringify(after)); } catch { /* storage blocked: no usual row */ }
+}
+
+/** The counts as they are now: read once when the panel opens, so the row never moves under a finger. */
+export const readVisits = () => readUsage(read(VISITS_KEY));

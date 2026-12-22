@@ -65,6 +65,9 @@ const PARTY_GAMES: NavItem[] = ([
   ['herd-mentality', 'Flock Together', '🦆', 'Think like the crowd'],
 ] as const).map(([id, label, icon, blurb]) => ({ href: `/party?tab=host&guide=${id}`, label, icon, blurb, keywords: 'party rules how to play' }));
 
+/** Between the blue and the green: the eight habit colours each have a room already. */
+export const DESK_COLOR = 'color-mix(in srgb, var(--habit-1) 45%, var(--habit-3))';
+
 export function navGroups(isAdmin: boolean): NavGroup[] {
   return [
     {
@@ -78,16 +81,10 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       items: [
         { href: '/today', label: 'Today', icon: '☀️', blurb: 'Everything for today, in one place', keywords: 'dashboard home day' },
         { href: '/daily', label: 'Questions', icon: '🧠', blurb: 'The engineering question of the day', keywords: 'quiz practice streak' },
-        { href: '/skills', label: 'Skills', icon: '🎯', blurb: 'What you know, what you’re learning, and where you’re the expert', keywords: 'learn subjects sme expertise mastery books courses projects plan review spaced repetition skill board', account: true },
         { href: '/habits', label: 'Habits', icon: '✅', blurb: 'Keep your streaks going', keywords: 'routine tracker' },
         { href: '/chores', label: 'Chores', icon: '🧹', blurb: 'What’s due at home', keywords: 'cleaning household tasks' },
         { href: '/journal', label: 'Journal', icon: '📓', blurb: 'A private place to write', keywords: 'diary mood writing', account: true },
-        // Not account-only: with no account it's still where the Library is read.
-        { href: '/reader', label: 'Reader', icon: '📖', blurb: 'The Library, and your own books and notes, with or without a connection', keywords: 'ebook epub pdf kindle reading annotate highlight offline library documents manuals papers audiobook' },
-        { href: '/notes', label: 'Notes', icon: '✏️', blurb: 'Notebooks you write in, with or without a connection', keywords: 'goodnotes notability handwriting pencil notebook pdf annotate lecture recording offline', account: true },
-        { href: '/worklog', label: 'Work log', icon: '🗂️', short: 'Log', blurb: 'A handwritten to-do list and log of your work day, read as text', keywords: 'work log worklog todo to-do timesheet standup diary daily log time tracking handwriting pencil', account: true },
         { href: '/quick-notes', label: 'Quick notes', icon: '🗒️', short: 'Jots', blurb: 'Jot things down from any page, check them off later', keywords: 'todo to-do reminder jot memo inbox scratch list remember learned til', account: true },
-        { href: '/wishlist', label: 'Wishlist', icon: '🎁', blurb: 'Things you’d love, to share for birthdays and Christmas', keywords: 'gifts gift ideas christmas birthday amazon wants presents share', account: true },
         { href: '/daily/leaderboard', label: 'Leaderboard', icon: '🏆', short: 'Ranks', blurb: 'How everyone’s doing', keywords: 'scores xp' },
       ],
       corners: [{
@@ -98,10 +95,32 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
           { href: '/daily#practice', label: 'Practice', icon: '🎲', blurb: 'Questions any time, by topic', keywords: 'quiz' },
           { href: '/daily#archive', label: 'Past questions', icon: '🗂️', blurb: 'Every day so far', keywords: 'archive' },
           { href: '/daily#stats', label: 'Question stats', icon: '📈', blurb: 'How you’re doing by topic' },
-          { href: '/skills/review', label: 'Skills review', icon: '🔁', blurb: 'Questions due across your subjects', keywords: 'test me quiz spaced repetition', account: true },
           { href: '/chores#garden', label: 'Chore garden', icon: '🪴', blurb: 'Every chore grows a plant', keywords: 'plants' },
           { href: '/chores#home', label: 'Household', icon: '🏠', blurb: 'Share chores, meals and groceries', keywords: 'invite family share' },
           { href: '/journal/posts', label: 'Private posts', icon: '🔏', blurb: 'Longer pieces, just for you', keywords: 'writing', account: true },
+        ],
+      }],
+    },
+    {
+      // What you sit down to: writing, reading and learning, each its own full page.
+      id: 'desk',
+      label: 'Desk',
+      icon: '🖋️',
+      question: 'Sitting down to write, read or learn?',
+      color: DESK_COLOR,
+      bar: true,
+      items: [
+        { href: '/notes', label: 'Notes', icon: '✏️', blurb: 'Notebooks you write in, with or without a connection', keywords: 'goodnotes notability handwriting pencil notebook pdf annotate lecture recording offline', account: true },
+        { href: '/worklog', label: 'Work log', icon: '🗂️', short: 'Log', blurb: 'A handwritten to-do list and log of your work day, read as text', keywords: 'work log worklog todo to-do timesheet standup diary daily log time tracking handwriting pencil', account: true },
+        // Not account-only: with no account it's still where the Library is read.
+        { href: '/reader', label: 'Reader', icon: '📖', blurb: 'The Library, and your own books and notes, with or without a connection', keywords: 'ebook epub pdf kindle reading annotate highlight offline library documents manuals papers audiobook' },
+        { href: '/skills', label: 'Skills', icon: '🎯', blurb: 'What you know, what you’re learning, and where you’re the expert', keywords: 'learn subjects sme expertise mastery books courses projects plan review spaced repetition skill board', account: true },
+        { href: '/wishlist', label: 'Wishlist', icon: '🎁', blurb: 'Things you’d love, to share for birthdays and Christmas', keywords: 'gifts gift ideas christmas birthday amazon wants presents share', account: true },
+      ],
+      corners: [{
+        label: 'Tucked inside',
+        items: [
+          { href: '/skills/review', label: 'Skills review', icon: '🔁', blurb: 'Questions due across your subjects', keywords: 'test me quiz spaced repetition', account: true },
         ],
       }],
     },
@@ -196,6 +215,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       items: [
         { href: '/loop-lab', label: 'Loop Lab', icon: '🎛️', blurb: 'Try control strategies on live processes', keywords: 'pid tuning control plc' },
         { href: '/tools#calculators', label: 'Calculators', icon: '🧮', blurb: 'Units and engineering sums', keywords: 'convert units' },
+        { href: '/tools#convert', label: 'File converter', icon: '🔄', short: 'Convert', blurb: 'PDFs, photos, audio, Office files: no sketchy websites', keywords: 'convert pdf png jpg jpeg heic webp ico mp3 mp4 gif docx pptx powerpoint word excel csv json zip unzip merge split rotate' },
         { href: '/stats', label: 'Pi stats', icon: '📊', short: 'Stats', blurb: 'The Raspberry Pi running all this, live', keywords: 'server raspberry cpu memory' },
         { href: '/stats/history', label: 'Site history', icon: '🕰️', short: 'History', blurb: 'How this site was built, commit by commit', keywords: 'git commits timeline changelog changes wayback checkpoints' },
         ...(isAdmin ? [{ href: '/admin', label: 'Admin', icon: '🔧', blurb: 'Backups, updates and content', keywords: 'settings backup' }] : []),
@@ -217,7 +237,6 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
         { href: '/golf', label: 'Golf & disc golf', icon: '⛳', short: 'Golf', blurb: 'Score rounds, measure shots, see your numbers', keywords: 'golf disc golf scorecard handicap gps distance basket frisbee lost disc' },
         { href: '/tools#movies', label: 'Movie picker', icon: '🎬', short: 'Movies', blurb: 'What to watch tonight', keywords: 'film random' },
         { href: '/tools#food', label: 'Where to eat', icon: '🍽️', short: 'Eat', blurb: 'Pick a restaurant for you', keywords: 'restaurant dinner' },
-        { href: '/tools#convert', label: 'File converter', icon: '🔄', short: 'Convert', blurb: 'PDFs, photos, audio, Office files: no sketchy websites', keywords: 'convert pdf png jpg jpeg heic webp ico mp3 mp4 gif docx pptx powerpoint word excel csv json zip unzip merge split rotate' },
       ],
     },
     {
@@ -239,11 +258,12 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
 }
 
 /** Your own day first once signed in; a visitor starts with who this is and what's fun. */
-const ROOM_ORDER = { signedIn: ['day', 'play', 'gym', 'kitchen', 'night', 'workshop', 'study', 'noah'], visitor: ['noah', 'play', 'kitchen', 'night', 'workshop', 'day', 'study', 'gym'] };
+const ROOM_ORDER = { signedIn: ['day', 'desk', 'play', 'gym', 'kitchen', 'night', 'workshop', 'study', 'noah'], visitor: ['noah', 'play', 'kitchen', 'night', 'workshop', 'day', 'desk', 'study', 'gym'] };
 
 export function orderRooms(groups: NavGroup[], signedIn: boolean, studyFirst = false) {
   const order = signedIn ? ROOM_ORDER.signedIn : ROOM_ORDER.visitor;
-  const rank = (id: string) => (studyFirst && id === 'study' ? -1 : order.indexOf(id));
+  // A room nobody has placed yet goes last, not first.
+  const rank = (id: string) => (studyFirst && id === 'study' ? -1 : order.includes(id) ? order.indexOf(id) : order.length);
   return [...groups].sort((a, b) => rank(a.id) - rank(b.id));
 }
 
@@ -324,4 +344,9 @@ export function matchNavItems(items: NavItem[], query: string) {
     return [{ item, score }];
   });
   return scored.sort((a, b) => b.score - a.score).map((s) => s.item);
+}
+
+/** Which ways a sideways-scrolling bar has more to show (a pixel or two of rounding doesn't count). */
+export function scrollEdges({ scrollLeft, clientWidth, scrollWidth }: { scrollLeft: number; clientWidth: number; scrollWidth: number }) {
+  return { left: scrollLeft > 4, right: scrollLeft + clientWidth < scrollWidth - 4 };
 }
