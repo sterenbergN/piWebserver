@@ -1,8 +1,6 @@
-import { createReadStream } from 'fs';
-import fs from 'fs/promises';
 import path from 'path';
-import { Readable } from 'stream';
 import { readJson } from '@/lib/json-store';
+import { sendFile } from '@/lib/send-file';
 import { ApiError, handleApiError, requireWorkoutUserId } from '@/lib/workout/api';
 import { isId, publicLibraryFile } from '@/lib/reader/items';
 import { bookPath, coverPath, findBook } from '@/lib/reader/store';
@@ -23,41 +21,10 @@ import { bookPath, coverPath, findBook } from '@/lib/reader/store';
 
 const PRIVATE = 'no-store, private';
 
-/** The one byte range asked for, as [start, end] inclusive, or null for the whole file. */
-function byteRange(header: string | null, size: number): [number, number] | null | 'bad' {
-  if (!header) return null;
-  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
-  if (!m || (!m[1] && !m[2])) return 'bad';
-  let start: number;
-  let end: number;
-  if (!m[1]) {
-    start = Math.max(0, size - Number(m[2]));
-    end = size - 1;
-  } else {
-    start = Number(m[1]);
-    end = m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
-  }
-  return start <= end && start < size ? [start, end] : 'bad';
-}
-
-/** A file, or the part of it the request asked for. */
-async function sendFile(request: Request, file: string, headers: Record<string, string>) {
-  const stat = await fs.stat(file).catch(() => null);
-  if (!stat?.isFile()) throw new ApiError(404, 'That file isn’t here any more.');
-  const range = byteRange(request.headers.get('range'), stat.size);
-  if (range === 'bad') return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${stat.size}` } });
-  const [start, end] = range ?? [0, stat.size - 1];
-  const body = stat.size ? Readable.toWeb(createReadStream(file, { start, end })) as ReadableStream<Uint8Array> : null;
-  return new Response(body, {
-    status: range ? 206 : 200,
-    headers: {
-      'Content-Length': String(stat.size ? end - start + 1 : 0),
-      'Accept-Ranges': 'bytes',
-      ...(range ? { 'Content-Range': `bytes ${start}-${end}/${stat.size}` } : {}),
-      'X-Content-Type-Options': 'nosniff',
-      ...headers,
-    },
-  });
+async function sendBookFile(request: Request, file: string, headers: Record<string, string>) {
+  const sent = await sendFile(request, file, { 'X-Content-Type-Options': 'nosniff', ...headers });
+  if (!sent) throw new ApiError(404, 'That file isn’t here any more.');
+  return sent;
 }
 
 const DOWNLOAD = { 'Content-Type': 'application/octet-stream', 'Content-Disposition': 'attachment' };
@@ -72,7 +39,7 @@ export async function GET(request: Request) {
       const name = publicLibraryFile(publicUrl);
       const listed = await readJson<{ url?: unknown }[]>(path.join(folder, 'library.json'), []);
       if (!name || !Array.isArray(listed) || !listed.some((doc) => doc?.url === publicUrl)) throw new ApiError(404, 'That isn’t in the Library any more.');
-      return await sendFile(request, path.join(folder, name), { ...DOWNLOAD, 'Cache-Control': 'public, max-age=3600' });
+      return await sendBookFile(request, path.join(folder, name), { ...DOWNLOAD, 'Cache-Control': 'public, max-age=3600' });
     }
 
     const userId = await requireWorkoutUserId();
@@ -81,8 +48,8 @@ export async function GET(request: Request) {
     const book = await findBook(userId, bookId);
     if (!book) throw new ApiError(404, 'That book isn’t here any more.');
 
-    if (params.get('cover') !== null) return await sendFile(request, coverPath(userId, bookId), { 'Content-Type': 'image/jpeg', 'Content-Disposition': 'attachment', 'Cache-Control': PRIVATE });
-    return await sendFile(request, bookPath(userId, book), { ...(book.format === 'audio' ? { 'Content-Type': 'audio/mp4' } : DOWNLOAD), 'Cache-Control': PRIVATE });
+    if (params.get('cover') !== null) return await sendBookFile(request, coverPath(userId, bookId), { 'Content-Type': 'image/jpeg', 'Content-Disposition': 'attachment', 'Cache-Control': PRIVATE });
+    return await sendBookFile(request, bookPath(userId, book), { ...(book.format === 'audio' ? { 'Content-Type': 'audio/mp4' } : DOWNLOAD), 'Cache-Control': PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Reader file failed');
   }
