@@ -13,7 +13,7 @@
 
 .gd-scene {
   --gd-sky-top: #8cc4ea; --gd-sky-low: #dceffa; --gd-far: #9cc9a0; --gd-near: #7db67c; --gd-grass: #6fa968; --gd-grass-low: #5c9557;
-  --gd-orb: #ffd766; --gd-crown: #5d9f4b; --gd-crown-light: #78b862; --gd-line: rgb(0 0 0 / 0.25);
+  --gd-orb: #ffd766; --gd-crown: #4b8a3c; --gd-crown-light: #78b862; --gd-line: rgb(0 0 0 / 0.25);
   position: relative; overflow: hidden; border-radius: var(--radius-xl); border: 1px solid var(--surface-border);
   background: linear-gradient(var(--gd-sky-top), var(--gd-sky-low) 130px);
 }
@@ -22,14 +22,16 @@
 .gd-scene[data-sky='dawn'] { --gd-sky-top: #8fa9d6; --gd-sky-low: #fbd9c0; --gd-orb: #ffc9a0; }
 .gd-scene[data-sky='dusk'] { --gd-sky-top: #6a6fae; --gd-sky-low: #f3a988; --gd-orb: #ff9d6b; }
 .gd-scene[data-sky='night'] { --gd-sky-top: #131c38; --gd-sky-low: #35466f; --gd-orb: #eef1fb; }
-.gd-scene[data-season='spring'] { --gd-crown: #6cb35a; --gd-crown-light: #f2b6cd; --gd-grass: #7ab86b; --gd-grass-low: #64a058; }
+.gd-scene[data-season='spring'] { --gd-crown: #e79ab9; --gd-crown-light: #f2b6cd; --gd-grass: #7ab86b; --gd-grass-low: #64a058; }
 .gd-scene[data-season='autumn'] { --gd-crown: #c8622b; --gd-crown-light: #e39a35; --gd-far: #c9b06f; --gd-near: #ab9a57; --gd-grass: #94984f; --gd-grass-low: #7f8344; }
 .gd-scene[data-season='winter'] { --gd-far: #dbe6f1; --gd-near: #e8eff6; --gd-grass: #eef3f8; --gd-grass-low: #d6e0ea; }
 [data-theme='dark'] .gd-scene { --gd-far: #44664f; --gd-near: #3d5d45; --gd-grass: #37553c; --gd-grass-low: #2c4531; }
 [data-theme='dark'] .gd-scene[data-season='autumn'] { --gd-far: #6d6039; --gd-near: #5f5733; --gd-grass: #4f4d2c; --gd-grass-low: #403f25; }
 [data-theme='dark'] .gd-scene[data-season='winter'] { --gd-far: #64748c; --gd-near: #73839b; --gd-grass: #7c8ca3; --gd-grass-low: #66758b; }
 [data-theme='dark'] .gd-scene[data-sky='day'] { --gd-sky-top: #3f6485; --gd-sky-low: #6f94ad; }
-.gd-scene[data-sky='night'] .gd-ground, .gd-scene[data-sky='night'] .gd-hills { filter: brightness(0.72) saturate(0.85); }
+/* The names stay as bright as ever: only the drawings and the ground go dark. */
+.gd-scene[data-sky='night'] .gd-hills, .gd-scene[data-sky='night'] .gd-ground svg { filter: brightness(0.75) saturate(0.85); }
+.gd-scene[data-sky='night'] .gd-ground { background: linear-gradient(rgb(10 16 40 / 0.35), rgb(10 16 40 / 0.35)), linear-gradient(var(--gd-near), var(--gd-grass) 60px, var(--gd-grass-low)); }
 
 .gd-sky { position: absolute; inset: 0 0 auto; height: 132px; pointer-events: none; }
 .gd-orb { position: absolute; top: 18px; right: 12%; width: 34px; height: 34px; border-radius: 50%; background: var(--gd-orb); box-shadow: 0 0 26px color-mix(in srgb, var(--gd-orb) 60%, transparent); }
@@ -66,7 +68,8 @@ button.gd-spot:hover { background: rgb(255 255 255 / 0.16); }
 .gs-pine.is-light { fill: #3a7d57; }
 .gs-crown { fill: var(--gd-crown); }
 .gs-crown.is-light { fill: var(--gd-crown-light); }
-.gs-blossom, .gs-lotus { fill: #f7c4d8; }
+.gs-blossom { fill: #fde3ec; }
+.gs-lotus { fill: #f7c4d8; }
 .gs-snow { fill: #f7fafd; }
 .gs-snowline { fill: none; stroke: #f7fafd; stroke-width: 2.4; stroke-linecap: round; }
 .gs-gold { fill: #f6d365; }
