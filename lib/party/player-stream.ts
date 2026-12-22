@@ -85,7 +85,11 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.miniGameName = hd.miniGameName;
         out.killingFloorPlayers = hd.killingFloorPlayers;
         out.solo = hd.solo;
-        // Chainsaw Dodge: when WAIT turns to TAP. It lives here, not in each phone's data,
+        // The calls are public (the TV shows them), and so is everything a mini-game puts on the TV.
+        for (const k of ['calls', 'settled', 'callsCloseAt', 'tickAt', 'tickMs', 'grave', 'coffin', 'hotPotatoHolder', 'lock', 'doorRow', 'clues', 'scrambled', 'batBefore', 'fareCap']) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
+        // The Falling Gate: when WAIT turns to DROP. It lives here, not in each phone's data,
         // because a pause shifts it here (hostData.shiftOnResume).
         if (typeof hd.revealAt === 'number') out.revealAt = hd.revealAt;
         if (hd.seanceStage) out.seanceStage = hd.seanceStage;
@@ -100,6 +104,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.dead = hd.dead;
         out.answer = hd.answer;
         out.reserve = hd.reserve;
+        out.lastBreathing = hd.lastBreathing;
+        out.nobodyBreathing = hd.nobodyBreathing;
         out.revealMs = hd.revealMs;
       } else if (phase === 'FINAL_ESCAPE' || phase === 'ESCAPE_RESULTS') {
         for (const k of ['escapeRacers', 'escapeProgress', 'escapeStepsNeeded', 'escapeNumber']) {

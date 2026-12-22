@@ -1,5 +1,5 @@
 // Trivia Death's Wave 2 showmanship: questions worth more each round (the TV shows the stake),
-// the answer reveal (who picked what, then the answer, then the money), the Killing Floor's
+// the answer reveal (who picked what, then the answer, then the money), the Crypt's
 // deaths one at a time, results phases as long as their reveals, and waiting phones.
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -42,14 +42,23 @@ async function answer(s: GameState) {
 }
 
 /**
- * Skip the Killing Floor to its results. The mini-game is random, and skipping the Séance's memorize
+ * Skip the Crypt to its results. The mini-game is random, and skipping the Séance's memorize
  * step goes to its question first, so one skip left this test in KILLING_FLOOR whenever it drew the Séance.
  */
 async function skipKillingFloor(s: GameState) {
   for (let i = 0; i < 3 && s.phase === 'KILLING_FLOOR'; i++) await act(s, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
 }
 
-test('a skipped Séance still reaches the Killing Floor results', async () => {
+/** Skulls that add up to the lock's number. */
+function solveLock({ numbers, target }: { numbers: number[]; target: number }) {
+  for (let mask = 1; mask < 64; mask++) {
+    const picked = numbers.map((_, k) => k).filter((k) => mask & (1 << k));
+    if (picked.reduce((n, k) => n + numbers[k], 0) === target) return picked;
+  }
+  return [];
+}
+
+test('a skipped Séance still reaches the Crypt\'s results', async () => {
   const s = await started(4);
   s.gameData.killingFloorPlayers = ['p1', 'p2'];
   T.startKillingFloor(s, 'memory');
@@ -103,15 +112,15 @@ test('an explained question keeps its 15 s to read', () => {
   assert.ok(timelines.triviaResultsSeconds(4, false) < 15);
 });
 
-test('the Killing Floor\'s results land survivors, then each death on its own beat', async () => {
+test('the Crypt\'s results land survivors, then each death on its own beat', async () => {
   const s = await started(4);
   s.gameData.killingFloorPlayers = ['p0', 'p1', 'p2'];
   T.startKillingFloor(s, 'math');
-  await act(s, 'p0', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: String(s.gameData.killingFloorData.answer) });
+  await act(s, 'p0', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', answer: solveLock(s.gameData.killingFloorData) });
   await act(s, 'host', { type: 'FORCE_KILLING_FLOOR_RESOLVE' });
   assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
   assert.deepEqual(s.hostData.dead, ['p1', 'p2']);
-  const { timeline, beats } = timelines.killingFloorReveal(1, 2);
+  const { timeline, beats } = timelines.killingFloorReveal(1, 2, s.hostData.revealExtras);
   assert.ok(timeline[beats.dead[1]] - timeline[beats.dead[0]] >= 1000, 'a beat between deaths');
   assert.equal(s.hostData.timerDuration, timelines.revealSeconds(timeline));
   const html = renderToStaticMarkup(createElement(views.TriviaDeathHost, { state: { ...s, done: {} }, secondsLeft: 6, pct: 90 }));
@@ -122,13 +131,10 @@ test('the Killing Floor\'s results land survivors, then each death on its own be
 
 test('a locked answer uses the shared waiting screen', async () => {
   const s = await started();
+  await act(s, 'p0', { type: 'SUBMIT_TRIVIA_ANSWER', answer: 2 });
   const payload = playerStream.buildPlayerPayload(s, 'p0');
-  // The tap itself is client state; a voted phone renders PhoneWaiting. Check the safe-player screen instead.
-  s.gameData.killingFloorPlayers = ['p1'];
-  T.startKillingFloor(s, 'math');
-  const safe = playerStream.buildPlayerPayload(s, 'p0');
-  const html = renderToStaticMarkup(createElement(views.TriviaDeathPhone, { state: safe, pd: safe.data, hd: safe.publicData, paused: false, sendAction: async () => true }));
+  const html = renderToStaticMarkup(createElement(views.TriviaDeathPhone, { state: payload, pd: payload.data, hd: payload.publicData, paused: false, sendAction: async () => true }));
   assert.match(html, /class="phone-wait"/);
-  assert.match(html, /You’re safe/);
-  assert.ok(payload);
+  assert.match(html, /Answer locked/);
+  assert.ok(html.includes('C. '), 'and says which answer, also after a reload');
 });

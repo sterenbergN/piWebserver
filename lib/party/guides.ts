@@ -61,17 +61,18 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     id: 'trivia-death',
     name: 'Trivia Death',
     emoji: '💀',
-    tagline: 'Survive trivia & the Killing Floor',
+    tagline: 'Survive the trivia, or survive the Crypt',
     players: '3–8 Players',
     rounds: '7 Questions + Final Escape',
-    goal: 'Survive 7 questions and the Killing Floor, then be first out of the hotel in the Final Escape.',
+    goal: 'Survive 7 questions and the Crypt under them, then be first out of the door in the Final Escape.',
     steps: [
-      'Pick the right multiple-choice trivia answer on your phone.',
-      'Wrong answers send you to The Killing Floor (math, doors, memory, etc.). Lose and you become a Ghost; 3 right answers in a row bring a Ghost back.',
+      'Pick the right answer on your phone. A wrong one sends you down to the Crypt to play for your life: rob a grave, crack a lock, read the clues on five doors. Lose and you’re a Ghost.',
+      'Not down there? Call who makes it out. A right call pays, and lights a Ghost’s candle. So does a right answer; a wrong one snuffs one out. 3 candles and the Ghost is alive again.',
       'Final Escape: 5 steps to the door, starting 0–2 steps in by your cash (Ghosts start one step back). Each right answer moves you a step; first out wins.',
     ],
     scoring: [
       'A right answer pays $500 on question 1 and $100 more each question ($1,100 on the 7th). The TV shows the stake. ($200 as a Ghost, +$500 for coming back to life)',
+      'Right calls in the Crypt: +$300 for a death, +$150 for an escape. The last one breathing gets +$250',
       '+$300 per correct Final Escape answer, +$1,000 for escaping first',
       'Cash above your starting $500 is your score',
     ],
@@ -309,8 +310,8 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
     { big: 'After three tasks, vote for the Faker', small: 'Catch them for +1,000. Faker: blend in.' },
   ],
   'trivia-death': [
-    { big: 'Answer wrong and you visit the Killing Floor', small: 'Lose the mini-game there and you’re a ghost.' },
-    { big: 'Ghosts keep playing', small: 'Three right in a row brings you back to life.' },
+    { big: 'Answer wrong and you go down to the Crypt', small: 'Lose the mini-game there and you’re a ghost.' },
+    { big: 'Not down there? Call who makes it out', small: 'Right calls pay. Three candles bring a ghost back to life.' },
     { big: 'Final Escape: first one out the door wins', small: 'Every right answer is a step closer.' },
   ],
   'bracket-battles': [

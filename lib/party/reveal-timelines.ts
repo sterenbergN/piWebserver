@@ -96,7 +96,7 @@ export const wavelengthResultsSeconds = (guesses: number) => revealSeconds(wavel
 
 // ─── Trivia Death ──────────────────────────────────────────────────────────────
 
-/** Who picked what lands choice by choice, the right answer lights up, the money, who's off to the Killing Floor. */
+/** Who picked what lands choice by choice, the right answer lights up, the money, who's off to the Crypt. */
 export function triviaReveal(choices: number) {
   const b = new Beats();
   const question = b.add(0);
@@ -111,14 +111,19 @@ export function triviaReveal(choices: number) {
 export const triviaResultsSeconds = (choices: number, explained: boolean) =>
   revealSeconds(triviaReveal(choices).timeline, explained ? 15 : 0);
 
-/** The Killing Floor's results: the answer, the survivors, then each death with its own beat. */
-export function killingFloorReveal(survivors: number, deaths: number) {
+/**
+ * The Crypt's results: the answer, the survivors, then each death with its own beat; then who
+ * called it (`calls`) and the last one breathing (`last`), when there are any (null otherwise).
+ */
+export function killingFloorReveal(survivors: number, deaths: number, extra: { calls?: boolean; last?: boolean } = {}) {
   const b = new Beats();
   const answer = b.add(0);
   const saved = Array.from({ length: survivors }, (_, i) => b.add(i === 0 ? 1000 : 700));
   const dead = Array.from({ length: deaths }, (_, i) => b.add(i === 0 ? 1500 : 1300));
   const verdict = b.add(1000);
-  return { timeline: b.timeline, beats: { answer, saved, dead, verdict } };
+  const calls = extra.calls ? b.add(1100) : null;
+  const last = extra.last ? b.add(1500) : null;
+  return { timeline: b.timeline, beats: { answer, saved, dead, verdict, calls, last } };
 }
 
 export const killingFloorResultsSeconds = (survivors: number, deaths: number) => revealSeconds(killingFloorReveal(survivors, deaths).timeline);

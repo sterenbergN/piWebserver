@@ -27,6 +27,8 @@ const MOODS = {
   lobby: { root: 57, bpm: 112, chords: [[0, 4, 7], [5, 9, 12], [7, 11, 14], [5, 9, 12]], swing: 0.12 },
   play: { root: 55, bpm: 124, chords: [[0, 3, 7], [8, 12, 15], [3, 7, 10], [10, 14, 17]], swing: 0.08 },
   tense: { root: 52, bpm: 96, chords: [[0, 3, 7], [1, 4, 8], [0, 3, 7], [-1, 3, 6]], swing: 0 },
+  // Trivia Death's Crypt: low, slow and never resolving.
+  crypt: { root: 52, bpm: 74, chords: [[0, 3, 6], [0, 3, 8], [-1, 3, 6], [1, 5, 8]], swing: 0 },
   results: { root: 60, bpm: 132, chords: [[0, 4, 7], [7, 11, 14], [9, 12, 16], [5, 9, 12]], swing: 0.1 },
 } as const;
 export type Mood = keyof typeof MOODS;
