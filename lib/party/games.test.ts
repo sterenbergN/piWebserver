@@ -336,7 +336,7 @@ test('Trivia Death: while paused only the host can restart it, and nothing else 
   await engine.processAction(roomCode, hostId, { type: 'CLOSE_ROOM' });
 });
 
-test('Spyfall: discussion, spy location guess, and voting flow', async () => {
+test('Out of Place: discussion, spy location guess, and voting flow', async () => {
   const { roomCode, hostId } = await engine.createRoom('spyfall');
   const p1 = (await engine.joinRoom(roomCode, 'Alice')) as { playerId: string };
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
@@ -490,6 +490,8 @@ test('Emoji Telephone: everyone guesses every clue, and close guesses score', as
   const keys: string[] = [];
   for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
 
+  // Four players would get the chain; this is the other mode.
+  assert.equal((await engine.processAction(roomCode, hostId, { type: 'SET_GAME_MODE', mode: 'quick' })).success, true);
   await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   let state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'TRANSLATE');
@@ -585,7 +587,7 @@ test('Bluff Clash: near-copies of the truth are rejected and merged with it', as
   assert.ok(!/TRUTH|BLUFF|DECOY/.test(shownIds), `choice ids don't give the answer away (${shownIds})`);
 });
 
-test('Spyfall: only the spy is kept in the dark and public data never names the location', async () => {
+test('Out of Place: only the spy is kept in the dark and public data never names the location', async () => {
   const { roomCode, hostId } = await engine.createRoom('spyfall');
   for (const name of ['Alice', 'Bob', 'Cara', 'Dev']) await engine.joinRoom(roomCode, name);
   await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
@@ -598,7 +600,10 @@ test('Spyfall: only the spy is kept in the dark and public data never names the 
     assert.equal(state.playerData[pid].isSpy, false);
   }
   // hostData goes to every phone, so it must not reveal the spy or the answer before the vote.
-  const pub = JSON.stringify(state.hostData);
+  // Player ids are in it for the question trail; nothing marks the spy's (tests/party-spyfall.test.ts compares spies).
+  const { askerId: _a, askable: _b, notAsked, ...rest } = state.hostData;
+  assert.deepEqual([...notAsked].sort(), [...state.playerOrder].sort(), 'everyone is listed the same way');
+  const pub = JSON.stringify(rest);
   assert.ok(!pub.includes(spyId), 'spy id not public');
   assert.ok(!pub.includes(`"location":`), 'location not public');
 });

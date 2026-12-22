@@ -1,1 +1,131 @@
-/* Emoji Telephone: this game's own styles, loaded after party.css (app/party/layout.tsx). */
+/* Emoji Telephone: this game's own styles, loaded after party.css (app/party/layout.tsx).
+   Quick decode's clue and reveal are still in party.css (.emoji-*). */
+
+.emoji-speed { color: var(--party-cyan); font-weight: 900; }
+
+/* ── Chain mode on the TV. In rem, which scales with the TV, to fit about 42rem. ── */
+.echain { width: 100%; max-width: 92rem; display: flex; flex-direction: column; align-items: center; gap: 1rem; text-align: center; }
+.echain .host-phase-title { margin-bottom: 0; }
+.echain-sub { margin: 0; font-size: 1.5rem; max-width: 60rem; }
+.echain-track { display: flex; list-style: none; gap: 0.8rem; padding: 0; margin: 0.6rem 0; }
+.echain-track li { width: 4.4rem; height: 4.4rem; display: grid; place-items: center; font-size: 2.1rem; border-radius: 50%; border: 3px solid var(--party-border); background: rgba(255,255,255,0.05); opacity: 0.5; }
+.echain-track li.done { opacity: 1; border-color: var(--party-green); color: var(--party-green); font-weight: 900; }
+.echain-track li.now { opacity: 1; border-color: var(--party-yellow); background: rgba(250,204,21,0.15); transform: scale(1.18); }
+
+.echain-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-auto-rows: 14.8rem; gap: 1rem; width: 100%; }
+.echain-strip[data-steps="2"], .echain-strip[data-steps="4"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.echain-strip.compact { grid-auto-rows: 10.3rem; gap: 0.6rem; }
+.echain .comedy-status-grid { margin-top: 0; gap: 0.7rem; }
+.echain .echain-strip + .comedy-status-grid .comedy-status-dot { width: 2.7rem; height: 2.7rem; }
+.echain .echain-strip + .comedy-status-grid .comedy-status-avatar { font-size: 1.45rem; }
+.echain-card { display: flex; flex-direction: column; min-width: 0; padding: 0.7rem 0.9rem; border-radius: 1.3rem; border: 3px solid var(--party-border); background: var(--party-surface); overflow: hidden; }
+.echain-card.first { border-color: var(--party-yellow); }
+.echain-card.phrase { border-color: rgba(34,211,238,0.6); }
+.echain-card.won { border-color: var(--party-yellow); background: rgba(250,204,21,0.16); }
+.echain-card.stand-in { border-style: dashed; }
+.echain-card-head { display: flex; align-items: center; justify-content: center; gap: 0.4rem; font-size: 1.2rem; font-weight: 800; white-space: nowrap; }
+.echain-num { display: inline-grid; place-items: center; flex: none; width: 1.7rem; height: 1.7rem; border-radius: 50%; background: rgba(255,255,255,0.14); font-size: 1rem; font-weight: 900; }
+.echain-text { flex: 1; display: flex; align-items: center; justify-content: center; overflow-wrap: anywhere; min-height: 0; }
+.echain-text.emoji { font-size: 3.2rem; line-height: 1.15; }
+.echain-text.emoji[data-size="m"] { font-size: 2.3rem; }
+.echain-text.emoji[data-size="s"] { font-size: 1.7rem; }
+.echain-text.phrase { font-family: var(--party-font-display); font-weight: 900; font-size: 1.9rem; line-height: 1.12; }
+.echain-text.phrase[data-size="m"] { font-size: 1.55rem; }
+.echain-text.phrase[data-size="s"] { font-size: 1.2rem; }
+.echain-strip.compact .echain-text.emoji { font-size: 2.5rem; }
+.echain-strip.compact .echain-text.emoji[data-size="m"] { font-size: 1.9rem; }
+.echain-strip.compact .echain-text.emoji[data-size="s"] { font-size: 1.4rem; }
+.echain-strip.compact .echain-text.phrase { font-size: 1.6rem; }
+.echain-strip.compact .echain-text.phrase[data-size="m"] { font-size: 1.35rem; }
+.echain-strip.compact .echain-text.phrase[data-size="s"] { font-size: 1.1rem; }
+.echain-note { font-size: 0.95rem; font-weight: 700; color: var(--party-text-muted); }
+.echain-card.end { justify-content: center; align-items: center; gap: 0.6rem; border-style: dashed; background: none; }
+.echain-card.end.good { border-color: var(--party-green); }
+.echain-wonder { font-family: var(--party-font-display); font-size: 1.6rem; font-weight: 900; color: var(--party-text-muted); }
+.echain-tile-verdict { font-family: var(--party-font-display); font-size: 1.6rem; font-weight: 900; line-height: 1.15; }
+.echain-everyone { font-size: 1.1rem; font-weight: 700; color: var(--party-text-muted); }
+.echain-votes { display: flex; align-items: center; justify-content: center; gap: 0.6rem; }
+/* Eleven votes on one step still take one row: the faces overlap. */
+.echain-votes .comedy-faces { flex-wrap: nowrap; min-height: 0; gap: 0; }
+.echain-votes .comedy-face { width: 2.2rem; height: 2.2rem; font-size: 1.25rem; margin-left: -0.75rem; background: var(--party-surface); }
+.echain-votes .comedy-faces:has(.comedy-face:nth-child(7)) .comedy-face { margin-left: -1.15rem; }
+.echain-votes .comedy-faces .comedy-face:first-child { margin-left: 0 !important; }
+.echain-votes .comedy-points { font-size: 1.5rem; }
+
+.echain-versus { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: stretch; gap: 1.5rem; width: 100%; }
+.echain-side { min-height: 17rem; display: flex; flex-direction: column; justify-content: center; gap: 0.7rem; padding: 1.4rem 1.6rem; border-radius: 1.8rem; border: 4px solid var(--party-yellow); background: var(--party-surface); animation: revealLand 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.echain-side.end { border-color: var(--party-cyan); }
+.echain-side.good { border-color: var(--party-green); }
+.echain-side.bad { border-color: var(--party-red); }
+.echain-side-label { font-size: 1.4rem; font-weight: 800; color: var(--party-text-muted); }
+.echain-side-text { font-family: var(--party-font-display); font-weight: 900; font-size: 2.9rem; line-height: 1.12; overflow-wrap: anywhere; }
+.echain-side-arrow { align-self: center; font-size: 3.4rem; }
+.echain-verdict { font-family: var(--party-font-display); font-weight: 900; font-size: 3.4rem; line-height: 1.1; color: var(--party-red); }
+.echain-verdict.good { color: var(--party-green); }
+.echain-people { display: flex; justify-content: center; gap: 1.4rem; font-size: 2.2rem; }
+.echain-people span { display: flex; flex-direction: column; align-items: center; line-height: 1.2; }
+.echain-people small { font-size: 1.05rem; font-weight: 800; }
+.echain-people .out { opacity: 0.35; }
+
+.echain-quick { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.7rem; width: 100%; }
+.echain-quick[data-count="1"] { grid-template-columns: minmax(0, 50rem); justify-content: center; }
+.echain-quick-row { padding: 0.6rem 1.2rem; border-radius: 1.2rem; border: 3px solid var(--party-border); background: var(--party-surface); text-align: left; overflow-wrap: anywhere; }
+.echain-quick-row.good { border-color: var(--party-green); }
+.echain-quick-from { font-size: 1.3rem; font-weight: 700; color: var(--party-text-muted); line-height: 1.2; }
+.echain-quick-to { font-family: var(--party-font-display); font-size: 1.5rem; font-weight: 900; line-height: 1.2; }
+.echain-quick-foot { display: flex; justify-content: space-between; align-items: center; gap: 0.8rem; margin-top: 0.3rem; font-size: 1.15rem; font-weight: 800; }
+
+/* ── Chain mode on the phone ── */
+.echain-phone { display: flex; flex-direction: column; gap: 0.7rem; }
+.echain-phone-emojis { max-width: none; padding: 1.3rem 1rem; text-align: center; font-size: 2.6rem; line-height: 1.25; overflow-wrap: anywhere; }
+.echain-phone-start { text-align: center; color: var(--party-text-muted); font-size: 0.95rem; }
+.echain-phone-start strong { color: var(--party-text); }
+.echain-vote { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 0.2rem 0.7rem; min-height: 56px; padding: 0.6rem 0.8rem; text-align: left; border-radius: 14px; border: 2px solid var(--party-border); background: rgba(255,255,255,0.07); color: var(--party-text); font: inherit; cursor: pointer; touch-action: manipulation; }
+.echain-vote .echain-num { grid-row: span 2; }
+.echain-vote-text { font-weight: 800; font-size: 1.05rem; overflow-wrap: anywhere; }
+.echain-vote.emoji .echain-vote-text { font-size: 1.5rem; line-height: 1.2; }
+.echain-vote-who { font-size: 0.85rem; font-weight: 700; color: var(--party-text-muted); }
+.echain-phone-row { max-width: none; padding: 0.7rem 0.9rem; display: flex; flex-direction: column; gap: 0.2rem; overflow-wrap: anywhere; }
+.echain-phone-row small { color: var(--party-text-muted); font-weight: 700; }
+.echain-phone-row strong.emoji { font-size: 1.6rem; }
+.echain-phone-line { display: flex; align-items: center; gap: 0.7rem; padding: 0.55rem 0.8rem; border-radius: 14px; background: rgba(255,255,255,0.07); overflow-wrap: anywhere; }
+.echain-phone-line.first { border: 2px solid var(--party-yellow); }
+.echain-phone-line > span { font-size: 1.5rem; }
+.echain-phone-line strong { min-width: 0; }
+.echain-phone-line.emoji strong { font-size: 1.5rem; line-height: 1.2; }
+.echain-phone-line small { display: block; font-size: 0.8rem; font-weight: 700; color: var(--party-text-muted); }
+.echain-phone-verdict { text-align: center; font-family: var(--party-font-display); font-weight: 900; font-size: 1.5rem; }
+
+/* ── The phone's emoji keyboard ── */
+.ekb { display: flex; flex-direction: column; gap: 0.6rem; flex: 1; min-height: 0; }
+.ekb-heading { text-align: center; font-weight: 900; color: var(--party-cyan); font-size: 0.95rem; }
+.ekb .player-prompt-box { margin: 0; }
+.ekb-clue { display: flex; gap: 0.5rem; }
+.party-root .ekb .ekb-clue input[type="text"][aria-label] { flex: 1; min-width: 0; min-height: 56px; border-radius: 14px; border: 2px solid var(--party-yellow); background: rgba(0,0,0,0.3); color: #fff; text-align: center; font-size: 1.7rem; padding: 0.3rem 0.5rem; }
+.ekb-clue input::placeholder { font-size: 1rem; }
+.ekb-clue button { width: 56px; border-radius: 14px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.08); color: #fff; font-size: 1.4rem; }
+.ekb-search { display: flex; align-items: center; gap: 0.5rem; padding: 0 0.7rem; border-radius: 999px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.07); }
+/* 16px: anything smaller and an iPhone zooms the page in. */
+.party-root .ekb .ekb-search input[type="text"][aria-label] { flex: 1; min-width: 0; min-height: 44px; border: 0; outline: 0; box-shadow: none; border-radius: 0; padding: 0; background: none; color: #fff; font-size: 16px; }
+.ekb-search:focus-within { border-color: var(--party-cyan); }
+.ekb-search button { min-height: 44px; padding: 0 0.6rem; border: 0; background: none; color: var(--party-cyan); font: inherit; font-weight: 900; }
+.ekb-tabs { display: flex; gap: 0.2rem; }
+.ekb-tabs button { flex: 1; min-width: 0; min-height: 44px; padding: 0; border: 0; border-bottom: 3px solid transparent; background: none; font-size: 1.25rem; opacity: 0.6; }
+.ekb-tabs button[aria-selected="true"] { opacity: 1; border-bottom-color: var(--party-cyan); }
+.ekb-scroll { height: 236px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.ekb-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: 2px; }
+.ekb-grid button { min-height: 46px; padding: 0; border: 0; border-radius: 10px; background: none; font-size: 1.75rem; line-height: 1; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.ekb-grid button:active { background: rgba(255,255,255,0.2); transform: scale(1.15); }
+.ekb-grid.row { display: flex; overflow-x: auto; scrollbar-width: none; border-radius: 12px; background: rgba(255,255,255,0.05); }
+.ekb-grid.row button { flex: 0 0 46px; }
+/* Searching: fills what shows above the phone's own keyboard (useAboveKeyboard sets the height), over the page's header and bars. */
+.player-body:has(.ekb.searching) { z-index: 30; position: relative; }
+.ekb.searching { position: fixed; top: 0; left: 0; right: 0; height: 100dvh; z-index: 30; padding: max(0.6rem, env(safe-area-inset-top)) 0.9rem 0.4rem; background: var(--party-bg, #0f0820); }
+.ekb-prompt-small { text-align: center; font-weight: 800; font-size: 0.95rem; overflow-wrap: anywhere; }
+.ekb-results { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.ekb-ideas { display: flex; flex-wrap: wrap; gap: 0.4rem; margin-bottom: 0.6rem; }
+.ekb-ideas button { min-height: 44px; padding: 0 0.9rem; border-radius: 999px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.07); color: var(--party-text); font: inherit; font-weight: 700; }
+.ekb-label { font-size: 0.85rem; font-weight: 800; color: var(--party-text-muted); }
+.ekb-none { padding: 1.5rem 0.5rem; text-align: center; color: var(--party-text-muted); font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) { .echain-side { animation: none; } }

@@ -1,5 +1,5 @@
 'use client';
-import { useState, useEffect, use, useRef, useCallback } from 'react';
+import { useState, useEffect, use, useRef, useCallback, type ReactNode } from 'react';
 import { localToday } from '@/lib/habits/dates';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
@@ -16,7 +16,8 @@ import { ReadySetBetPhone } from '@/components/party/games/ReadySetBetViews';
 import { SpyfallPhone } from '@/components/party/games/SpyfallViews';
 import { HerdMentalityPhone } from '@/components/party/games/HerdMentalityViews';
 import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
-import { HeldScore, revealHoldMs } from '@/components/party/show/reveal';
+import { HeldScore, phoneRevealHold } from '@/components/party/show/reveal';
+import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
 import { publishLiveDials } from '@/components/party/games/liveMeter';
 import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
@@ -98,6 +99,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     'TIEBREAKER', 'RACING', 'TASK_DELIVERY', 'DISCUSSION', 'CLUE_GIVING',
     'DIALING', 'BLUFFING', 'TRANSLATE', 'GUESS', 'TRACK_VOTE', 'HEAT_SETUP', 'TOPIC', 'SWITCH', 'VERDICT',
     'CLUE', 'GUESSING', 'SWITCH_VOTE', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE',
+    'CHAIN_DRAW', 'CHAIN_READ', 'CHAIN_VOTE',
   ];
   useTurnBuzz(
     state ? `${state.phase}|${state.data?.phase}|${state.data?.prompt || state.data?.question || state.data?.clue || ''}|${state.data?.isOnFloor ? 'floor' : ''}` : null,
@@ -203,6 +205,10 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const standings = [...activePlayers].sort((a, b) => b.score - a.score);
 
   const paused = !!state.paused;
+  const hold = phoneRevealHold(state, pd, hd);
+  const revealKey = `${state.phase}-${state.timerStart ?? hd.timerStart ?? ''}-${hd.chain?.number ?? ''}`;
+  // Most games' phones wait for the TV inside their own screens; these are the ones that don't.
+  const afterTv = (view: ReactNode) => (hold.gate ? <PhoneRevealGate key={revealKey} revealKey={revealKey} revealMs={hold.ms}>{view}</PhoneRevealGate> : view);
   const isKartRacing = state.gameType === 'kart-clash' && state.phase === 'RACING' && Boolean(pd?.isRacing);
 
   return (
@@ -243,7 +249,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
           />
           <div style={{ textAlign: 'right', flexShrink: 0 }}>
             <div className="player-header-score-label">{pd?.money !== undefined ? 'Money' : 'Score'}</div>
-            <div className="player-header-score">{pd?.money !== undefined ? '$' : ''}<HeldScore score={myScore} holdMs={revealHoldMs(hd)} revealKey={`${state.phase}-${state.timerStart ?? hd.timerStart}`} /></div>
+            <div className="player-header-score">{pd?.money !== undefined ? '$' : ''}<HeldScore score={myScore} holdMs={hold.ms} revealKey={revealKey} /></div>
           </div>
         </div>
       </div>
@@ -283,7 +289,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         <PhoneLobby state={state} roomCode={roomCode} secondsLeft={secondsLeft} pct={pct} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} onShowRules={() => setShowRulesModal(true)} />
 
         {/* ===== QUIP CLASH ===== */}
-        {state.gameType === 'quip-clash' && <QuipClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
+        {state.gameType === 'quip-clash' && afterTv(<QuipClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />)}
 
         {/* ===== DEBATE DUEL ===== */}
         {state.gameType === 'debate-duel' && (
@@ -323,13 +329,13 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {state.gameType === 'trivia-death' && <TriviaDeathPhone state={state} pd={pd} hd={hd} paused={paused} sendAction={sendAction} />}
 
         {/* ===== BRACKET BATTLES ===== */}
-        {state.gameType === 'bracket-battles' && <BracketBattlesPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
+        {state.gameType === 'bracket-battles' && afterTv(<BracketBattlesPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />)}
 
         {/* ===== READY SET BET ===== */}
         {state.gameType === 'ready-set-bet' && <ReadySetBetPhone pd={pd} hd={hd} sendAction={sendAction} players={state.players} meId={me.id} />}
 
         {/* ===== SPYFALL ===== */}
-        {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
+        {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} sendHostAction={isVip ? sendHostAction : undefined} />}
 
         {/* ===== FLOCK TOGETHER ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
@@ -338,10 +344,10 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {state.gameType === 'wavelength' && <WavelengthPhone state={state} pd={pd} hd={hd} sendAction={sendAction} roomCode={roomCode} playerKey={playerId} />}
 
         {/* ===== BLUFF CLASH ===== */}
-        {state.gameType === 'bluff-clash' && <BluffClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
+        {state.gameType === 'bluff-clash' && afterTv(<BluffClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />)}
 
         {/* ===== EMOJI TELEPHONE ===== */}
-        {state.gameType === 'emoji-telephone' && <EmojiTelephonePhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
+        {state.gameType === 'emoji-telephone' && afterTv(<EmojiTelephonePhone state={state} pd={pd} hd={hd} sendAction={sendAction} />)}
 
         {/* ===== KART CLASH ===== */}
         {state.gameType === 'kart-clash' && (state.phase === 'HEAT_SETUP' || state.phase === 'TRACK_VOTE' || state.phase === 'RACING' || state.phase === 'RACE_RESULTS') && (

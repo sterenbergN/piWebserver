@@ -1,6 +1,7 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { onPhase } from '../components/party/HostShow';
+import { makeState } from './party-helpers';
 
 // The staged reveals (Wave 2) land a result on a beat. The narrator used to say the result the
 // moment the results screen appeared, giving the reveal away. Each results screen now opens
@@ -71,4 +72,28 @@ test('a phone keeps its old score until the TV has landed the result', async () 
   const { readFileSync } = await import('node:fs');
   const page = readFileSync(new URL('../app/party/player/[roomCode]/[playerId]/page.tsx', import.meta.url), 'utf8');
   assert.match(page, /player-header-score">[^\n]*<HeldScore /);
+});
+
+test('phones leave the result to the TV, and a phones-only room has no TV to wait for', async () => {
+  const { phoneRevealHold } = await import('../components/party/show/reveal');
+  const { sanitizePublicData } = await import('../lib/party/player-stream');
+  const hd = { revealTimeline: [300, 1500, 2200] };
+  // Quip, Bluff, Bracket and Emoji phones named the winner while the TV was still building up to it.
+  for (const at of ['quip-clash:ROUND_RESULTS', 'quip-clash:FINAL_ROUND_RESULTS', 'bluff-clash:ROUND_RESULTS', 'bracket-battles:MATCH_RESULT', 'emoji-telephone:CHAIN_RESULT', 'emoji-telephone:REVEAL']) {
+    const [gameType, phase] = at.split(':');
+    assert.deepEqual(phoneRevealHold({ gameType, phase }, {}, hd), { ms: 2200, gate: true }, at);
+    assert.deepEqual(phoneRevealHold({ gameType, phase, settings: { phonesOnly: true } }, {}, hd), { ms: 0, gate: false }, `${at} without a TV`);
+  }
+  // Playing a chain back isn't a result: the phone says which step is yours.
+  assert.equal(phoneRevealHold({ gameType: 'emoji-telephone', phase: 'CHAIN_PLAY' }, {}, hd).gate, false);
+
+  // The Faker's, Flock Together's and Trivia Death's phones wait for `revealMs`: "Eyes on the TV".
+  for (const [game, phase] of [['the-faker', 'RESULTS'], ['herd-mentality', 'ROUND_RESULTS'], ['trivia-death', 'QUESTION_RESULTS'], ['trivia-death', 'KILLING_FLOOR_RESULTS']] as const) {
+    const state = makeState(game, 4);
+    state.phase = phase;
+    state.hostData = { revealMs: 4000 };
+    assert.equal(sanitizePublicData(state, 'p1').revealMs, 4000, game);
+    state.settings = { phonesOnly: true };
+    assert.equal(sanitizePublicData(state, 'p1').revealMs, undefined, `${game} without a TV`);
+  }
 });

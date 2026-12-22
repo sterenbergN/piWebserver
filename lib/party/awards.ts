@@ -64,6 +64,7 @@ const AWARDS: Record<GameType, AwardDef[]> = {
   'spyfall': [
     { stat: 'escapes', emoji: '🕵️‍♀️', title: 'Master Spy', detail: (n) => `escaped ${plural(n, 'time')} undercover`, atLeast: 1 },
     { stat: 'detective', emoji: '🔍', title: 'Counter-Intelligence', detail: (n) => `caught the spy ${plural(n, 'time')}`, atLeast: 1 },
+    { stat: 'asked', emoji: '🔥', title: 'In the Hot Seat', detail: (n) => `asked ${plural(n, 'question')}`, atLeast: 3 },
   ],
   'herd-mentality': [
     { stat: 'votes', emoji: '🦆', title: 'Leader of the Flock', detail: (n) => `in the majority ${plural(Math.round(n / 2), 'round')}`, atLeast: 1 },
@@ -78,6 +79,8 @@ const AWARDS: Record<GameType, AwardDef[]> = {
     { stat: 'correct', emoji: '🎯', title: 'Truth Seeker', detail: (n) => `spotted the truth ${plural(n, 'time')}`, atLeast: 1 },
   ],
   'emoji-telephone': [
+    { stat: 'funny', emoji: '😂', title: 'Agent of Chaos', detail: (n) => `${plural(n, 'vote')} for the funniest step`, atLeast: 2 },
+    { stat: 'survived', emoji: '🔗', title: 'Safe Pair of Hands', detail: (n) => `in ${plural(n, 'chain')} that survived`, atLeast: 1 },
     { stat: 'cracked', emoji: '🔗', title: 'Emoji Poet', detail: (n) => `clues cracked ${plural(n, 'time')}`, atLeast: 2 },
     { stat: 'exact', emoji: '🎯', title: 'Codebreaker', detail: (n) => `${plural(n, 'phrase')} decoded word for word`, atLeast: 1 },
   ],

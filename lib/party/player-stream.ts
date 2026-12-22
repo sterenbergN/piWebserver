@@ -145,7 +145,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
     case 'spyfall':
       // Everything here is public by the time the TV shows it; the place stays out until RESULTS.
       for (const k of [
-        'locations', 'message', 'subMessage', 'firstAskerName', 'samplePrompt', 'accusers', 'accuseOpensAt', 'lastAccusation',
+        'locations', 'message', 'subMessage', 'askerId', 'askable', 'trail', 'questionCount', 'notAsked', 'changeable', 'samplePrompt', 'accusers', 'accuseOpensAt', 'lastAccusation',
         'accuserId', 'accusedId', 'final', 'required', 'votersCount', 'discussionLeft', 'finalQueue', 'finalIndex', 'turnPlayerId',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
@@ -191,6 +191,11 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'emoji-telephone':
       if (phase === 'GUESS') out.emojis = hd.emojis;
+      // Chain mode: a chain's words are only in hostData once it's being played back.
+      for (const k of ['step', 'steps', 'chain', 'quick', 'votes', 'audiencePick', 'funniest', 'stepPoints', 'survivalPoints']) {
+        if (hd[k] !== undefined) out[k] = hd[k];
+      }
+      if (phase.startsWith('CHAIN_')) out.revealTimeline = hd.revealTimeline;
       if (phase === 'REVEAL') {
         out.reveal = hd.reveal;
         out.revealTimeline = hd.revealTimeline;
@@ -226,6 +231,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
   }
+  // How long phones leave the result to the TV. With no TV, they'd be sent to watch nothing.
+  if (state.settings?.phonesOnly) delete out.revealMs;
   return out;
 }
 

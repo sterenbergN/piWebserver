@@ -32,9 +32,9 @@ export const GAME_CATALOG: GameInfo[] = [
   { id: 'quip-clash', name: 'Quip Clash', emoji: '⚡', color: 'yellow', category: 'comedy', blurb: 'Answer silly prompts, then vote for the funniest.', minPlayers: 3, maxPlayers: 8 },
   { id: 'bracket-battles', name: 'Bracket Battles', emoji: '🏆', color: 'cyan', category: 'comedy', blurb: 'Your wildest answers fight it out, tournament-style.', minPlayers: 3, maxPlayers: 16 },
   { id: 'debate-duel', name: 'Debate Duel', emoji: '🎤', color: 'red', category: 'comedy', blurb: 'Argue the room’s own hot takes out loud. Then someone switches a word.', minPlayers: 2, maxPlayers: 8 },
-  { id: 'emoji-telephone', name: 'Emoji Telephone', emoji: '🔗', color: 'green', category: 'comedy', blurb: 'Turn a phrase into emoji, then race to decode everyone else’s.', minPlayers: 3, maxPlayers: 12 },
+  { id: 'emoji-telephone', name: 'Emoji Telephone', emoji: '🔗', color: 'green', category: 'comedy', blurb: 'Phrase to emoji to phrase to emoji. Then watch it all go wrong.', minPlayers: 3, maxPlayers: 12 },
   { id: 'the-faker', name: 'The Faker', emoji: '🕵️', color: 'red', category: 'deception', blurb: 'Everyone gets a task but the Faker. Nobody’s knocked out: spot them in the freeze.', minPlayers: 3, maxPlayers: 8 },
-  { id: 'spyfall', name: 'Spyfall', emoji: '🕵️‍♀️', color: 'red', category: 'deception', blurb: 'One spy doesn’t know the place. Question everyone, then accuse by name.', minPlayers: 3, maxPlayers: 12 },
+  { id: 'spyfall', name: 'Out of Place', emoji: '🕵️‍♀️', color: 'red', category: 'deception', blurb: 'One spy doesn’t know the place. Question everyone, then accuse by name.', minPlayers: 3, maxPlayers: 12 },
   { id: 'bluff-clash', name: 'Bluff Clash', emoji: '🤥', color: 'yellow', category: 'deception', blurb: 'Write believable fakes for bizarre facts and fool friends.', minPlayers: 3, maxPlayers: 16 },
   { id: 'trivia-death', name: 'Trivia Death', emoji: '💀', color: 'purple-lt', category: 'minds', blurb: 'Answer right or face the Killing Floor. Die, become a ghost.', minPlayers: 3, maxPlayers: 8 },
   { id: 'wavelength', name: 'Mind Meter', emoji: '🎚️', color: 'cyan', category: 'minds', blurb: 'One clue, one needle, everyone pulling. Argue it onto the bullseye.', minPlayers: 2, maxPlayers: 16 },
@@ -54,6 +54,24 @@ export const ROUND_PICKER: Partial<Record<GameType, { options: number[]; fallbac
   'herd-mentality': { options: [3, 4, 5], fallback: 5 },
   'debate-duel': { options: [1, 2, 3], fallback: 1 },
 };
+
+/**
+ * Games with more than one way to play: the choices, the usual one first. The pick lives in
+ * `settings.mode` and, like the rounds, is cleared when the room switches game.
+ */
+export type GameModeOption = { id: string; label: string; hint: string; minPlayers?: number };
+export const MODE_PICKER: Partial<Record<GameType, GameModeOption[]>> = {
+  'emoji-telephone': [
+    { id: 'chain', label: '🔗 Chain', hint: 'Phrases pass from phone to phone and change on the way. 4 or more players.', minPlayers: 4 },
+    { id: 'quick', label: '⚡ Quick decode', hint: 'One emoji clue at a time; everyone races to guess it.' },
+  ],
+};
+
+/** The mode a game will play with this many players: the one picked if it suits them, or the first that does. */
+export function gameMode(game: GameType, picked: string | undefined, players: number): string | null {
+  const fits = (MODE_PICKER[game] || []).filter((m) => players >= (m.minPlayers ?? 0));
+  return (fits.find((m) => m.id === picked) || fits[0])?.id ?? null;
+}
 
 export const GAME_INFO = Object.fromEntries(GAME_CATALOG.map((g) => [g.id, g])) as Record<GameType, GameInfo>;
 

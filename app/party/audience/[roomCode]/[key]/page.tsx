@@ -35,7 +35,7 @@ const POLL_HINT: Record<string, string> = {
   'herd-mentality': 'Think like the flock!',
   'wavelength': 'Read the clue-giver\'s mind!',
   'bluff-clash': 'Spot the real truth!',
-  'emoji-telephone': 'Vote for your favorite chain!',
+  'emoji-telephone': 'Vote for the funniest step: your pick counts as a vote.',
   'debate-duel': 'Heckle the speakers, then back who won you over!',
 };
 

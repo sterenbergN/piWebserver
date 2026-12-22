@@ -11,7 +11,7 @@ import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
 import { ShareInviteButton, usePhoneAlerts } from './PhoneExtras';
 import { GameSwitcher } from './GamePicker';
-import { GAME_CATALOG, ROUND_PICKER, gameLabel } from '@/lib/party/catalog';
+import { GAME_CATALOG, MODE_PICKER, ROUND_PICKER, gameLabel, gameMode } from '@/lib/party/catalog';
 import { KART_STAT_BARS, KART_STYLES, speedClassLabel } from '@/lib/party/kart-shared';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import type { GameType } from '@/lib/party/types';
@@ -149,6 +149,7 @@ function SettingsSheet({ state, sendHostAction, onClose, onCloseRoom }: { state:
     if (next.length) sendHostAction({ type: 'SET_PACKS', packs: next });
   };
   const seated = (Object.values(state.players || {}) as any[]).filter((p) => !p.left);
+  const mode = gameMode(gameType, state.settings?.mode, seated.length);
   const phonesOnly = Boolean(state.settings?.phonesOnly);
   const kc = state.kartConfig || { format: seated.length > 8 ? 'tournament' : 'grand-prix', totalRaces: 3, heatSize: 4, aiBots: true };
   const kart = (patch: Record<string, unknown>) => sendHostAction({ type: 'SET_KART_CONFIG', ...patch });
@@ -169,6 +170,14 @@ function SettingsSheet({ state, sendHostAction, onClose, onCloseRoom }: { state:
           <section>
             <h4>🔁 Rounds</h4>
             <div className="pc-chips">{picker.options.map((r) => chip(activeRounds === r, r, () => sendHostAction({ type: 'SET_QUIP_ROUNDS', rounds: r }), r))}</div>
+          </section>
+        )}
+
+        {MODE_PICKER[gameType] && (
+          <section>
+            <h4>🔀 How to play it</h4>
+            <div className="pc-chips">{MODE_PICKER[gameType].map((m) => chip(mode === m.id, m.label, () => sendHostAction({ type: 'SET_GAME_MODE', mode: m.id }), m.id, seated.length < (m.minPlayers ?? 0)))}</div>
+            <p className="text-muted">{MODE_PICKER[gameType].find((m) => m.id === mode)?.hint}</p>
           </section>
         )}
 

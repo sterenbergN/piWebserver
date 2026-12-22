@@ -4,15 +4,6 @@
 
 .mm-stage { width: 100%; max-width: none; min-height: 36rem; display: flex; flex-direction: column; align-items: stretch; justify-content: center; gap: 0.7rem; text-align: center; }
 
-/* The score strip stays one row under this stage: with a full room, faces and scores only (two or
-   three rows of names covered the bottom of it). */
-body.party-tv:has(.mm-stage) .party-score-ticker { flex-wrap: nowrap; }
-body.party-tv:has(.mm-stage) .party-score-chip { min-width: 0; }
-body.party-tv:has(.mm-stage) .party-score-chip > * { flex-shrink: 0; }
-body.party-tv:has(.mm-stage) .party-score-name { flex-shrink: 1; min-width: 0; }
-body.party-tv:has(.mm-stage.crowded) .party-score-chip { padding: 0.3rem 0.5rem; gap: 0.25rem; }
-body.party-tv:has(.mm-stage.crowded) .party-score-name, body.party-tv:has(.mm-stage.crowded) .party-score-rank { display: none; }
-
 /* ── The meter ── */
 .mm-meter { --edge: 2rem; --tall: 14rem; position: relative; width: 100%; /* the needle's layer is as wide as the meter and slides, so clip it or phones can be dragged sideways */ overflow-x: clip; padding: 0.9rem 0 0.5rem; border-radius: 1.6rem; background: linear-gradient(180deg, #150a26, #0b0616 70%, #1a0d30); border: 2px solid rgba(255,255,255,0.14); box-shadow: inset 0 0 3rem rgba(0,0,0,0.7), 0 0 2.5rem rgba(168,85,247,0.22); }
 .mm-track { position: relative; height: var(--tall); margin: 0 var(--edge); }

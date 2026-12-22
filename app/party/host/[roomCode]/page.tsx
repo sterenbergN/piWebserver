@@ -312,7 +312,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {state.gameType === 'ready-set-bet' && <ReadySetBetHost state={state} />}
 
         {/* ===== SPYFALL ===== */}
-        {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
+        {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}
 
         {/* ===== FLOCK TOGETHER ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}
@@ -341,9 +341,9 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
           />
         )}
 
-        {state.audienceVote && !kartRacing && (
-          <div style={{ position: 'fixed', bottom: '1rem', right: '1rem', zIndex: 5, background: 'rgba(6,182,212,0.15)', border: '2px solid var(--party-cyan)', borderRadius: '999px', padding: '0.4rem 1rem', color: 'var(--party-cyan)', fontWeight: 800, fontSize: '0.9rem' }}>
-            👀 Audience voting · {state.audienceVote.voteCount} vote{state.audienceVote.voteCount === 1 ? '' : 's'}
+        {state.audienceVote && state.audienceSize > 0 && !kartRacing && (
+          <div style={{ position: 'fixed', bottom: '5.4rem', right: '1rem', zIndex: 5, background: '#0b2233', border: '2px solid var(--party-cyan)', borderRadius: '999px', padding: '0.4rem 1rem', color: 'var(--party-cyan)', fontWeight: 800, fontSize: '0.9rem' }}>
+            👀 Audience: {state.audienceVote.voteCount} of {state.audienceSize} voted
           </div>
         )}
 

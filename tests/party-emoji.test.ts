@@ -7,11 +7,13 @@ import type { GameState } from '../lib/party/types';
 
 type Emoji = typeof import('../lib/party/games/emoji-telephone');
 let E: Emoji;
+let W: typeof import('../lib/party/emoji-words');
 const repo = process.cwd();
 
 test.before(async () => {
   await useTempDataDir();
   E = await import('../lib/party/games/emoji-telephone');
+  W = await import('../lib/party/emoji-words');
 });
 
 const points = (guess: string, phrase: string) => E.guessPoints(E.guessCloseness(guess, phrase));
@@ -58,16 +60,20 @@ test('Emoji Telephone: no letters or numbers in any script, but keycaps stay who
 // ─── 19. The palette ────────────────────────────────────────────────────────
 
 test('Emoji Telephone: the palette has what the phrases need, with 44px tap targets', () => {
-  const src = fs.readFileSync(path.join(repo, 'components/party/games/EmojiTelephoneViews.tsx'), 'utf8');
-  for (const em of ['🦝', '🪿', '🗳️', '🐄', '🃏', '🧌', '3️⃣']) assert.ok(src.includes(`'${em}'`), `palette has ${em}`);
-  assert.ok(!src.includes("repeat(8, minmax(0, 1fr))"), 'no more squeezed 8-column grid');
-  assert.match(src, /minHeight: '44px'/);
+  const palette = new Set(W.EMOJI_GROUPS.flatMap((g) => g.emojis));
+  for (const em of ['🦝', '🪿', '🗳️', '🐄', '🃏', '🧌', '3️⃣']) assert.ok(palette.has(em), `palette has ${em}`);
+  const css = fs.readFileSync(path.join(repo, 'app/party/games-css/emoji.css'), 'utf8');
+  assert.match(css, /\.ekb-grid \{[^}]*minmax\(46px, 1fr\)/, 'columns never narrower than a thumb');
+  assert.match(css, /\.ekb-grid button \{[^}]*min-height: 46px/);
+  assert.match(css, /\.ekb-tabs button \{[^}]*min-height: 44px/);
+  assert.match(css, /\.ekb-search input[^{]*\{[^}]*font-size: 16px/, 'an iPhone zooms in on anything smaller');
 });
 
 // ─── 20. Players who leave ──────────────────────────────────────────────────
 
 async function started(n: number): Promise<GameState> {
   const s = makeState('emoji-telephone', n);
+  s.settings = { mode: 'quick' };
   await E.emojiTelephoneLogic.onStart(s);
   return s;
 }

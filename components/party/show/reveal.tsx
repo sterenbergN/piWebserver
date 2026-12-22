@@ -93,6 +93,27 @@ export function revealHoldMs(hd: { revealMs?: unknown; revealTimeline?: unknown 
   return typeof last === 'number' ? Math.max(0, last) : 0;
 }
 
+/** Results the phone would otherwise show at once, and so ahead of the TV. The other games' phones wait by themselves (PhoneRevealGate). */
+const TELLS_EARLY = new Set([
+  'quip-clash:ROUND_RESULTS', 'quip-clash:FINAL_ROUND_RESULTS', 'bluff-clash:ROUND_RESULTS',
+  'bracket-battles:MATCH_RESULT', 'bracket-battles:CHAMPION',
+  'emoji-telephone:REVEAL', 'emoji-telephone:CHAIN_RESULT', 'emoji-telephone:CHAIN_QUICK',
+]);
+
+/**
+ * How long a phone holds back a result the TV is still building up to: its score for `ms`, and its
+ * whole screen when `gate` is set. A phones-only room has no TV to wait for.
+ */
+export function phoneRevealHold(
+  state: { gameType: string; phase: string; settings?: { phonesOnly?: boolean } },
+  pd: { revealMs?: unknown } | null | undefined,
+  hd: { revealMs?: unknown; revealTimeline?: unknown } | null | undefined,
+): { ms: number; gate: boolean } {
+  if (state.settings?.phonesOnly) return { ms: 0, gate: false };
+  const ms = typeof pd?.revealMs === 'number' ? Math.max(0, pd.revealMs) : revealHoldMs(hd);
+  return { ms, gate: ms > 0 && TELLS_EARLY.has(`${state.gameType}:${state.phase}`) };
+}
+
 /**
  * A phone's own score, kept on the old number until the TV's reveal has landed: the header used to
  * jump the moment the results phase began and give the outcome away.

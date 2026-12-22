@@ -1,4 +1,4 @@
-// Wave 2: every "done / locked in / waiting" phone state in Spyfall, Debate Duel, Clue Crew and
+// Wave 2: every "done / locked in / waiting" phone state in Out of Place, Debate Duel, Clue Crew and
 // Ready Set Bet uses the shared PhoneWaiting screen, and the TV's status dots show avatars.
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
@@ -18,7 +18,7 @@ function room(game: any) {
 }
 const send = async () => true;
 
-test('Spyfall: the accusation vote shows avatar dots on the TV and a waiting screen after you vote', () => {
+test('Out of Place: the accusation vote shows avatar dots on the TV and a waiting screen after you vote', () => {
   const s = room('spyfall');
   s.phase = 'ACCUSATION';
   s.hostData = { accuserId: 'p0', accusedId: 'p1', required: 2, votersCount: 3, locations: [] };

@@ -1,1 +1,61 @@
-/* the spy game (spyfall): this game's own styles, loaded after party.css (app/party/layout.tsx). */
+/* Out of Place (its id is spyfall): this game's own styles, loaded after party.css (app/party/layout.tsx). */
+
+/* TV: who's asking whom beside the places. Sized in rem, which scales with the TV, to fit about 42rem. */
+.spy-floor { width: 100%; max-width: 92rem; display: flex; flex-direction: column; gap: 0.8rem; }
+.spy-head { display: flex; align-items: center; justify-content: space-between; gap: 2rem; }
+.spy-head .host-phase-title { font-size: 2.8rem; margin: 0; }
+.spy-head > div:last-child { margin: 0 !important; flex: 1; max-width: 40rem !important; }
+.spy-columns { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 1.6rem; align-items: stretch; }
+.spy-talk, .spy-board { display: flex; flex-direction: column; gap: 0.7rem; min-width: 0; }
+.spy-ask { border: 3px solid var(--party-red); border-radius: 1.6rem; background: rgba(239,68,68,0.12); padding: 0.7rem 1.2rem 0.9rem; text-align: center; animation: revealLand 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both; }
+.spy-ask-faces { display: flex; align-items: center; justify-content: center; gap: 1.6rem; font-size: 4rem; line-height: 1.15; }
+.spy-ask-faces i { font-style: normal; font-size: 2.6rem; color: var(--party-text-muted); }
+.spy-ask-line { font-family: var(--party-font-display); font-weight: 900; font-size: 2.7rem; line-height: 1.1; overflow-wrap: anywhere; }
+.spy-ask-line[data-long] { font-size: 2rem; }
+.spy-ask-line .to { color: var(--party-yellow); }
+.spy-ask-next { margin-top: 0.3rem; font-size: 1.35rem; font-weight: 700; color: var(--party-text-muted); }
+.spy-trail { display: flex; align-items: center; justify-content: center; gap: 0.35rem; min-height: 2.9rem; font-size: 1.9rem; white-space: nowrap; overflow: hidden; }
+.spy-trail-link { display: inline-flex; align-items: center; gap: 0.35rem; }
+.spy-trail i { font-style: normal; color: var(--party-text-muted); }
+.spy-trail-link:last-child > span:last-child { filter: drop-shadow(0 0 0.5rem var(--party-yellow)); }
+.spy-trail-more, .spy-trail-empty { font-size: 1.25rem; font-weight: 800; color: var(--party-text-muted); }
+.spy-roster { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; }
+.spy-seat { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 0.55rem; align-items: center; text-align: left; padding: 0.35rem 0.7rem; border-radius: 0.9rem; border: 2px solid var(--party-border); background: rgba(255,255,255,0.05); color: var(--party-text); font: inherit; opacity: 0.62; }
+.spy-seat:not(:disabled) { cursor: pointer; }
+.spy-seat > span:first-child { grid-row: span 2; font-size: 1.9rem; line-height: 1; }
+.spy-seat-name { font-weight: 900; font-size: 1.15rem; line-height: 1.2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spy-seat small { font-size: 0.95rem; font-weight: 700; color: var(--party-text-muted); }
+.spy-seat.fresh { opacity: 1; border-color: var(--party-yellow); background: rgba(250,204,21,0.13); }
+.spy-seat.fresh small { color: var(--party-yellow); }
+.spy-seat.asking { opacity: 1; border-color: var(--party-red); background: rgba(239,68,68,0.2); }
+.spy-seat.asking small { color: #fecaca; }
+.spy-failed { text-align: center; font-size: 1.2rem; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.spy-failed .yes { color: var(--party-green); }
+.spy-failed .no { color: var(--party-red); }
+.spy-board-title { font-weight: 900; font-size: 1.35rem; text-align: center; }
+.spy-accuse-line { text-align: center; font-weight: 800; font-size: 1.2rem; color: var(--party-cyan); }
+.spy-places { display: grid; gap: 0.5rem; width: 100%; }
+.spy-places.tall { flex: 1; }
+.spy-place { display: flex; align-items: center; gap: 0.45rem; min-height: 2.75rem; padding: 0.15rem 0.7rem; border-radius: 0.8rem; border: 1px solid var(--party-border); background: rgba(255,255,255,0.06); font-weight: 800; font-size: 1.15rem; line-height: 1.1; text-align: left; overflow: hidden; }
+.spy-place > span { font-size: 1.5rem; }
+.spy-place[data-long] { font-size: 1rem; }
+.spy-wide { max-width: 88rem; width: 100%; }
+.spy-wide .host-phase-title { font-size: 3.4rem; }
+.spy-wide .host-prompting-sub { font-size: 1.3rem; margin: 0 0 1rem; }
+.spy-wide .spy-failed { margin-bottom: 0.7rem; }
+
+/* Phone: the question going round, and the Places sheet. */
+.spy-turn { max-width: none; padding: 0.8rem 0.9rem; text-align: center; display: flex; flex-direction: column; gap: 0.5rem; }
+.spy-turn.mine { border: 2px solid var(--party-yellow); }
+.spy-turn-title { font-weight: 900; font-size: 1.1rem; overflow-wrap: anywhere; }
+.spy-turn-sub { font-size: 0.9rem; font-weight: 700; color: var(--party-text-muted); }
+.spy-turn-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; justify-content: center; }
+.spy-turn-actions:empty { display: none; }
+.spy-turn-actions button, .spy-ask-who button { min-height: 44px; border-radius: 12px; border: 1.5px solid var(--party-border); background: rgba(255,255,255,0.08); color: var(--party-text); font: inherit; font-weight: 800; cursor: pointer; }
+.spy-turn-actions button { padding: 0.4rem 0.9rem; font-size: 0.9rem; }
+.spy-ask-who { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.spy-ask-who button { min-height: 50px; padding: 0.4rem 0.5rem; font-size: 1rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; touch-action: manipulation; }
+/* Stays in reach under a long list. */
+.spy-lock { position: sticky; bottom: 0; margin-top: 0.75rem; padding: 0.4rem 0; background: var(--party-surface); text-align: center; font-size: 0.9rem; font-weight: 700; }
+
+@media (prefers-reduced-motion: reduce) { .spy-ask { animation: none; } }

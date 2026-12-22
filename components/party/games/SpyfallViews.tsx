@@ -1,15 +1,18 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { VoterFaces } from '@/components/party/HostShow';
+import { partyAudio } from '@/components/party/audio';
 import { EmojiText } from './shared';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 
-// Spyfall's screens: on the TV the places, the clock, accusations and their votes, the final
-// accusation turns, the caught Spy's last chance and the reveal (with everyone's roles); on
-// the phone a dossier that looks the same for everyone until pressed, the Places sheet (where
-// the Spy can guess), accusing, voting and your result. The game is lib/party/games/spyfall.ts.
+// Out of Place's screens: on the TV who's asking whom and who hasn't been asked, the places, the
+// clock, accusations and their votes, the final accusation turns, the caught Spy's last chance and
+// the reveal (with everyone's roles); on the phone a dossier that looks the same for everyone until
+// pressed, one tap to say who you're asking, the Places sheet (where the Spy can guess), accusing,
+// voting and your result. Nothing on a phone at rest may differ for the Spy.
+// The game is lib/party/games/spyfall.ts.
 
 /** 7:37, not 457s. */
 export function clock(seconds: number | null | undefined): string {
@@ -30,31 +33,94 @@ function TimerRow({ secondsLeft, pct, color = 'var(--party-red)', max = 600 }: {
   );
 }
 
-function PlaceGrid({ locations, cols = 4 }: { locations?: { name: string; emoji: string }[]; cols?: number }) {
+/** The places in play. `tall`: beside the question trail; otherwise across the screen. */
+function PlaceGrid({ locations, tall }: { locations?: { name: string; emoji: string }[]; tall?: boolean }) {
+  const n = locations?.length || 0;
+  const cols = tall ? (n > 16 ? 3 : 2) : n > 16 ? 6 : 4;
   return (
-    <div style={{ display: 'grid', gridTemplateColumns: `repeat(${cols}, 1fr)`, gap: '0.5rem', width: '100%' }}>
+    <div className={`spy-places${tall ? ' tall' : ''}`} style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
       {locations?.map((loc) => (
-        <div key={loc.name} className="party-card" style={{ padding: '0.45rem 0.6rem', textAlign: 'center', fontWeight: 800, fontSize: '0.95rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: 'none' }}>
-          <span style={{ fontSize: '1.15rem', marginRight: '0.35rem' }}>{loc.emoji}</span> {loc.name}
-        </div>
+        <div key={loc.name} className="spy-place" data-long={loc.name.length > 14 || undefined}><span aria-hidden>{loc.emoji}</span> {loc.name}</div>
       ))}
     </div>
   );
 }
 
+/** Who's asking whom, big; the trail behind it; and everyone in the game, with whoever hasn't been asked lit up. */
+export function QuestionTrail({ state, seated, onPass }: { state: any; seated: any[]; onPass?: (pid: string) => void }) {
+  const hd = state.hostData || {};
+  const trail: { from: string; to: string }[] = hd.trail || [];
+  const last = trail[trail.length - 1];
+  // The last question is still on: whoever was asked is answering, and asks next.
+  const on = last && last.to === hd.askerId ? last : null;
+  const notAsked: string[] = hd.notAsked || [];
+  return (
+    <>
+      <div className="spy-ask" key={hd.questionCount || 0} role="status">
+        {on ? (
+          <>
+            <div className="spy-ask-faces"><span>{face(state, on.from)}</span><i aria-hidden>➜</i><span className="to">{face(state, on.to)}</span></div>
+            <div className="spy-ask-line" data-long={name(state, on.from).length + name(state, on.to).length > 18 || undefined}><b>{name(state, on.from)}</b> asks <b className="to">{name(state, on.to)}</b></div>
+            <div className="spy-ask-next">{name(state, on.to)} answers, then asks someone else</div>
+          </>
+        ) : (
+          <>
+            <div className="spy-ask-faces"><span className="to">{face(state, hd.askerId)}</span></div>
+            <div className="spy-ask-line"><b className="to">{name(state, hd.askerId)}</b> asks {trail.length ? 'next' : 'first'}</div>
+            <div className="spy-ask-next">Like: &ldquo;{hd.samplePrompt}&rdquo;</div>
+          </>
+        )}
+      </div>
+      <div className="spy-trail" aria-label="The questions so far">
+        {trail.length === 0 ? <span className="spy-trail-empty">Ask out loud, then tap their name on your phone</span> : (
+          <>
+            {hd.questionCount > trail.length && <span className="spy-trail-more">+{hd.questionCount - trail.length}</span>}
+            {trail.map((q, i) => (
+              <span key={(hd.questionCount || 0) - trail.length + i} className="spy-trail-link">
+                {(i === 0 || trail[i - 1].to !== q.from) && <span>{face(state, q.from)}</span>}
+                <i aria-hidden>›</i><span>{face(state, q.to)}</span>
+              </span>
+            ))}
+          </>
+        )}
+      </div>
+      <div className="spy-roster">
+        {seated.filter((p) => !p.left).map((p) => {
+          const fresh = notAsked.includes(p.id);
+          const asking = p.id === hd.askerId;
+          const canPass = !!onPass && (hd.askable || []).includes(p.id);
+          return (
+            <button key={p.id} type="button" disabled={!canPass} onClick={() => onPass?.(p.id)}
+              className={`spy-seat${asking ? ' asking' : fresh ? ' fresh' : ''}`} title={canPass ? `${name(state, hd.askerId)} asked ${p.name}` : undefined}>
+              <span aria-hidden>{p.avatar}</span><span className="spy-seat-name">{p.name}</span>
+              <small>{asking ? 'asking' : fresh ? 'not asked yet' : '✓ asked'}</small>
+            </button>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+
+/** One line, so it fits whatever else is up: who was accused last, and how the vote went. */
 function LastAccusation({ state, la }: { state: any; la: any }) {
   if (!la || la.passed) return null;
   return (
-    <div className="party-card" style={{ maxWidth: 'none', width: 'auto', padding: '0.6rem 1.1rem', margin: '0 auto 1rem', display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap', justifyContent: 'center' }}>
-      <span style={{ fontWeight: 900 }}>❌ {name(state, la.accuserId)}’s accusation of {name(state, la.accusedId)} failed</span>
-      <span style={{ color: 'var(--party-green)', fontWeight: 800 }}>yes</span><VoterFaces ids={la.yes || []} players={state.players} />
-      <span style={{ color: 'var(--party-red)', fontWeight: 800 }}>no</span><VoterFaces ids={la.no || []} players={state.players} />
+    <div className="spy-failed">
+      ❌ {name(state, la.accuserId)} accused {name(state, la.accusedId)}: <span className="yes">{la.yes?.length || 0} yes</span>, <span className="no">{la.no?.length || 0} no</span>
     </div>
   );
 }
 
-export function SpyfallHost({ state, secondsLeft, pct, seated }: { state: any; secondsLeft: number | null; pct: number; seated: any[] }) {
+export function SpyfallHost({ state, secondsLeft, pct, seated, sendAction }: { state: any; secondsLeft: number | null; pct: number; seated: any[]; sendAction?: (action: any) => Promise<boolean> }) {
   const hd = state.hostData || {};
+  // A small sound per question: the room is talking, so the narrator stays out of it.
+  const questions = state.phase === 'DISCUSSION' ? hd.questionCount || 0 : null;
+  const heard = useRef<number | null>(null);
+  useEffect(() => {
+    if (questions !== null && heard.current !== null && questions > heard.current) partyAudio.sfx('pop');
+    heard.current = questions;
+  }, [questions]);
   // Re-render each second so "accusations open in…" counts down.
   const [, setTick] = useState(0);
   useEffect(() => {
@@ -67,18 +133,26 @@ export function SpyfallHost({ state, secondsLeft, pct, seated }: { state: any; s
   return (
     <>
       {state.phase === 'DISCUSSION' && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '880px', width: '100%' }}>
-          <div className="host-phase-title"><EmojiText text="🕵️‍♀️ Find the Spy!" /></div>
-          <p className="host-prompting-sub">{hd.subMessage || hd.message}</p>
-          <TimerRow secondsLeft={secondsLeft} pct={pct} />
-          <div style={{ fontWeight: 800, marginBottom: '0.75rem', color: 'var(--party-cyan)' }}>
-            {opensIn > 0
-              ? `☝️ Accusations open in ${clock(opensIn)}`
-              : `☝️ Accuse someone from your phone — once each per round${hd.accusers?.length ? ` (used: ${hd.accusers.map((p: string) => name(state, p)).join(', ')})` : ''}`}
+        <div className="spy-floor phase-enter">
+          <div className="spy-head">
+            <div className="host-phase-title"><EmojiText text="🕵️‍♀️ Find the Spy!" /></div>
+            <TimerRow secondsLeft={secondsLeft} pct={pct} />
           </div>
-          <LastAccusation state={state} la={hd.lastAccusation} />
-          {/* Compact so all 16 locations fit above the score ticker on a 720p TV. */}
-          <PlaceGrid locations={hd.locations} />
+          <div className="spy-columns">
+            <div className="spy-talk">
+              <QuestionTrail state={state} seated={seated} onPass={sendAction ? (pid) => sendAction({ type: 'PASS_QUESTION', askedId: pid }) : undefined} />
+              <LastAccusation state={state} la={hd.lastAccusation} />
+            </div>
+            <div className="spy-board">
+              <div className="spy-board-title">📍 Where are we? One of these {hd.locations?.length} places</div>
+              <PlaceGrid locations={hd.locations} tall />
+              <div className="spy-accuse-line">
+                {opensIn > 0
+                  ? `☝️ Accusations open in ${clock(opensIn)}`
+                  : `☝️ Accuse someone from your phone, once each a round${hd.accusers?.length ? ` (used: ${hd.accusers.map((p: string) => face(state, p)).join(' ')})` : ''}`}
+              </div>
+            </div>
+          </div>
         </div>
       )}
       {state.phase === 'ACCUSATION' && (
@@ -95,7 +169,7 @@ export function SpyfallHost({ state, secondsLeft, pct, seated }: { state: any; s
         </div>
       )}
       {state.phase === 'ACCUSE_TURN' && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '880px', width: '100%' }}>
+        <div className="center-stack phase-enter spy-wide">
           <div className="host-phase-title"><EmojiText text={hd.message || '⏰ Final accusations'} /></div>
           <p className="host-prompting-sub">{hd.subMessage}</p>
           <TimerRow secondsLeft={secondsLeft} pct={pct} max={500} />
@@ -111,7 +185,7 @@ export function SpyfallHost({ state, secondsLeft, pct, seated }: { state: any; s
         </div>
       )}
       {state.phase === 'SPY_LAST_CHANCE' && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '880px', width: '100%' }}>
+        <div className="center-stack phase-enter spy-wide">
           <div className="host-phase-title" style={{ background: 'none', WebkitTextFillColor: 'var(--party-green)', color: 'var(--party-green)' }}>{hd.message}</div>
           <div style={{ fontSize: '4rem' }}>{face(state, hd.spyId)}</div>
           <p className="host-prompting-sub">{hd.subMessage}</p>
@@ -208,30 +282,88 @@ function Dossier({ pd }: { pd: any }) {
 
 const sheetBtn = (on: boolean): React.CSSProperties => ({
   background: on ? 'rgba(250, 204, 21, 0.25)' : 'rgba(255,255,255,0.06)', border: `1px solid ${on ? 'var(--party-yellow)' : 'var(--party-border)'}`,
-  borderRadius: '10px', padding: '0.55rem', color: '#fff', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left',
+  borderRadius: '10px', padding: '0.5rem 0.55rem', minHeight: 44, color: '#fff', fontWeight: 800, fontSize: '0.85rem', cursor: 'pointer', textAlign: 'left',
 });
 
-/** The place list. The Spy can pick one and lock in a guess; detectives just read it. */
-function PlacesSheet({ pd, hd, canGuess, onGuess, busy, title }: { pd: any; hd: any; canGuess: boolean; onGuess: (place: string) => void; busy: boolean; title?: string }) {
+/**
+ * The place list. Everyone can tap a place and gets the same button, so a glance (or a thumb
+ * hovering over the list) says nothing; only the Spy's goes in.
+ */
+function PlacesSheet({ pd, hd, onGuess, busy, title }: { pd: any; hd: any; onGuess: (place: string) => void; busy: boolean; title?: string }) {
   const [pick, setPick] = useState<string | null>(null);
+  const [note, setNote] = useState(false);
   const places: { name: string; emoji: string }[] = pd?.locations || hd.locations || [];
   return (
     <div className="party-card" style={{ padding: '1rem', maxWidth: 'none' }}>
       <div style={{ fontWeight: 900, fontSize: '0.9rem', marginBottom: '0.6rem', textAlign: 'center' }}>
-        {title || (canGuess ? '🎯 Know where you are? Pick it and lock it in — right wins, wrong loses.' : `📍 All possible places (${places.length})`)}
+        {title || `📍 The ${places.length} places. The Spy can lock one in: right wins the round, wrong loses it.`}
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.45rem' }}>
-        {places.map((loc) => canGuess ? (
-          <button key={loc.name} type="button" onClick={() => setPick(loc.name)} style={sheetBtn(pick === loc.name)}>{loc.emoji} {loc.name}</button>
-        ) : (
-          <div key={loc.name} style={{ ...sheetBtn(false), cursor: 'default' }}>{loc.emoji} {loc.name}</div>
+        {places.map((loc) => (
+          <button key={loc.name} type="button" aria-pressed={pick === loc.name} onClick={() => { setPick(loc.name); setNote(false); }} style={sheetBtn(pick === loc.name)}>{loc.emoji} {loc.name}</button>
         ))}
       </div>
-      {canGuess && pick && (
-        <button type="button" disabled={busy} onClick={() => onGuess(pick)} className="party-btn party-btn-primary" style={{ width: '100%', marginTop: '0.75rem' }}>
-          Final answer: {pick}
-        </button>
+      {pick && (
+        <div className="spy-lock">
+          <button type="button" disabled={busy} onClick={() => (pd?.isSpy ? onGuess(pick) : setNote(true))} className="party-btn party-btn-primary" style={{ width: '100%' }}>
+            🔒 Lock in {pick}
+          </button>
+          {note && <div role="status">Only the Spy’s guess counts.</div>}
+        </div>
       )}
+    </div>
+  );
+}
+
+/** Faces to tap, one tap each. */
+function AskWho({ state, ids, onPick }: { state: any; ids: string[]; onPick: (pid: string) => void }) {
+  return (
+    <div className="spy-ask-who">
+      {ids.map((pid) => <button key={pid} type="button" onClick={() => onPick(pid)}><span aria-hidden>{face(state, pid)}</span> {name(state, pid)}</button>)}
+    </div>
+  );
+}
+
+/**
+ * The question going round. The asker taps who they asked, and that player asks next. It never
+ * stops the round: a wrong tap can be changed, the VIP can pass it on, and if the asker's phone
+ * has dropped off, whoever they asked says so.
+ */
+function QuestionTurn({ state, hd, me, sendAction, sendHostAction }: { state: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean>; sendHostAction?: (action: any) => Promise<boolean> }) {
+  // Which question a picker was opened on, so the next one closes it.
+  const [open, setOpen] = useState<{ at: number; what: 'change' | 'pass' } | null>(null);
+  const at = hd.questionCount || 0;
+  const picker = open && open.at === at ? open.what : null;
+  const last = hd.trail?.[hd.trail.length - 1];
+  const asking = hd.askerId === me.id;
+  const iAsked = last?.from === me.id && last?.to === hd.askerId;
+  const asleep = state.players?.[hd.askerId]?.connected === false;
+  const toggle = (what: 'change' | 'pass') => setOpen(picker === what ? null : { at, what });
+
+  useEffect(() => { if (asking) { try { navigator.vibrate?.(60); } catch { /* not on this phone */ } } }, [asking]);
+
+  if (!hd.askerId) return null;
+  if (asking) {
+    return (
+      <div className="party-card spy-turn mine">
+        <div className="spy-turn-title">💬 Your turn to ask</div>
+        <div className="spy-turn-sub">{last?.to === me.id ? `Answer ${name(state, last.from)}, then ask someone out loud and tap them` : 'Ask someone out loud, then tap them'}{at === 0 && hd.samplePrompt ? `, e.g. “${hd.samplePrompt}”` : ''}</div>
+        <AskWho state={state} ids={hd.askable || []} onPick={(pid) => sendAction({ type: 'SUBMIT_QUESTION', askedId: pid })} />
+      </div>
+    );
+  }
+  return (
+    <div className="party-card spy-turn">
+      <div className="spy-turn-title">
+        {last?.to === hd.askerId ? <>💬 {iAsked ? 'You' : name(state, last.from)} asked {face(state, last.to)} {name(state, last.to)}</> : <>💬 {face(state, hd.askerId)} {name(state, hd.askerId)} asks {at ? 'next' : 'first'}</>}
+      </div>
+      <div className="spy-turn-actions">
+        {asleep && (hd.askable || []).includes(me.id) && <button type="button" onClick={() => sendAction({ type: 'SUBMIT_QUESTION', askedId: me.id })}>🙋 {name(state, hd.askerId)} asked me</button>}
+        {iAsked && hd.changeable?.length > 0 && <button type="button" aria-expanded={picker === 'change'} onClick={() => toggle('change')}>Wrong name?</button>}
+        {sendHostAction && <button type="button" aria-expanded={picker === 'pass'} onClick={() => toggle('pass')}>⏭️ Move it on for {name(state, hd.askerId)}</button>}
+      </div>
+      {picker === 'change' && <><div className="spy-turn-sub">Who did you ask?</div><AskWho state={state} ids={hd.changeable} onPick={(pid) => sendAction({ type: 'SUBMIT_QUESTION', askedId: pid, change: true })} /></>}
+      {picker === 'pass' && sendHostAction && <><div className="spy-turn-sub">Who did {name(state, hd.askerId)} ask?</div><AskWho state={state} ids={hd.askable || []} onPick={(pid) => sendHostAction({ type: 'PASS_QUESTION', askedId: pid })} /></>}
     </div>
   );
 }
@@ -257,7 +389,11 @@ function PickPlayer({ state, me, exclude, onPick, label }: { state: any; me: any
   );
 }
 
-export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean> }) {
+export function SpyfallPhone({ state, pd, hd, me, sendAction, sendHostAction }: {
+  state: any; pd: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean>;
+  /** Only on the VIP's phone. */
+  sendHostAction?: (action: any) => Promise<boolean>;
+}) {
   const [busy, setBusy] = useState(false);
   const [sheet, setSheet] = useState<'none' | 'places' | 'accuse'>('none');
   const [myVote, setMyVote] = useState<boolean | null>(null);
@@ -313,11 +449,7 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
             </div>
           )}
           <Dossier pd={pd} />
-          {phase === 'DISCUSSION' && hd.firstAskerName && (
-            <div style={{ textAlign: 'center', fontSize: '0.88rem', color: 'var(--party-cyan)', fontWeight: 800 }}>
-              💬 {hd.firstAskerName} asks the first question{hd.samplePrompt ? ` (e.g. "${hd.samplePrompt}")` : ''}. Whoever answers asks the next one.
-            </div>
-          )}
+          {phase === 'DISCUSSION' && <QuestionTurn state={state} hd={hd} me={me} sendAction={sendAction} sendHostAction={sendHostAction} />}
           {myTurn && <PickPlayer state={state} me={me} onPick={(pid) => send({ type: 'SUBMIT_ACCUSATION', accusedId: pid })} label="☝️ Accuse {name}" />}
           {toolbar}
           {sheet === 'accuse' && phase === 'DISCUSSION' && (
@@ -326,7 +458,7 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
               <PickPlayer state={state} me={me} onPick={(pid) => send({ type: 'SUBMIT_ACCUSATION', accusedId: pid })} label="☝️ Accuse {name}" />
             </div>
           )}
-          {sheet === 'places' && <PlacesSheet pd={pd} hd={hd} canGuess={Boolean(pd.isSpy)} onGuess={guess} busy={busy} />}
+          {sheet === 'places' && <PlacesSheet pd={pd} hd={hd} onGuess={guess} busy={busy} />}
         </div>
       )}
       {phase === 'ACCUSATION' && (
@@ -339,7 +471,7 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
               waitingOn={state.waitingOn}
               players={state.players}
               meId={me.id}
-              tip={pd.isSpy ? 'Stay calm. It only passes if (nearly) everyone agrees.' : 'Ask them a question only someone at the place could answer.'}
+              tip="Stay calm: it only passes if (nearly) everyone agrees."
             />
           ) : hasVoted ? (
             <PhoneWaiting
@@ -366,7 +498,7 @@ export function SpyfallPhone({ state, pd, hd, me, sendAction }: { state: any; pd
         pd.isSpy ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
             <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '1.2rem' }}>🎯 Caught! Name the place for partial points</div>
-            <PlacesSheet pd={pd} hd={hd} canGuess onGuess={guess} busy={busy} title="Last chance — pick the place and lock it in" />
+            <PlacesSheet pd={pd} hd={hd} onGuess={guess} busy={busy} title="Last chance: pick the place and lock it in" />
           </div>
         ) : (
           <PhoneWaiting

@@ -34,7 +34,7 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'trivia-death': { title: 'Trivia Death', tagline: 'Answer right… or visit the Killing Floor.', color: 'var(--party-purple-lt)' },
   'bracket-battles': { title: 'Bracket Battles', tagline: 'Your answers fight to the death.', color: 'var(--party-cyan)' },
   'ready-set-bet': { title: 'Ready Set Bet', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
-  'spyfall': { title: 'Spyfall', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
+  'spyfall': { title: 'Out of Place', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
   'herd-mentality': { title: 'Flock Together', tagline: 'Think like the crowd, or be the Odd Duck.', color: 'var(--party-orange)' },
   'wavelength': { title: 'Mind Meter', tagline: 'One clue. One needle. Everybody pulls.', color: 'var(--party-cyan)' },
   'bluff-clash': { title: 'Bluff Clash', tagline: 'Fake the truth. Spot the liars.', color: 'var(--party-yellow)' },
@@ -249,7 +249,7 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'spyfall:DISCUSSION':
       // Back from a failed accusation: the clock picks up where it stopped.
       if (prevPhase === 'ACCUSATION') return { sfx: 'boo', say: line(['Not enough votes. Back to the questions!', 'The accusation fails. Keep asking.']) };
-      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Find the Spy' }, sfx: 'whoosh', say: 'Check your secret role. Question each other—one of you is the spy!' };
+      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Find the Spy' }, sfx: 'whoosh', say: `Check your secret role: one of you is the spy! ${state.players[h.askerId]?.name || 'Someone'}, ask the first question, and tap who you’re asking.` };
     case 'spyfall:ACCUSATION': {
       const accuser = state.players[h.accuserId]?.name;
       const accused = state.players[h.accusedId]?.name;
@@ -315,6 +315,32 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'emoji-telephone:REVEAL':
       // Guesses land worst to best, then the phrase (second-to-last beat).
       return { sfx: 'whoosh', say: 'Let’s see your guesses, worst first…', later: h.reveal ? [{ at: beatAt(h.revealTimeline, -2), sfx: 'ding', say: `It was… ${h.reveal.phrase}!` }] : [] };
+    case 'emoji-telephone:CHAIN_DRAW':
+      return { card: intro, sfx: 'whoosh', say: h.step === 1 ? 'There’s a secret phrase on your phone. Turn it into emojis!' : 'Now draw the phrase you’ve just been handed!' };
+    case 'emoji-telephone:CHAIN_READ':
+      return { sfx: 'whoosh', say: line(['Someone’s emojis just landed on your phone. What do they say?', 'New emojis for you! What’s the phrase?']) };
+    case 'emoji-telephone:CHAIN_QUICK':
+      return { sfx: 'whoosh', say: 'First, the quick ones. Start against end!' };
+    case 'emoji-telephone:CHAIN_PLAY': {
+      // The story: each phrase is read out as its card lands, and the ending waits for the verdict's beat.
+      const c = h.chain;
+      if (!c) return { sfx: 'whoosh' };
+      const steps: { kind: string; text: string; standIn?: string }[] = c.steps || [];
+      return {
+        sfx: 'whoosh',
+        later: [
+          { at: beatAt(h.revealTimeline, 0), say: `It started as: ${c.phrase}.` },
+          ...steps.map((s, i) => ({ at: beatAt(h.revealTimeline, i + 1), sfx: 'pop' as const, say: s.kind === 'phrase' ? (s.standIn ? 'No answer, so it passed on.' : `${s.text}!`) : undefined })),
+          { at: beatAt(h.revealTimeline, -1), sfx: c.closeness >= 0.5 ? 'cheer' : 'boo', say: c.closeness >= 1 ? 'It survived, word for word!' : c.closeness >= 0.5 ? 'It survived! Mostly.' : 'And the chain derailed!' },
+        ],
+      };
+    }
+    case 'emoji-telephone:CHAIN_VOTE':
+      return { sfx: 'ding', say: line(['Which step was the funniest? Vote on your phones!', 'Where did it go wrong? Vote for the funniest step!']) };
+    case 'emoji-telephone:CHAIN_RESULT': {
+      const best: string[] = (h.funniest || []).map((n: number) => h.chain?.steps?.[n - 1]?.authorId);
+      return { sfx: 'drumroll', later: best.length ? [{ at: beatAt(h.revealTimeline, 1), sfx: 'ding', say: `The funniest step is from ${names(state, best)}!` }] : [] };
+    }
     case 'clue-crew:TEAMS':
       return { card: intro, sfx: 'whoosh', say: 'Two crews, one board. Check your phone to see your team, and who’s giving the clues.' };
     case 'clue-crew:CLUE': {
@@ -697,7 +723,7 @@ export function ScoreTicker({ players, order }: { players: Record<string, Player
   // Players who left mid-game stay in state for names in results, but not on the strip.
   const ranked = [...order].filter((id) => players[id] && !players[id].left).sort((a, b) => scoreOf(b) - scoreOf(a));
   return (
-    <div className="party-score-ticker">
+    <div className="party-score-ticker" data-size={ranked.length > 12 ? 'full' : ranked.length > 9 ? 'crowded' : undefined}>
       {ranked.map((id, i) => {
         const p = players[id];
         return (

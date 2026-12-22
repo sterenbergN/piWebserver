@@ -2102,13 +2102,22 @@ body.party-tv main.container, body.party-phone main.container { max-width: none;
 
 .party-score-ticker {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
-  display: flex; gap: 0.5rem; justify-content: center; flex-wrap: wrap;
+  display: flex; gap: 0.5rem; justify-content: center;
   padding: 0.6rem 1rem; background: linear-gradient(to top, rgba(8,4,20,0.95), rgba(8,4,20,0));
 }
 .party-score-chip {
   position: relative; display: flex; align-items: center; gap: 0.4rem; padding: 0.3rem 0.8rem 0.3rem 0.4rem;
   border-radius: 999px; border: 2px solid; background: rgba(0,0,0,0.45); font-weight: 800; transition: transform 0.3s;
 }
+/* One row whatever the room: a second one covered the bottom of the stage. Names shorten first; a
+   crowded room shows faces and scores only. */
+.party-score-chip { min-width: 0; }
+.party-score-chip > * { flex-shrink: 0; }
+.party-score-chip > .party-score-name { flex-shrink: 1; min-width: 0; }
+.party-score-ticker[data-size] .party-score-chip { padding: 0.3rem 0.6rem; gap: 0.25rem; }
+.party-score-ticker[data-size] :is(.party-score-name, .party-score-rank) { display: none; }
+.party-score-ticker[data-size='full'] { gap: 0.3rem; padding-inline: 0.6rem; }
+.party-score-ticker[data-size='full'] .party-score-chip { padding: 0.3rem 0.4rem; font-size: 0.9rem; }
 .party-score-rank { font-size: 0.75rem; opacity: 0.6; width: 1rem; text-align: center; }
 .party-score-avatar { font-size: 1.4rem; }
 .party-score-name { max-width: 8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

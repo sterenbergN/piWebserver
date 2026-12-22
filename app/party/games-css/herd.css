@@ -7,14 +7,6 @@
 .flock-ask > .host-phase-title { margin-inline: 0; }
 .flock-ask > .host-player-status-grid { margin-top: 0; }
 
-/* The score strip stays one row: with a full room, faces and scores only. */
-body.party-tv:has(.flock-tv) .party-score-ticker { flex-wrap: nowrap; }
-body.party-tv:has(.flock-tv) .party-score-chip { min-width: 0; }
-body.party-tv:has(.flock-tv) .party-score-chip > * { flex-shrink: 0; }
-body.party-tv:has(.flock-tv) .party-score-name { flex-shrink: 1; min-width: 0; }
-body.party-tv:has(.flock-tv.crowded) .party-score-chip { padding: 0.3rem 0.5rem; gap: 0.25rem; }
-body.party-tv:has(.flock-tv.crowded) .party-score-name, body.party-tv:has(.flock-tv.crowded) .party-score-rank { display: none; }
-
 /* The results: smallest groups first, the flock last. */
 .herd-reveal { width: 100%; max-width: max(1000px, 74rem); }
 .herd-reveal .herd-reveal-title { font-size: clamp(1.7rem, 4.2vh, 2.6rem); margin-bottom: 0.2rem; }
