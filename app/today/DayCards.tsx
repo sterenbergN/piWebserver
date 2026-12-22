@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
 import Plate from '@/components/study/Plate';
 import { usePlan } from '@/components/study/usePlan';
+import { plateView } from '@/lib/study/plan';
+import { skillsDay, studyDay, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { useKitchen } from '../recipes/useKitchen';
 import { localToday, type DateKey } from '@/lib/habits/dates';
 import { markdownToPlain, MOODS, promptFor, wordCount, writingStreak, type JournalEntry, type JournalSummary, type Mood } from '@/lib/journal/journal';
@@ -21,9 +23,14 @@ import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 const MOOD_NAMES = ['Rough', 'Meh', 'Okay', 'Good', 'Great'];
 
 /** Today's plate, from Study. Stays out of the way for anyone not using it. */
-export function StudyCard() {
+export function StudyCard({ onDay }: { onDay: (day: StudyDay | null) => void }) {
   const planner = usePlan();
   const data = planner.data;
+  const today = planner.today;
+  // Tells the page how study stands, so it counts toward the day.
+  useEffect(() => {
+    if (data) onDay(studyDay(plateView(data.plan, today, data.reviewsDue), data.reviewedToday));
+  }, [data, today, onDay]);
   if (!data || (!data.tests.length && !data.plan.tasks.length && !data.plan.deadlines.length)) return null;
   return <div className="td-study"><Plate planner={planner} compact /></div>;
 }
@@ -32,7 +39,7 @@ export function StudyCard() {
  * Skills: what's due for review, a done-for-today mark once enough are answered,
  * and the one next step that would help most. Out of the way until there's a subject.
  */
-export function SkillsCard() {
+export function SkillsCard({ onDay }: { onDay: (day: SkillsDay | null) => void }) {
   const [board, setBoard] = useState<BoardSummary | null>(null);
 
   useEffect(() => {
@@ -43,9 +50,11 @@ export function SkillsCard() {
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
+  // Tells the page how today's review stands, so it counts toward the day.
+  useEffect(() => { if (board) onDay(board.subjects.length ? skillsDay(board, REVIEW_DAY_ANSWERS) : null); }, [board, onDay]);
 
   if (!board || !board.subjects.length) return null;
-  const done = board.answeredToday >= REVIEW_DAY_ANSWERS || (board.answeredToday > 0 && board.due === 0);
+  const done = !!skillsDay(board, REVIEW_DAY_ANSWERS)?.done;
   const step = board.nextSteps.find((s) => s.kind !== 'review');
   const fading = board.subjects.reduce((n, s) => n + s.fading.length, 0);
   const sme = board.subjects.filter((s) => s.sme).length;

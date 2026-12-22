@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Inter } from "next/font/google";
 import Link from "next/link";
 import { Suspense } from "react";
 import Navbar from "../components/Navbar";
@@ -11,6 +12,9 @@ import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import AutoErrorReporter from "@/components/AutoErrorReporter";
 import "./globals.css";
+
+// Downloaded at build time and served by the site, so no page waits on Google's servers for its text.
+const inter = Inter({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700"], variable: "--font-inter", display: "swap" });
 
 const siteUrl = process.env.SITE_URL || "https://noahstuf.com";
 
@@ -45,7 +49,7 @@ export default async function RootLayout({
   const canFeedback = isAdmin || (await canFileTickets(await getAuthenticatedWorkoutUserId().catch(() => null)));
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={inter.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: `try{var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}` }} />
       </head>

@@ -36,7 +36,8 @@ import { exerciseLibrary } from '@/lib/workout/exercises';
 import { readPref, readTodayIntensity, savePref, saveTodayIntensity } from '@/lib/workout/device-prefs';
 import HealthHomeCard from '@/components/workout/health/HealthHomeCard';
 import FoodHomeCard from '@/components/food/FoodHomeCard';
-import type { Goal } from '@/lib/workout/goals';
+import { goalLabel, type Goal } from '@/lib/workout/goals';
+import { removeGoal } from '@/lib/workout/goals-client';
 import { useSitePopup } from '@/components/SitePopup';
 
 /** "Not today" on a deload suggestion hides it for this long. */
@@ -484,8 +485,11 @@ export default function WorkoutDashboard() {
     setGoals((prev) => (goal.id ? prev.map((g) => (g.id === data.goal.id ? data.goal : g)) : [...prev, data.goal]));
   };
   const deleteGoal = async (goal: Goal) => {
-    await fetch(`/api/workout/goals?id=${encodeURIComponent(goal.id)}`, { method: 'DELETE' });
+    const sure = await confirm({ title: 'Delete this goal?', message: `${goalLabel(goal)}. Your logged workouts stay as they are.`, confirmLabel: 'Delete goal', danger: true });
+    if (!sure) return false;
+    await removeGoal(goal.id); // throws if it's still there, and the sheet says so
     setGoals((prev) => prev.filter((g) => g.id !== goal.id));
+    return true;
   };
   // One-tap starts: your latest workout of each kind (type + gym), newest first.
   const quickStarts = [...history]

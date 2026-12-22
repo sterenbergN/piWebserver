@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap');
-
 /* The arcade lobby: always a dark room with neon cabinets, whichever theme the site is in. */
 .arc-lobby {
   --arc-ink: #0b0f1c;
@@ -10,7 +8,8 @@
   --arc-cyan: #4cf2ff;
   --arc-pink: #ff4fd8;
   --arc-yellow: #ffe14d;
-  --arc-pixel: 'Press Start 2P', ui-monospace, 'Courier New', monospace;
+  /* Self-hosted through next/font (app/game/layout.tsx). */
+  --arc-pixel: var(--font-pixel, 'Press Start 2P'), ui-monospace, 'Courier New', monospace;
   position: relative; overflow: hidden; padding: 1.5rem 1.5rem 1.1rem; border-radius: 22px; color: var(--arc-text);
   border: 1px solid var(--arc-line);
   background:

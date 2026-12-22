@@ -53,9 +53,15 @@ export default async function Home() {
   return (
     <div className="home">
       {/* Hero */}
-      <section className="hero-gradient home-hero">
-        {isAdmin && <Link href="/admin/resume" className="btn btn-secondary home-edit">✏️ Edit home page</Link>}
-        <div style={{ position: 'relative', zIndex: 1 }}>
+      {signedIn ? (
+        /* Signed in you're here for your day, so the introduction is one line and your widgets come first. */
+        <section className="home-hello">
+          <h1>{profile.name}</h1>
+          <PiBadge />
+          {isAdmin && <Link href="/admin/resume" className="btn btn-secondary home-hello-edit">✏️ Edit home page</Link>}
+        </section>
+      ) : (
+        <section className="hero-gradient home-hero">
           <PiBadge />
           <h1 className="home-name">{profile.name}</h1>
           <p className="home-headline">{profile.headline}</p>
@@ -65,13 +71,13 @@ export default async function Home() {
             <Link href="/party" className="btn btn-secondary home-cta">🎉 Party games</Link>
           </div>
           <ContactLinks links={profile.links} email={profile.email} />
-        </div>
-      </section>
+        </section>
+      )}
 
       {/* Your day and workouts, then everything on the site by what you'd come here for. A visitor gets the map first. */}
       {signedIn && <HomeWidgets />}
       <HomeRooms isAdmin={isAdmin} signedIn={signedIn} blurbs={blurbs} />
-      {!signedIn && <HomeWidgets />}
+      {signedIn ? <ContactLinks links={profile.links} email={profile.email} /> : <HomeWidgets />}
 
       {/* Now: what I'm up to lately (edited in the resume editor) */}
       {profile.now?.length > 0 && (

@@ -13,7 +13,7 @@ import { isActive } from '@/lib/habits/habits';
 import { freezeState, habitMeta, habitXp, isDueOn, isWeekly, plantState } from '@/lib/habits/stats';
 import { Plant } from '@/components/habits/Garden';
 import { habitColor } from '@/components/habits/HabitCard';
-import type { DateKey } from '@/lib/habits/dates';
+import { localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
 import type { Habit, HabitLog } from '@/lib/habits/habits';
 import type { Chore, ChoresData } from '@/lib/chores/chores';
 import { levelFromXp } from '@/lib/progress/levels';
@@ -26,6 +26,7 @@ import { formatRelativeDay, trainingStreak } from '@/lib/workout/session-insight
 import type { PublicDay, QuestionStatus } from '@/lib/daily/grade';
 import { TRACK_LABEL } from '@/lib/daily/types';
 import { readTodayHidden, type TodayCard } from '@/lib/today-prefs';
+import { dayProgress, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { CoffeeCard, JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
 import '../habits/habits.css';
 import '../chores/chores.css';
@@ -34,7 +35,7 @@ import '../study/plan.css';
 import './today.css';
 
 type QuestionState = { day: PublicDay | null; status: QuestionStatus | null; streak: number; doneToday: boolean; xp: number; weeks?: { week: string; xp: number }[] };
-type WorkoutState = { thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
+type WorkoutState = { today: boolean; thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
 
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
 
@@ -55,6 +56,9 @@ export default function TodayPage() {
   /** The level panel, opened from the level badge (or /today#level). */
   const [showLevel, setShowLevel] = useState(false);
   const [journalWritten, setJournalWritten] = useState(false);
+  /** How Study and Skills stand today, told by their cards. */
+  const [study, setStudy] = useState<StudyDay | null>(null);
+  const [skills, setSkills] = useState<SkillsDay | null>(null);
   useEffect(() => { if (window.location.hash === '#level') setShowLevel(true); }, []);
 
   // What this account has taken off the page. Held back until known, so a hidden card never flashes up.
@@ -121,7 +125,8 @@ export default function TodayPage() {
       if (cancelled || !Array.isArray(body.history)) return;
       const streak = trainingStreak(body.history);
       const last = [...body.history].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
-      setWorkout({ thisWeek: streak.workoutsThisWeek, weekStreak: streak.weekStreak, last: last ? { name: last.name || 'Workout', when: formatRelativeDay(last.timestamp) } : null });
+      const now = localToday();
+      setWorkout({ today: body.history.some((w: { timestamp?: string }) => localDayOf(w.timestamp ?? '') === now), thisWeek: streak.workoutsThisWeek, weekStreak: streak.weekStreak, last: last ? { name: last.name || 'Workout', when: formatRelativeDay(last.timestamp) } : null });
     }).catch(() => { /* the card just stays empty */ });
     return () => { cancelled = true; };
   }, [signedIn]);
@@ -161,20 +166,20 @@ export default function TodayPage() {
   // Today's question's page in Notes, if it's been made.
   const tied = useTiedPages(core ? [core.id] : [], signedIn);
 
-  // The day at a glance: the question, each daily habit, chores due/done today, and the journal once signed in.
+  // The day at a glance: the question, each daily habit, chores due/done today, study, skills, a workout,
+  // and the journal once signed in. A card taken off the page doesn't count.
   const pendingDueToday = dueChores.filter((x) => ['overdue', 'today'].includes(dueStatus(x, today).status)).length;
   const choresDoneToday = doneTodayChores.length;
-  const questionDone = core && question?.status ? 1 : 0;
-  const journalDone = journalWritten ? 1 : 0;
-  const dayTotal = (core ? 1 : 0) + daily.length + pendingDueToday + choresDoneToday + (signedIn ? 1 : 0);
-  const dayDone = questionDone + doneDaily + choresDoneToday + (signedIn ? journalDone : 0);
-  const left = [
-    core && !questionDone ? 'question' : '',
-    daily.length > doneDaily ? `${daily.length - doneDaily} habit${daily.length - doneDaily === 1 ? '' : 's'}` : '',
-    pendingDueToday ? `${pendingDueToday} chore${pendingDueToday === 1 ? '' : 's'}` : '',
-    signedIn && !journalDone ? 'journal' : '',
-  ].filter(Boolean);
-  const dayLeft = left.length ? `Left: ${left.join(', ')}` : '';
+  const { total: dayTotal, done: dayDone, left: dayLeft } = dayProgress({
+    question: core ? { done: !!question?.status } : null,
+    habits: { due: daily.length, done: doneDaily },
+    chores: { pending: pendingDueToday, done: choresDoneToday },
+    journal: signedIn ? { done: journalWritten } : null,
+    study: showStudy ? study : null,
+    skills: showSkills ? skills : null,
+    // A workout habit already shows it.
+    workedOut: !!workout?.today && !daily.some((x) => x.link === 'workout'),
+  });
 
   return (
     <div className="td animate-fade-in">
@@ -264,9 +269,9 @@ export default function TodayPage() {
 
           <CoffeeCard signedIn={signedIn} />
 
-          {showStudy && <StudyCard />}
+          {showStudy && <StudyCard onDay={setStudy} />}
 
-          {showSkills && <SkillsCard />}
+          {showSkills && <SkillsCard onDay={setSkills} />}
 
           <JournalCard today={today} signedIn={signedIn} onWritten={setJournalWritten} />
 

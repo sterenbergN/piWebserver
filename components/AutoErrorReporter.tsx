@@ -17,7 +17,7 @@ export function reportProblem(message: string, extra: { detail?: string; source?
   } catch { /* reporting must never cause trouble of its own */ }
 }
 
-const enabled = () => {
+export const autoTicketsOn = () => {
   try {
     return process.env.NODE_ENV === 'production' || localStorage.getItem('autoTickets:dev') === '1';
   } catch {
@@ -27,7 +27,7 @@ const enabled = () => {
 
 export default function AutoErrorReporter() {
   useEffect(() => {
-    if (!enabled()) return;
+    if (!autoTicketsOn()) return;
     const sent = new Set<string>();
     const send = (message: string, detail?: string) => {
       const key = message.slice(0, 200);

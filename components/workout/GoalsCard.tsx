@@ -11,7 +11,8 @@ type GoalsCardProps = {
   exercises: Exercise[];
   /** Saves (creates when no id) and returns the stored goal. */
   onSave: (goal: Partial<Goal>) => Promise<void>;
-  onDelete: (goal: Goal) => Promise<void>;
+  /** Asks first. False if they changed their mind; throws if it couldn't be deleted. */
+  onDelete: (goal: Goal) => Promise<boolean>;
 };
 
 type Draft = { id?: string; exercise: string; targetWeight: string; targetReps: string; deadline: string };
@@ -34,6 +35,20 @@ export default function GoalsCard({ goals, history, exercises, onSave, onDelete 
       setDraft(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the goal.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const remove = async () => {
+    const goal = goals.find((g) => g.id === draft?.id);
+    if (!goal) { setDraft(null); return; }
+    setSaving(true);
+    setError('');
+    try {
+      if (await onDelete(goal)) setDraft(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete the goal.');
     } finally {
       setSaving(false);
     }
@@ -76,7 +91,7 @@ export default function GoalsCard({ goals, history, exercises, onSave, onDelete 
           onClose={() => setDraft(null)}
           footer={<button className="workout-button is-primary" disabled={saving || !draft.exercise || !(Number(draft.targetWeight) > 0)} onClick={submit}>{saving ? 'Saving…' : 'Save goal'}</button>}
         >
-          {error && <p className="workout-error">{error}</p>}
+          {error && <p className="workout-error" role="alert">{error}</p>}
           <label className="workout-field" style={{ display: 'block' }}>
             <span className="workout-label">Exercise</span>
             <select className="workout-input" value={draft.exercise} onChange={(e) => setDraft({ ...draft, exercise: e.target.value })}>
@@ -100,7 +115,7 @@ export default function GoalsCard({ goals, history, exercises, onSave, onDelete 
           </label>
           <p className="workout-hint">Progress uses your best estimated 1RM from recent sessions, at any gym. The goal is reached when you log a set at the weight for the reps.</p>
           {draft.id && (
-            <button type="button" className="workout-button is-danger is-block" onClick={async () => { await onDelete(goals.find((g) => g.id === draft.id)!); setDraft(null); }}>Delete goal</button>
+            <button type="button" className="workout-button is-danger is-block" disabled={saving} onClick={remove}>Delete goal</button>
           )}
         </Sheet>
       )}
