@@ -36,6 +36,12 @@
      order, stepped separately for dark and light and checked for colorblind separation. */
   --habit-1: #3987e5; --habit-2: #d95926; --habit-3: #199e70; --habit-4: #c98500;
   --habit-5: #d55181; --habit-6: #008300; --habit-7: #9085e9; --habit-8: #e66767;
+
+  /* Sizes for shared parts (components/ui) and new work. */
+  --radius-s: 8px; --radius-m: 12px; --radius-l: 16px; --radius-xl: 20px; --radius-pill: 999px;
+  --text-xs: 0.75rem; --text-s: 0.85rem; --text-m: 0.95rem; --text-l: 1.15rem; --text-xl: 1.5rem;
+  /* What covers what: the dock and header, then sheets, then messages, then popups that need an answer. */
+  --z-dock: 90; --z-nav: 100; --z-sheet: 1000; --z-toast: 1500; --z-popup: 2000;
 }
 
 /* ── Light Mode ── */
@@ -346,11 +352,15 @@ input:focus, textarea:focus, select:focus {
    pinned to (and clipped by) this element. */
 .animate-fade-in { animation: fadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 
+/* An open sheet or popup takes focus itself, so keys and screen readers start there. It isn't
+   something you act on, so no ring. */
+[role="dialog"][tabindex="-1"]:focus, .site-popup-card:focus { outline: none; }
+
 /* Popups */
 .site-popup-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--z-popup);
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
@@ -367,6 +377,9 @@ input:focus, textarea:focus, select:focus {
   border: 1px solid var(--surface-border);
   border-radius: 16px;
   padding: 1.5rem;
+  /* A long message on a small screen scrolls inside the card. */
+  max-height: 100%;
+  overflow-y: auto;
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
 }
 
@@ -388,6 +401,8 @@ input:focus, textarea:focus, select:focus {
   gap: 0.6rem;
   flex-wrap: wrap;
 }
+
+.site-popup-field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1.2rem; font-size: 0.9rem; color: var(--muted); }
 
 .site-popup-danger {
   border: none;

@@ -20,14 +20,14 @@ test('every field in a coffee sheet is at least 16px on touch screens', () => {
 });
 
 test('the coffee sheet follows the visible part of the screen, above the iPhone keyboard', () => {
-  const src = read('components/coffee/ui.tsx');
-  const hook = src.slice(src.indexOf('export function useVisibleViewport'), src.indexOf('/** Five stars'));
+  const src = read('components/ui/useSheet.ts');
+  const hook = src.slice(src.indexOf('export function useVisibleViewport'), src.indexOf('* Everything a sheet does'));
   assert.match(hook, /window\.visualViewport/);
   assert.match(hook, /nextSheetFit\(/, 'size it with nextSheetFit, which never scrolls on iOS caret moves');
   // Every full-screen coffee overlay uses it: the sheets and the guided brew.
-  const sheet = src.slice(src.indexOf('export function Sheet'), src.indexOf('export function useVisibleViewport'));
-  for (const [name, code] of [['Sheet', sheet], ['BrewGuide', read('components/coffee/BrewGuide.tsx')]]) {
-    assert.match(code, /useVisibleViewport\(overlay\)/, name);
+  assert.match(src.slice(src.indexOf('export function useSheet')), /useVisibleViewport\(overlay, panel\)/);
+  for (const [name, code] of [['Sheet', read('components/coffee/ui.tsx')], ['BrewGuide', read('components/coffee/BrewGuide.tsx')]]) {
+    assert.match(code, /useSheet\(\{ overlay, panel/, name);
     assert.match(code, /ref=\{overlay\}/, name);
   }
 });

@@ -2018,6 +2018,7 @@ span.rc-source-chip { cursor: default; }
 .rc-pantry-foot { display: flex; justify-content: center; margin-top: 1rem; }
 .rc-pantry-foot .rc-paper-btn { padding: 0 1.1rem; }
 .rc-pantry-sheet { gap: 0.6rem; }
+.rc-sheet-form { display: contents; }
 .rc-pantry-forget { align-self: center; }
 .rc-recent-cooks { list-style: none; padding-bottom: 0.4rem; }
 .rc-recent-cooks li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.9rem; }

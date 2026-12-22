@@ -16,6 +16,7 @@ import PantrySheet from './PantrySheet';
 import KitchenEquipmentSheet from './KitchenEquipmentSheet';
 import { stockLabel } from './shared';
 import type { Kitchen } from './useKitchen';
+import RcSheet from './RcSheet';
 
 const MADE_SHELF = 'Made ahead';
 
@@ -311,58 +312,56 @@ function CookedSheet({ recipes, onClose, onDone }: { recipes: Recipe[]; onClose:
   const [servings, setServings] = useState(4);
   const matches = recipes.filter((r) => r.title.toLowerCase().includes(query.trim().toLowerCase()));
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" role="dialog" aria-modal="true" aria-label="What did you cook?" onClick={(e) => e.stopPropagation()}>
-        <div className="rc-sheet-head">
-          <h2>{picked ? picked.title : 'What did you cook?'}</h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-        {picked ? (
-          <div className="rc-plan-body">
-            <div className="rc-stepper" role="group" aria-label="Servings">
-              <button type="button" aria-label="Fewer servings" disabled={servings <= 1} onClick={() => setServings((s) => Math.max(1, s - 1))}>
-                −
-              </button>
-              <span>
-                {servings} {servings === 1 ? 'serving' : 'servings'}
-              </span>
-              <button type="button" aria-label="More servings" disabled={servings >= MAX_SERVINGS} onClick={() => setServings((s) => Math.min(MAX_SERVINGS, s + 1))}>
-                +
-              </button>
-            </div>
-            <div className="rc-sheet-actions">
-              <button type="button" className="btn btn-secondary" onClick={() => setPicked(null)}>
-                Back
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => onDone(picked, servings)}>
-                Log it
-              </button>
-            </div>
-          </div>
-        ) : (
-          <>
-            <input type="search" className="rc-input" placeholder="Search your recipes" aria-label="Search your recipes" value={query} onChange={(e) => setQuery(e.target.value)} />
-            <ul className="rc-picker">
-              {matches.map((recipe) => (
-                <li key={recipe.id}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPicked(recipe);
-                      setServings(Math.min(MAX_SERVINGS, Math.max(1, recipe.servings)));
-                    }}
-                  >
-                    <span className="rc-row-title">{recipe.title}</span>
-                  </button>
-                </li>
-              ))}
-              {matches.length === 0 && <li className="rc-empty">No recipes match that.</li>}
-            </ul>
-          </>
-        )}
+    <RcSheet label="What did you cook?" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>{picked ? picked.title : 'What did you cook?'}</h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
       </div>
-    </div>
+      {picked ? (
+        <div className="rc-plan-body">
+          <div className="rc-stepper" role="group" aria-label="Servings">
+            <button type="button" aria-label="Fewer servings" disabled={servings <= 1} onClick={() => setServings((s) => Math.max(1, s - 1))}>
+              −
+            </button>
+            <span>
+              {servings} {servings === 1 ? 'serving' : 'servings'}
+            </span>
+            <button type="button" aria-label="More servings" disabled={servings >= MAX_SERVINGS} onClick={() => setServings((s) => Math.min(MAX_SERVINGS, s + 1))}>
+              +
+            </button>
+          </div>
+          <div className="rc-sheet-actions">
+            <button type="button" className="btn btn-secondary" onClick={() => setPicked(null)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => onDone(picked, servings)}>
+              Log it
+            </button>
+          </div>
+        </div>
+      ) : (
+        <>
+          <input type="search" className="rc-input" placeholder="Search your recipes" aria-label="Search your recipes" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <ul className="rc-picker">
+            {matches.map((recipe) => (
+              <li key={recipe.id}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicked(recipe);
+                    setServings(Math.min(MAX_SERVINGS, Math.max(1, recipe.servings)));
+                  }}
+                >
+                  <span className="rc-row-title">{recipe.title}</span>
+                </button>
+              </li>
+            ))}
+            {matches.length === 0 && <li className="rc-empty">No recipes match that.</li>}
+          </ul>
+        </>
+      )}
+    </RcSheet>
   );
 }

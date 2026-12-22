@@ -7,9 +7,10 @@ import {
   brewDefaults, capacityProblem, describeScale, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio, grindNumber,
   methodInfo, methodList, shiftGrind, type MethodId, type PourMark,
 } from '@/lib/coffee/model';
-import { lowerKey } from '@/lib/keys';
+import { useSitePopup } from '@/components/SitePopup';
+import { useSheet } from '@/components/ui/useSheet';
 import { BeanPicker, finerDelta, GearPicker, PhotoPicker, TastePicker, useWakeLock } from './BrewSheet';
-import { Field, NumberInput, Stars, useVisibleViewport } from './ui';
+import { Field, NumberInput, Stars } from './ui';
 import type { CoffeeApi } from './useCoffee';
 
 // The guided brew (ticket zkNyrWeY): one thing at a time, on the whole screen. Set up, check
@@ -38,8 +39,14 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
     setForm((f) => ({ ...next, at: f.at, beanId, method }));
   };
   useWakeLock(true);
+  const { confirm, popup } = useSitePopup();
+  // Closing mid-brew loses the timer and its pours, so that asks first, from × or Escape.
+  const leave = async () => {
+    if (step !== 'brew' || await confirm({ title: 'Stop this brew?', message: 'It isn’t saved yet, and the timer and pours go with it.', confirmLabel: 'Stop the brew', cancelLabel: 'Keep brewing', danger: true })) onClose();
+  };
   const overlay = useRef<HTMLDivElement>(null);
-  useVisibleViewport(overlay);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheet({ overlay, panel, onClose: () => void leave() });
 
   const index = STEPS.findIndex((s) => s.id === step);
   const go = (to: Step) => { setStep(to); setProblem(''); document.querySelector('.cf-guide-body')?.scrollTo({ top: 0 }); };
@@ -56,14 +63,6 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
     if (ok) onClose();
   };
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (lowerKey(e) === 'escape' && step !== 'brew') onClose(); };
-    window.addEventListener('keydown', onKey);
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
-  }, [onClose, step]);
-
   const brewer = data.equipment.find((e) => e.id === form.brewerId);
   const grinder = data.equipment.find((e) => e.id === form.grinderId);
   const ratio = formRatio(form);
@@ -71,10 +70,10 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
   const targets = pourTargets(form);
 
   return createPortal(
-    <div ref={overlay} className="cf-overlay cf-guide" role="dialog" aria-modal="true" aria-label="Brew step by step">
-      <div className="cf-guide-panel">
+    <div ref={overlay} className="cf-overlay cf-guide">
+      <div ref={panel} tabIndex={-1} className="cf-guide-panel" role="dialog" aria-modal="true" aria-label="Brew step by step">
         <header className="cf-guide-head">
-          <button type="button" className="cf-x" onClick={() => { if (step !== 'brew' || window.confirm('Stop this brew without saving?')) onClose(); }} aria-label="Close">×</button>
+          <button type="button" className="cf-x" onClick={() => void leave()} aria-label="Close">×</button>
           <ol className="cf-guide-steps">
             {STEPS.map((s, i) => (
               <li key={s.id} className={i === index ? 'is-on' : i < index ? 'is-done' : ''}>
@@ -207,6 +206,7 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
           </footer>
         )}
       </div>
+      {popup}
     </div>,
     document.body,
   );

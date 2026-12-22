@@ -1,21 +1,20 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import GenerateReply from '@/components/ai/GenerateReply';
+import { useSheet } from '@/components/ui/useSheet';
 import { buildIdeasPrompt, IdeasReplyError, parseSuggestions, shoppingSearchUrl, type Suggestion } from '@/lib/wishlist/ai';
 import { PRIORITIES, PRIORITY_LABELS, type ItemFields, type ItemView, type ListFields, type ListKind, type OwnerList } from '@/lib/wishlist/model';
 import { Thumb } from './GiverList';
 import './wishlist.css';
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const overlay = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheet({ overlay, panel, onClose });
   return (
-    <div className="wl-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="wl-sheet" role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={overlay} className="wl-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={panel} tabIndex={-1} className="wl-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="wl-sheet-head">
           <h2>{title}</h2>
           <button type="button" className="wl-x" onClick={onClose} aria-label="Close">×</button>

@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useSheet } from '@/components/ui/useSheet';
 
 /** The golf app is one page (so it opens offline); the part of it showing lives after the #. */
 export function useHashRoute(): [string[], (path: string, replace?: boolean) => void] {
@@ -48,14 +49,12 @@ export function Seg<T extends string>({ value, options, onChange, label }: { val
 
 /** A panel that slides up from the bottom; closes on the backdrop or Escape. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const overlay = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheet({ overlay, panel, onClose });
   return (
-    <div className="golf-sheet-backdrop" onClick={onClose}>
-      <div className="golf-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
+    <div ref={overlay} className="golf-sheet-backdrop" onClick={onClose}>
+      <div ref={panel} tabIndex={-1} className="golf-sheet" role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <div className="golf-sheet-head">
           <h2>{title}</h2>
           <button type="button" className="golf-icon-btn" aria-label="Close" onClick={onClose}>✕</button>
