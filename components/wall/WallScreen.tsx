@@ -97,8 +97,8 @@ export default function WallScreen() {
 
   if (!data || !now) {
     return (
-      <div className="wall">
-        <div className="wl-message" role="status">
+      <div className="wallscreen">
+        <div className="wb-message" role="status">
           {state === 'off' ? <><h1>This link is off</h1><p>It was turned off or replaced. On your own phone or computer, open <strong>Wall screen</strong> on the site, and use the link there.</p></>
             : state === 'unreachable' ? <><h1>Can’t reach the site</h1><p>It keeps trying, once a minute.</p></>
               : <p>Loading…</p>}
@@ -109,8 +109,8 @@ export default function WallScreen() {
   const { x, y } = shiftAt(now);
   const dim = isDimmed(localMoment(now, data.timeZone).minutes) && !awake;
   return (
-    <div className={`wall${dim ? ' is-dim' : ''}`}>
-      <div className="wl-shift" style={{ transform: `translate(${x}px, ${y}px)` }}><WallBoard data={data} now={now} /></div>
+    <div className={`wallscreen${dim ? ' is-dim' : ''}`}>
+      <div className="wb-shift" style={{ transform: `translate(${x}px, ${y}px)` }}><WallBoard data={data} now={now} /></div>
     </div>
   );
 }
