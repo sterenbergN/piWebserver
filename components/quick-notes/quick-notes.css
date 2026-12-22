@@ -38,6 +38,38 @@ textarea.qn-edit { padding: 0.35rem 0.5rem; font-size: 0.95rem; line-height: 1.4
 .qn-clear:hover { color: var(--danger); background: rgba(var(--danger-rgb), 0.1); }
 @media (hover: none) { .qn-clear { opacity: 0.8; } }
 
+/* "Turn into…": an arrow beside the ×, and its menu. */
+.qn-turn { position: relative; flex-shrink: 0; }
+.qn-turn-btn {
+  width: 1.9rem; height: 1.9rem; margin-top: -0.2rem; display: grid; place-items: center; border: 1px solid transparent; border-radius: 8px;
+  background: none; color: var(--muted); font-size: 0.9rem; line-height: 1; cursor: pointer; opacity: 0.55; transition: opacity 0.15s, color 0.15s, background 0.15s;
+}
+.qn-row:hover .qn-turn-btn, .qn-turn-btn:focus-visible, .qn-turn-btn[aria-expanded="true"] { opacity: 1; }
+.qn-turn-btn:hover:not(:disabled), .qn-turn-btn[aria-expanded="true"] { color: var(--accent-light); background: var(--surface-hover); }
+.qn-turn-btn:disabled { cursor: progress; }
+.qn-turn-menu {
+  position: absolute; z-index: 30; top: calc(100% + 0.25rem); right: 0; width: max-content; min-width: 13rem; max-width: min(18rem, 80vw); padding: 0.35rem;
+  border-radius: 12px; border: 1px solid var(--surface-border); background: var(--background); box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+}
+.qn-turn-title { display: block; padding: 0.35rem 0.6rem 0.25rem; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+.qn-turn-menu button {
+  display: flex; align-items: center; gap: 0.6rem; width: 100%; min-height: 40px; padding: 0.35rem 0.6rem; border: 0; border-radius: 8px;
+  background: none; color: var(--foreground); font: inherit; font-size: 0.9rem; text-align: left; cursor: pointer;
+}
+.qn-turn-menu button:hover, .qn-turn-menu button:focus-visible { background: var(--surface-hover); outline: none; }
+.qn-turn-menu button:focus-visible { box-shadow: inset 0 0 0 2px var(--accent-light); }
+.qn-turn-menu small { display: block; color: var(--muted); font-size: 0.75rem; }
+.qn-turned { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.9rem; outline: none; }
+.qn-turned > span { flex: 1 1 16rem; min-width: 0; overflow-wrap: anywhere; }
+.qn-turned a { text-decoration: underline; }
+.qn-over { display: contents; }
+/* Fingers need more room than a pointer. */
+@media (hover: none) {
+  .qn-turn-btn { opacity: 0.8; }
+  .qn-turn-btn, .qn-clear { width: 40px; height: 40px; margin-top: -0.55rem; }
+  .qn-turned .qn-link, .qn-turned a { padding: 0.55rem 0; }
+}
+
 .qn-empty { margin: 0; padding: 0.3rem 0.2rem; color: var(--muted); font-size: 0.9rem; }
 .qn-more { margin: 0; padding-left: 2.4rem; color: var(--muted); font-size: 0.8rem; }
 .qn-alert, .qn-undo { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; }

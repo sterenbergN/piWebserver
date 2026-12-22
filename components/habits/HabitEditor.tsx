@@ -31,14 +31,16 @@ const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frid
 
 type Props = {
   habit: Habit | null;
+  /** What a new habit starts with (a quick note's words). */
+  start?: HabitInput;
   onSave: (habit: HabitInput) => boolean;
   onClose: () => void;
   /** Shown for an existing habit. */
   onManage?: () => void;
 };
 
-export default function HabitEditor({ habit, onSave, onClose, onManage }: Props) {
-  const [draft, setDraft] = useState<HabitInput>(() => habit ? { ...habit } : { emoji: '✅', kind: 'check', schedule: { type: 'daily' } });
+export default function HabitEditor({ habit, start, onSave, onClose, onManage }: Props) {
+  const [draft, setDraft] = useState<HabitInput>(() => habit ? { ...habit } : { emoji: '✅', kind: 'check', schedule: { type: 'daily' }, ...start });
   const set = (patch: HabitInput) => setDraft((d) => ({ ...d, ...patch }));
   const schedule: HabitSchedule = draft.schedule ?? { type: 'daily' };
   const kind = draft.kind ?? 'check';

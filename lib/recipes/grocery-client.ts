@@ -1,5 +1,5 @@
 import { readPref, savePref } from '../workout/device-prefs';
-import { addListItem, emptyKitchen, newKitchenId, normalizeKitchen, type KitchenAction, type KitchenState } from './kitchen';
+import { addListItem, applyKitchenAction, emptyKitchen, newKitchenId, normalizeKitchen, type KitchenAction, type KitchenState } from './kitchen';
 
 // The grocery list from outside the recipes page (the launcher, the Today page),
 // and the changes waiting to be sent. The page's useKitchen hears KITCHEN_CHANGED
@@ -65,6 +65,21 @@ export function forgetKitchenCopies() {
 }
 
 export const isEmptyKitchen = (k: KitchenState) => !k.have.length && !Object.keys(k.pantry).length && !Object.keys(k.plans).length && !k.listRecipes.length && !k.listItems.length;
+
+/**
+ * Changes to the signed-in household's list, with ids chosen here so they can be taken
+ * back. Answers with the kitchen as it now is, or throws.
+ */
+export async function changeGroceryList(actions: KitchenAction[]): Promise<KitchenState> {
+  const local = readLocalKitchen();
+  const res = await fetch('/api/recipes/kitchen', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ actions }) })
+    .catch(() => null);
+  const body = await res?.json().catch(() => null);
+  if (!res?.ok || !body?.kitchen) throw new Error(body?.message || 'Couldn’t reach the grocery list. Try again.');
+  savePref(KITCHEN_PREF, JSON.stringify(actions.reduce(applyKitchenAction, local)));
+  window.dispatchEvent(new Event(KITCHEN_CHANGED));
+  return normalizeKitchen(body.kitchen);
+}
 
 /**
  * Put something on the list: in the household's when signed in (the server adds
