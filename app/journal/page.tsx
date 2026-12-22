@@ -7,7 +7,7 @@ import SignInPrompt from '@/components/journal/SignInPrompt';
 import JournalMarkdown from '@/components/journal/JournalMarkdown';
 import TalkSheet from '@/components/journal/TalkSheet';
 import { applyFormat, type FormatAction } from '@/lib/blog/markdown-format';
-import { addDays, localToday, type DateKey } from '@/lib/habits/dates';
+import { addDays, isDateKey, localToday, type DateKey } from '@/lib/habits/dates';
 import { MOOD_NAMES, MOODS, MAX_SUMMARY, promptFor, wordCount, writingStreak, type JournalEntry, type JournalSummary, type JournalTalk, type Mood, type OpenFollowUp } from '@/lib/journal/journal';
 import { continueList } from '@/lib/journal/markdown';
 import { isTalkMode, MAX_TOPIC, TALK_MODES, transcriptTurns, type TalkMode, type TalkReply } from '@/lib/journal/talk';
@@ -164,6 +164,9 @@ export default function JournalPage() {
   }, [flush]);
 
   useEffect(() => {
+    // Search opens a day by its address (/journal?date=…); after that, a refresh is today again.
+    const asked = new URLSearchParams(window.location.search).get('date');
+    const first = isDateKey(asked) && asked <= localToday() ? asked : localToday();
     (async () => {
       try {
         const res = await fetch(`/api/journal?today=${localToday()}`, { cache: 'no-store' });
@@ -174,7 +177,8 @@ export default function JournalPage() {
         setTodo(json.todo ?? []);
         setQuestions(json.questions ?? []);
         setMode('account');
-        openDay(localToday());
+        openDay(first);
+        if (asked) window.history.replaceState(null, '', window.location.pathname + window.location.hash);
       } catch {
         setMode('error');
       }

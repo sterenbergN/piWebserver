@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { spotIn } from '@/lib/search-mine-kinds';
 import { formFrom, type BrewForm } from '@/lib/coffee/form';
 import { brewDefaults, type Brew, type BrewDraft } from '@/lib/coffee/model';
 import BrewGuide from './BrewGuide';
@@ -34,7 +35,7 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
   useEffect(() => { setNow(new Date()); }, [api.data]);
 
   useEffect(() => {
-    const fromHash = () => { const h = window.location.hash.slice(1); if (isTab(h)) setTab(h); setHashTick((n) => n + 1); };
+    const fromHash = () => { const h = window.location.hash.slice(1).split('&')[0]; if (isTab(h)) setTab(h); setHashTick((n) => n + 1); };
     fromHash();
     window.addEventListener('hashchange', fromHash);
     return () => window.removeEventListener('hashchange', fromHash);
@@ -62,6 +63,15 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
     window.history.replaceState(null, '', window.location.pathname + window.location.search);
     if (hash === '#brew') openGuide(); else openNew();
   }, [api.status, openNew, openGuide, hashTick]);
+
+  // A search result for one brew (#log&at-…) opens it: an old one may be far down the log.
+  useEffect(() => {
+    const id = window.location.hash.startsWith('#log&') && spotIn(window.location.hash);
+    if (api.status !== 'ready' || !id) return;
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    const brew = api.data.brews.find((b) => b.id === id);
+    if (brew) openEdit(brew);
+  }, [api.status, api.data.brews, openEdit, hashTick]);
 
   return (
     <div className="cf-page">

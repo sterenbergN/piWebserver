@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
 import { useEffect, useRef, useState } from 'react';
 import { doneNotes, MAX_NOTE_LENGTH, noteAge, openNotes, type QuickNote } from '@/lib/quick-notes/quick-notes';
 import { herePage, type useQuickNotes } from './useQuickNotes';
@@ -31,6 +33,9 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
   const shown = limit ? open.slice(0, limit) : open;
   const now = new Date();
 
+  // On the notes' own page, a search result points at one note (#at-…), checked off or not.
+  useSpotlight(editable && notes.status === 'ready', (id) => { if (done.some((n) => n.id === id)) setDoneOpen(true); });
+
   useEffect(() => {
     if (!undo) return;
     const t = setTimeout(() => setUndo(null), 8000);
@@ -49,7 +54,7 @@ export default function QuickNotesList({ notes, limit, editable = false, showDon
   };
 
   const row = (note: QuickNote) => (
-    <li key={note.id} className={`qn-row${note.doneAt ? ' is-done' : ''}`}>
+    <li key={note.id} id={editable ? spotId(note.id) : undefined} className={`qn-row${note.doneAt ? ' is-done' : ''}`}>
       <input type="checkbox" className="qn-check" checked={!!note.doneAt} aria-label={note.doneAt ? `Uncheck “${note.text}”` : `Check off “${note.text}”`}
         onChange={(e) => void notes.dispatch({ type: 'done', ids: [note.id], done: e.target.checked })} />
       <div className="qn-body">

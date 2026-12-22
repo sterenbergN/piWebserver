@@ -1,0 +1,7 @@
+/* The thing a search result pointed at, for a moment after the page opens. */
+.is-spotlit { border-radius: 12px; outline: 2px solid var(--accent); outline-offset: 3px; animation: spotlit 2.6s ease-out; }
+@keyframes spotlit {
+  0%, 60% { outline-color: var(--accent); box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent) 22%, transparent); }
+  100% { outline-color: transparent; box-shadow: 0 0 0 6px transparent; }
+}
+@media (prefers-reduced-motion: reduce) { .is-spotlit { animation: none; } }

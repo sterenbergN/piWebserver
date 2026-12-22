@@ -89,6 +89,6 @@ let cache: { at: number; docs: SearchDoc[] } | null = null;
 export async function GET(request: Request) {
   const q = (new URL(request.url).searchParams.get('q') || '').slice(0, 100);
   if (!cache || Date.now() - cache.at > 60_000) cache = { at: Date.now(), docs: await buildIndex() };
-  const results = searchDocs(cache.docs, q, 20).map(({ body: _body, ...hit }) => hit);
+  const results = searchDocs(cache.docs, q, 20);
   return NextResponse.json({ success: true, results });
 }

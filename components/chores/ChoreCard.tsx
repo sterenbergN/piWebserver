@@ -1,6 +1,7 @@
 'use client';
 
 import { HoldButton, habitColor } from '@/components/habits/HabitCard';
+import { spotId } from '@/lib/search-mine-kinds';
 import { addDays, type DateKey } from '@/lib/habits/dates';
 import { latestEntry, type Chore, type ChoresData } from '@/lib/chores/chores';
 import { choreStreak, dueStatus, dueText, repeatText } from '@/lib/chores/stats';
@@ -36,7 +37,7 @@ export default function ChoreCard({ chore, data, today, members, me, onDone, onS
   const lastText = last && `${last.skipped ? 'Skipped' : 'Done'} ${fmtDay(last.date, today)}${last.by && members.length > 1 ? ` by ${nameOf(last.by) ?? 'someone'}` : ''}`;
 
   return (
-    <div className={`hb-card ch-card is-${status}`} style={habitColor(chore)}>
+    <div id={spotId(chore.id)} className={`hb-card ch-card is-${status}`} style={habitColor(chore)}>
       <span className="hb-emoji" aria-hidden>{chore.emoji}</span>
       <div className="hb-card-text">
         {onEdit ? <button type="button" className="ch-name" onClick={onEdit}>{chore.name}</button> : <strong>{chore.name}</strong>}

@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
+import { useEffect, useMemo, useState } from 'react';
 import type { Suggestion } from '@/lib/wishlist/ai';
 import { shoppingSearchUrl } from '@/lib/wishlist/ai';
 import {
@@ -41,6 +43,14 @@ export default function WishlistApp() {
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState('');
   const [checking, setChecking] = useState(false);
+
+  // Search opens a list by its address (?list=…, and #at-… for one thing on it).
+  const loaded = w.status === 'ready';
+  useSpotlight(loaded);
+  useEffect(() => {
+    const id = loaded && new URLSearchParams(window.location.search).get('list');
+    if (id) setSel({ src: 'own', id });
+  }, [loaded]);
 
   const own = w.lists.find((l) => sel?.src === 'own' && l.id === sel.id) ?? (sel ? null : w.lists[0] ?? null);
   const shared = sel?.src === 'shared' ? w.shared.find((s) => s.ownerId === sel.ownerId) : undefined;
@@ -149,7 +159,7 @@ export default function WishlistApp() {
     const listId = list.id;
     const index = items.indexOf(item);
     return (
-      <li key={item.id} className={`wl-item${item.gotIt ? ' is-got' : ''}${onTop ? ' is-top' : ''}`}>
+      <li key={item.id} id={spotId(item.id)} className={`wl-item${item.gotIt ? ' is-got' : ''}${onTop ? ' is-top' : ''}`}>
         <Thumb url={item.imageUrl} title={item.title} emoji={list.emoji} store={item.store} />
         <div className="wl-item-body">
           <div className="wl-item-top">

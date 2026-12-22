@@ -1,6 +1,7 @@
 'use client';
 
 import dynamic from 'next/dynamic';
+import { showSpot } from '@/components/useSpotlight';
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import SchedulePanel from '@/components/skills/SchedulePanel';
@@ -321,6 +322,9 @@ export default function SkillsBoardPage() {
     try {
       const v = new URLSearchParams(window.location.search).get('view');
       if (v === 'graph' || v === 'inquiries') setView(v);
+      // A search result points at one lookup.
+      const lookup = new URLSearchParams(window.location.search).get('lookup');
+      if (v === 'inquiries' && lookup) { setFocusInquiryId(lookup); showSpot(`inq-card-${lookup}`); }
     } catch { /* ignore */ }
     void loadBoard();
   }, [loadBoard]);

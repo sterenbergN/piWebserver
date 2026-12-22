@@ -1,6 +1,8 @@
 'use client';
 
 import { useState } from 'react';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
 import {
   beanUsage, BREW_FIELDS, CUP_ML, daysOffRoast, describeCups, describeScale, EQUIPMENT_KINDS, gearOf, GRIND_MARKS, isOwnMethodId, METHOD_KINDS, methodInfo,
   methodList, METHODS, ROAST_LEVELS, type BrewField, type MethodConfig, type MethodInfo,
@@ -23,6 +25,8 @@ export default function GearView({ api, now }: { api: CoffeeApi; now: Date }) {
   const [showDone, setShowDone] = useState(false);
   const active = data.beans.filter((b) => !b.finished);
   const finished = data.beans.filter((b) => b.finished);
+  // A search result points at one bag (#gear&at-…), which may be a finished one.
+  useSpotlight(true, (id) => { if (finished.some((b) => b.id === id)) setShowDone(true); });
 
   return (
     <div className="cf-stack">
@@ -132,7 +136,7 @@ function BeanCard({ api, bean, now, onEdit }: { api: CoffeeApi; bean: Bean; now:
   const days = daysOffRoast({ at: now.toISOString() }, bean);
   const left = use.left !== undefined && bean.bagGrams ? use.left / bean.bagGrams : undefined;
   return (
-    <li>
+    <li id={spotId(bean.id)}>
       <button type="button" className="cf-bean" onClick={onEdit}>
         <span className="cf-bean-top">
           {bean.photo && <img className="cf-bean-photo" src={`/api/coffee/photo/${bean.photo}`} alt="" loading="lazy" />}

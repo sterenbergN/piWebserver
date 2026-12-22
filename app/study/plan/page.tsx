@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
 import { useMemo, useState } from 'react';
 import { useSitePopup } from '@/components/SitePopup';
 import SignInPrompt from '@/components/journal/SignInPrompt';
@@ -167,7 +169,7 @@ function TaskLine({ task, planner, today }: { task: PlanTask; planner: Planner; 
     );
   }
   return (
-    <li className="sd-task">
+    <li id={spotId(task.id)} className="sd-task">
       {popup}
       <span className="sd-test-main">
         <strong className={left ? 'sd-title-icon' : 'sd-title-icon is-done'}>{!left && <Icon name="check" />}{task.title}</strong>
@@ -217,7 +219,7 @@ function DeadlineCard({ view, planner, today, help }: { view: DeadlineView; plan
   };
   const close = deadline.kind === 'exam' || deadline.kind === 'practical';
   return (
-    <li className={`sd-card sd-deadline${daysLeft <= 3 ? ' is-soon' : ''}`}>
+    <li id={spotId(deadline.id)} className={`sd-card sd-deadline${daysLeft <= 3 ? ' is-soon' : ''}`}>
       {popup}
       <div className="sd-deadline-head">
         <div className={`sd-countdown${daysLeft <= 1 ? ' is-word' : ''}`} aria-label={`${countdown(daysLeft)} left`}><strong>{daysLeft > 1 ? daysLeft : countdown(daysLeft)}</strong>{daysLeft > 1 && <small>days</small>}</div>
@@ -411,6 +413,7 @@ export default function PlanPage() {
   const { status, data, today } = planner;
   const [addingDate, setAddingDate] = useState(false);
   const [addingOpen, setAddingOpen] = useState(false);
+  useSpotlight(!!data);
 
   if (status === 'signed-out') return <div className="sd"><SignInPrompt title="Sign in to plan">Your plan is only shown to your account.</SignInPrompt></div>;
 

@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import { useSpotlight } from '@/components/useSpotlight';
+import { spotId } from '@/lib/search-mine-kinds';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useSitePopup } from '@/components/SitePopup';
 import ChoreCard from '@/components/chores/ChoreCard';
@@ -71,6 +73,9 @@ export default function ChoresPage() {
     // replaceState is silent; tell the navbar so the tab counts as a place you've been.
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
+
+  // A search result points at one chore (#at-…): it's on the list, whoever it's for.
+  useSpotlight(ready, () => { setTab('list'); setMineOnly(false); });
 
   // The profile level also counts habits and daily questions.
   const [otherXp, setOtherXp] = useState<{ habits: number; questions: number; study: number; skills: number } | null>(null);
@@ -245,7 +250,7 @@ export default function ChoresPage() {
                   <summary>Done one-offs ({finished.length})</summary>
                   <ul className="ch-finished">
                     {finished.slice(0, 30).map((x) => (
-                      <li key={x.id} style={habitColor(x)}>
+                      <li key={x.id} id={spotId(x.id)} style={habitColor(x)}>
                         <span aria-hidden>{x.emoji}</span>
                         <button type="button" className="ch-name" onClick={() => setEditing(x)}>{x.name}</button>
                         <span className="hb-meta">{x.archivedOn ? fmtDay(x.archivedOn, { month: 'short', day: 'numeric' }) : ''}</span>
