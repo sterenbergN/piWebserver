@@ -5,7 +5,8 @@ import { readJson, updateJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { isDateKey } from '@/lib/habits/dates';
 import { hasChange, rememberChange, sentChange, userToday } from '@/lib/offline/request';
-import { saveEntryWrite, type EntryClash } from '@/lib/journal/entry-write';
+import { saveEntryWrite } from '@/lib/journal/entry-save';
+import type { EntryClash } from '@/lib/journal/entry-write';
 import { tickLinkedHabits } from '@/lib/habits/sync';
 import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, searchEntries, summarize, updateTalk, type JournalData, type JournalEntry, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
 

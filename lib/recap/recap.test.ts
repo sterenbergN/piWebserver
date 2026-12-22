@@ -8,9 +8,11 @@ import { choreXp } from '@/lib/chores/stats';
 import { choresOf } from '@/lib/chores/read';
 import { readHabits } from '@/lib/garden/load';
 import { completion, freezeState, habitXp } from '@/lib/habits/stats';
+import type { HallResult } from '@/lib/party/hall';
 import { levelOf, noXp } from '@/lib/progress/sources';
 import { workoutXp } from '@/lib/workout/xp';
 import { loadRecap } from './load';
+import { partyIn } from './party';
 import { recapCards, recapsOn, RECAP_LOOKS, spanOf, within } from './recap';
 
 const TODAY = '2026-12-22'; // a Tuesday
@@ -123,4 +125,19 @@ test('white words can be read on both ends of every card, and so can its accent 
   for (const [id, { from, to, accent }] of Object.entries(RECAP_LOOKS)) {
     for (const end of [from, to]) for (const ink of ['#ffffff', accent]) assert.ok((light(ink) + 0.05) / (light(end) + 0.05) >= 4.5, `${id}: ${ink} on ${end}`);
   }
+});
+
+test('party games: this account’s own, on the days in the recap, wins as the hall of fame counts them', () => {
+  const span = spanOf('week', '2026-12-22'); // Dec 14 to 20
+  const game = (at: string, players: [string, number][], name: HallResult['game'] = 'quip-clash'): HallResult =>
+    ({ id: at, at: Date.parse(at), game: name, players: players.map(([id, place]) => ({ id, place, points: 100 - place })), awards: [] });
+  const results = [
+    game('2026-12-14T03:00:00Z', [['me', 1], ['you', 2]]), // still the 13th in Chicago
+    game('2026-12-19T03:00:00Z', [['me', 1], ['you', 2]]),
+    game('2026-12-20T03:00:00Z', [['you', 1], ['me', 2]]),
+    game('2026-12-20T04:00:00Z', [['me', 1], ['you', 1]], 'spyfall'), // all tied: nobody won
+    game('2026-12-20T05:00:00Z', [['you', 1], ['them', 2]]),
+  ];
+  assert.deepEqual(partyIn(results, 'me', span, 'America/Chicago'), { games: 3, wins: 1, favourite: 'Quip Clash' });
+  assert.equal(partyIn(results, 'nobody', span, 'America/Chicago'), undefined);
 });
