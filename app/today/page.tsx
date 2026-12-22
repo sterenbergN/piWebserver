@@ -216,6 +216,8 @@ export default function TodayPage() {
         </div>
       )}
 
+      {signedIn && <p className="td-open"><Link href="/open">Everything open, on every list →</Link></p>}
+
       {showLevel && h.mode !== 'loading' && h.mode !== 'error' && (
         <LevelInfo sources={xpSources} weeks={standing?.weeks} onClose={() => setShowLevel(false)} />
       )}

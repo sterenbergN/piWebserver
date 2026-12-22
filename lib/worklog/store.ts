@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { localToday } from '@/lib/habits/dates';
+import { addDays, localToday } from '@/lib/habits/dates';
 import { packPoints, unpackPoints } from '@/lib/notes/geometry';
 import { readPage } from '@/lib/notes/ink-text';
 import { orderBetween, type LibraryRecord, type Notebook, type PageElement, type PageRecord, type StrokeElement, type TextElement } from '@/lib/notes/items';
@@ -188,6 +188,25 @@ export async function getDay(userId: string, date: string): Promise<WorklogDay> 
     reading: loaded.some((page) => page.stale) && reader.state !== 'unavailable',
     reader, days, carry, ties,
   };
+}
+
+/**
+ * To-dos still open on the last `days` days' pages (and any written ahead), newest page first,
+ * for /open. One written again on a later day counts as that day's, done or not.
+ */
+export async function openTodos(userId: string, today: string, days = 14) {
+  const notebook = await findWorklog(userId);
+  if (!notebook) return [];
+  const all = await pagesOf(userId, notebook.id);
+  const from = addDays(today, -(days - 1));
+  const seen = new Set<string>();
+  const out: { date: string; text: string; anchor: string; ref: ItemRef }[] = [];
+  for (const date of daysOf(all).filter((day) => day >= from)) {
+    const { todos } = parseLoaded(await Promise.all(dayPages(all, date).map((page) => loadPage(userId, notebook.id, page))), date);
+    for (const { text, anchor, ref } of leftOpen(todos)) if (!seen.has(normal(text))) out.push({ date, text, anchor, ref });
+    for (const todo of todos) seen.add(normal(todo.text));
+  }
+  return out;
 }
 
 const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();

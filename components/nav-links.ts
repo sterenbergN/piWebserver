@@ -97,6 +97,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
           { href: '/daily#stats', label: 'Question stats', icon: '📈', blurb: 'How you’re doing by topic' },
           { href: '/chores#garden', label: 'Chore garden', icon: '🪴', blurb: 'Every chore grows a plant', keywords: 'plants' },
           { href: '/chores#home', label: 'Household', icon: '🏠', blurb: 'Share chores, meals and groceries', keywords: 'invite family share' },
+          { href: '/open', label: 'Everything open', icon: '📋', blurb: 'Every to-do list on the site, soonest first', keywords: 'todo to-do tasks open all overdue due list pending', account: true },
           { href: '/reminders', label: 'Reminders', icon: '🔔', blurb: 'Notifications on your phone, and your days in your calendar', keywords: 'notifications push alerts notify remind calendar ical ics google apple subscribe quiet hours', account: true },
           { href: '/journal/posts', label: 'Private posts', icon: '🔏', blurb: 'Longer pieces, just for you', keywords: 'writing', account: true },
         ],

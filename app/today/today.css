@@ -5,7 +5,9 @@
 .td-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.25rem; }
 .td-head p { margin: 0.3rem 0 0; color: var(--muted); }
 
-.td-progress { margin-bottom: 1.1rem; }
+.td-progress { margin-bottom: 0.4rem; }
+.td-open { margin: 0 0 0.7rem; }
+.td-open a { display: inline-flex; align-items: center; min-height: 40px; color: var(--accent-light); font-size: 0.9rem; }
 
 /* Two columns that each stack on their own (a long habit list leaves no gap
    beside it). On phones the columns dissolve and the cards take this order. */

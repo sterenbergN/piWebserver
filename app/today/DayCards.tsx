@@ -371,7 +371,7 @@ export function FollowUpsCard({ today, signedIn }: { today: DateKey; signedIn: b
           </li>
         ))}
       </ul>
-      {more > 0 && <Link className="td-more" href="/journal">{more} more →</Link>}
+      {more > 0 && <Link className="td-more" href="/open">{more} more →</Link>}
     </section>
   );
 }
