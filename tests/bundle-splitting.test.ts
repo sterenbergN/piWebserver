@@ -91,3 +91,25 @@ test('a phone whose game isn’t in yet says so, except where a shared screen is
   assert.match(loading('ROUND_RESULTS'), /Setting up Quip Clash/);
   assert.equal(renderToStaticMarkup(React.createElement(QuipClashPhone, { state: { phase: 'LOBBY', players: {} }, pd: {}, hd: {}, sendAction: async () => true })), '');
 });
+
+test('the film list isn’t in the movie picker’s code: it comes from the API', () => {
+  // Follow the picker's own imports (types aside) all the way down.
+  const seen = new Set<string>();
+  const follow = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const m of read(file).matchAll(/^(?:import|export) (?!type\b)[^;]*?from '([^']+)'/gm)) {
+      const base = m[1].startsWith('@/') ? m[1].slice(2) : m[1].startsWith('.') ? path.posix.join(path.posix.dirname(file), m[1]) : null;
+      const next = base && [`${base}.ts`, `${base}.tsx`].find((f) => fs.existsSync(path.join(root, f)));
+      if (next) follow(next);
+    }
+  };
+  follow('components/tools/MoviePickerTool.tsx');
+  assert.ok(seen.has('lib/tools/movies-rank.ts'));
+  assert.ok(!seen.has('lib/movies-data.ts'), [...seen].join(', '));
+});
+
+test('Tools and Recipes load their other parts when they’re opened', () => {
+  assert.doesNotMatch(read('app/tools/page.tsx'), /^import .*(MoviePicker|RestaurantPicker|Converter)Tool/m);
+  assert.doesNotMatch(read('app/recipes/page.tsx'), /^import .*coffee\/CoffeeApp/m);
+});
