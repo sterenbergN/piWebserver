@@ -146,6 +146,21 @@ test('keys are made once, and messages come from the site, never a person', () =
   for (const other of [undefined, '', 'mailto:someone@example.com', 'http://home.example']) assert.equal(pushSubject(other ?? ''), 'https://noahstuf.com');
 }));
 
+// The first to ask made the file and then filled it, so another could find it empty and put its own keys
+// over it. It happened about 1 time in 17; a slow disk makes it every time.
+test('however many ask for the keys at once, they all get the same ones', (t) => inTempDir(async () => {
+  const write = fs.writeFile;
+  t.mock.method(fs, 'writeFile', async (file: string, data: string, options?: object) => {
+    await write(file, '', options);
+    await new Promise((r) => setTimeout(r, 20));
+    await write(file, data);
+  });
+  const all = await Promise.all(Array.from({ length: 6 }, async (_, i) => { await new Promise((r) => setTimeout(r, i * 4)); return pushKeys(); }));
+  assert.equal(new Set(all.map((k) => k.publicKey)).size, 1);
+  assert.deepEqual(await pushKeys(), all[0]);
+  assert.deepEqual(await fs.readdir('.data/push'), ['keys.json'], 'nothing left beside it');
+}));
+
 test('devices: a limit, one account at a time, a renewed address, and really gone when removed', () => inTempDir(async () => {
   const phone = subscription('phone');
   const id = (await addDevice('me', phone, '  My\nphone ')).id;
