@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formFrom, type BrewForm } from '@/lib/coffee/form';
 import { brewDefaults, type Brew, type BrewDraft } from '@/lib/coffee/model';
+import Tabs, { TabPanel } from '@/components/ui/Tabs';
 import BrewGuide from './BrewGuide';
 import BrewLog from './BrewLog';
 import BrewSheet from './BrewSheet';
@@ -19,6 +20,10 @@ const TABS: { id: Tab; label: string; short?: string; icon: string }[] = [
   { id: 'coach', label: 'Coach', icon: '🎯' },
   { id: 'gear', label: 'Gear & beans', short: 'Gear', icon: '⚙️' },
 ];
+const TAB_ROW = TABS.map((t) => ({
+  id: t.id,
+  label: <><span aria-hidden>{t.icon}</span> {t.short ? <><span className="cf-tab-long">{t.label}</span><span className="cf-tab-short">{t.short}</span></> : t.label}</>,
+}));
 const isTab = (v: string): v is Tab => TABS.some((t) => t.id === v);
 
 /** The coffee brew log: log brews fast, see what works, get suggestions. */
@@ -101,20 +106,16 @@ export default function CoffeeApp({ embedded = false }: { embedded?: boolean }) 
         </section>
       ) : (
         <>
-          <nav className="cf-tabs" aria-label="Coffee sections">
-            {TABS.map((t) => (
-              <button key={t.id} type="button" className={tab === t.id ? 'is-on' : ''} aria-current={tab === t.id ? 'page' : undefined} onClick={() => go(t.id)}>
-                <span aria-hidden>{t.icon}</span> {t.short ? <><span className="cf-tab-long">{t.label}</span><span className="cf-tab-short">{t.short}</span></> : t.label}
-              </button>
-            ))}
-          </nav>
+          <Tabs id="coffee" className="cf-tabs" label="Coffee sections" value={tab} onChange={go} tabs={TAB_ROW} />
           {api.error && (
             <p className="cf-banner" role="alert">{api.error} <button type="button" className="cf-link" onClick={api.clearError}>Dismiss</button></p>
           )}
+          <TabPanel id="coffee" tab={tab} className="cf-tab-panel">
           {tab === 'log' && <BrewLog api={api} now={now} onNew={openNew} onEdit={openEdit} />}
           {tab === 'stats' && <StatsView api={api} now={now} onBrew={openNew} />}
           {tab === 'coach' && <CoachView api={api} now={now} onBrew={openNew} />}
           {tab === 'gear' && <GearView api={api} now={now} />}
+          </TabPanel>
         </>
       )}
 

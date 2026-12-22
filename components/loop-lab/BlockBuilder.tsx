@@ -3,6 +3,7 @@
 import { lowerKey } from '@/lib/keys';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import { useToast } from '@/components/ui/toast';
 import Chart, { fmt, type Series } from '@/components/loop-lab/Chart';
 import { Tex } from '@/components/daily/MathText';
 import {
@@ -472,6 +473,7 @@ export default function BlockBuilder() {
   const [savedMode, setSavedMode] = useState<SavedMode>('loading');
   const savedModeRef = useRef<SavedMode>('loading');
   const [notice, setNotice] = useState('');
+  const toast = useToast();
   const writeDevice = useCallback((list: SavedDiagram[]) => {
     try {
       window.localStorage.setItem(SAVED_KEY, JSON.stringify(list));
@@ -606,8 +608,8 @@ export default function BlockBuilder() {
     setNotice(`Opened “${e.name}”. Undo goes back to what was here.`);
   };
   const deleteSaved = (e: SavedDiagram) => {
-    if (!window.confirm(`Delete the saved diagram “${e.name}”? This can’t be undone.`)) return;
     dropSaved(e.id);
+    toast.show(`Deleted “${e.name}”.`, { action: { label: 'Undo', run: () => keepSaved(e) } });
   };
   useEffect(() => {
     if (!restored) return;
@@ -1201,12 +1203,12 @@ export default function BlockBuilder() {
           {/* Clear Canvas */}
           <button
             onClick={() => {
-              if (confirm('Clear the diagram canvas?')) {
-                setModel({ id: 'custom-diagram', name: 'Custom Diagram', description: 'Empty canvas diagram', duration: 60, dt: 0.1, nodes: [], wires: [] }, { step: true });
-                setSelectedBlockId(null);
-                setSelectedWireId(null);
-                setConnectingFrom(null);
-              }
+              const before = modelRef.current;
+              setModel({ id: 'custom-diagram', name: 'Custom Diagram', description: 'Empty canvas diagram', duration: 60, dt: 0.1, nodes: [], wires: [] }, { step: true });
+              setSelectedBlockId(null);
+              setSelectedWireId(null);
+              setConnectingFrom(null);
+              if (before.nodes.length) toast.show('Cleared the canvas.', { action: { label: 'Undo', run: () => setModel(before, { step: true }) } });
             }}
             className="ll-btn is-small"
             style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)', fontSize: '0.78rem' }}

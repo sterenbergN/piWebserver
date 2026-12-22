@@ -11,6 +11,7 @@ import { signedInUser } from "@/lib/security/session";
 import { AnalyticsTracker } from "@/components/AnalyticsTracker";
 import { ServiceWorkerRegistrar } from "@/components/ServiceWorkerRegistrar";
 import AutoErrorReporter from "@/components/AutoErrorReporter";
+import { Toaster } from "@/components/ui/toast";
 import "./globals.css";
 
 // Downloaded at build time and served by the site, so no page waits on Google's servers for its text.
@@ -70,6 +71,7 @@ export default async function RootLayout({
             </p>
             {canFeedback && <FeedbackButton />}
           </footer>
+          <Toaster />
         </ThemeProvider>
       </body>
     </html>

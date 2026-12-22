@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { AVATARS, REACTIONS } from '@/lib/party/avatars';
@@ -8,6 +8,7 @@ import { GAME_GUIDES } from '@/lib/party/guides';
 import { gamesForRoom } from '@/lib/party/catalog';
 import { GameType } from '@/lib/party/types';
 import { useHasTv } from './show/hasTv';
+import Modal from '@/components/ui/Modal';
 
 export function safeVibrate(pattern: number | number[]) {
   try {
@@ -107,9 +108,10 @@ export function HowToPlayModal({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <div
-      onClick={onClose}
-      style={{
+    <Modal
+      label={`How to play ${guide.name}`}
+      onClose={onClose}
+      backdrop={{ style: {
         position: 'fixed',
         inset: 0,
         background: 'rgba(0,0,0,0.84)',
@@ -120,11 +122,8 @@ export function HowToPlayModal({
         padding: '1rem',
         backdropFilter: 'blur(6px)',
         overflowY: 'auto',
-      }}
-    >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        style={{
+      } }}
+      panel={{ style: {
           background: 'var(--party-surface)',
           border: '1.5px solid var(--party-border)',
           borderRadius: '22px',
@@ -139,8 +138,8 @@ export function HowToPlayModal({
           display: 'flex',
           flexDirection: 'column',
           gap: '0.9rem',
-        }}
-      >
+      } }}
+    >
         {/* Game Switcher Pills. flexShrink 0: as a scrolling flex item it would otherwise
             be squashed to nothing when a long guide overflows the modal. */}
         <div style={{ display: 'flex', gap: '0.35rem', overflowX: 'auto', flexShrink: 0, paddingBottom: '0.35rem', scrollbarWidth: 'thin' }}>
@@ -258,11 +257,12 @@ export function HowToPlayModal({
             </button>
           )}
         </div>
-      </div>
-    </div>,
+    </Modal>,
     document.body,
   );
 }
+
+const PROFILE_BACKDROP: CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', backdropFilter: 'blur(6px)', overflowY: 'auto' };
 
 /** Compact header buttons + modals for rules, editing name/avatar in-session, or leaving the room. */
 export function PhoneSessionControls({
@@ -353,8 +353,7 @@ export function PhoneSessionControls({
   const takenSet = new Set(takenAvatars);
 
   const editModal = modal === 'edit' && (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', backdropFilter: 'blur(6px)', overflowY: 'auto' }}>
-      <form onSubmit={handleSaveProfile} style={{ background: 'var(--party-surface)', border: '1px solid var(--party-border)', borderRadius: '20px', padding: '1.35rem', width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', margin: 'auto', boxShadow: 'var(--party-shadow-lg)', color: 'var(--party-text)' }}>
+    <Modal label="Edit profile" onClose={() => setModal(null)} onSubmit={handleSaveProfile} backdrop={{ style: PROFILE_BACKDROP }} panel={{ style: { background: 'var(--party-surface)', border: '1px solid var(--party-border)', borderRadius: '20px', padding: '1.35rem', width: '100%', maxWidth: '380px', maxHeight: '90vh', overflowY: 'auto', margin: 'auto', boxShadow: 'var(--party-shadow-lg)', color: 'var(--party-text)' } }}>
         <h3 style={{ fontFamily: 'var(--party-font-display)', fontSize: '1.35rem', marginBottom: '1rem', textAlign: 'center' }}>
           ✏️ Edit Profile
         </h3>
@@ -407,13 +406,11 @@ export function PhoneSessionControls({
             {saving ? 'Saving…' : 'Save'}
           </button>
         </div>
-      </form>
-    </div>
+    </Modal>
   );
 
   const leaveModal = modal === 'leave' && (
-    <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.82)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '1rem', backdropFilter: 'blur(6px)', overflowY: 'auto' }}>
-      <div style={{ background: 'var(--party-surface)', border: '2px solid rgba(239,68,68,0.45)', borderRadius: '20px', padding: '1.5rem', width: '100%', maxWidth: '360px', margin: 'auto', textAlign: 'center', boxShadow: 'var(--party-shadow-lg)', color: 'var(--party-text)' }}>
+    <Modal label={`Leave room ${roomCode}`} onClose={() => setModal(null)} backdrop={{ style: PROFILE_BACKDROP }} panel={{ style: { background: 'var(--party-surface)', border: '2px solid rgba(239,68,68,0.45)', borderRadius: '20px', padding: '1.5rem', width: '100%', maxWidth: '360px', margin: 'auto', textAlign: 'center', boxShadow: 'var(--party-shadow-lg)', color: 'var(--party-text)' } }}>
         <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem' }}>🚪</div>
         <h3 style={{ fontFamily: 'var(--party-font-display)', fontSize: '1.35rem', marginBottom: '0.4rem' }}>Leave Room {roomCode}?</h3>
         <p style={{ color: 'var(--party-text-muted)', fontSize: '0.88rem', marginBottom: '1.25rem' }}>
@@ -427,8 +424,7 @@ export function PhoneSessionControls({
             {saving ? 'Leaving…' : 'Leave'}
           </button>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 
   return (

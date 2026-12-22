@@ -7,6 +7,8 @@ import {
   grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, BUILT_IN_TASTE_TAGS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
   roastText,
 } from '@/lib/coffee/model';
+import { useSitePopup } from '@/components/SitePopup';
+import { useToast } from '@/components/ui/toast';
 import { lowerKey } from '@/lib/keys';
 import FlavorWheel from './FlavorWheel';
 import { Field, NumberInput, Sheet, Stars } from './ui';
@@ -23,6 +25,8 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
   const [form, setForm] = useState(initial);
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
+  const { confirm, popup } = useSitePopup();
+  const toast = useToast();
   /** Recipe fields typed by hand: a new brew stops following the method's or bean's last brew. */
   const touched = useRef(false);
   const info = methodInfo(form.method);
@@ -51,6 +55,15 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
     if (ok) onClose();
   };
 
+  const remove = async () => {
+    const brew = data.brews.find((b) => b.id === form.id);
+    // A photo goes from the server with its brew, so only a brew without one can be put back.
+    if (brew?.photo && !(await confirm({ title: 'Delete this brew?', message: 'Its photo goes too.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await api.dispatch({ type: 'remove-brew', id: form.id }))) return;
+    if (brew && !brew.photo) toast.show('Deleted the brew.', { action: { label: 'Undo', run: () => void api.dispatch({ type: 'save-brew', brew }) } });
+    onClose();
+  };
+
   const bean = data.beans.find((b) => b.id === form.beanId);
   const days = bean ? daysOffRoast({ at: new Date(form.at).toISOString() }, bean) : undefined;
   const brewer = data.equipment.find((e) => e.id === form.brewerId);
@@ -74,14 +87,12 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
               {form.rating ? <Stars value={form.rating} size="sm" /> : null}
             </span>
             {!isNew && (
-              <button type="button" className="cf-link cf-danger" onClick={async () => {
-                if (!window.confirm('Delete this brew? Its photo goes too.')) return;
-                if (await api.dispatch({ type: 'remove-brew', id: form.id })) onClose();
-              }}>Delete</button>
+              <button type="button" className="cf-link cf-danger" onClick={() => void remove()}>Delete</button>
             )}
             <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
             <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>{saving ? 'Saving…' : isNew ? 'Log brew' : 'Save'}</button>
           </div>
+          {popup}
         </>
       )}
     >

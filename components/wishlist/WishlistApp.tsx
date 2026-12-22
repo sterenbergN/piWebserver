@@ -2,6 +2,8 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { useSitePopup } from '@/components/SitePopup';
+import { useToast } from '@/components/ui/toast';
 import type { Suggestion } from '@/lib/wishlist/ai';
 import { shoppingSearchUrl } from '@/lib/wishlist/ai';
 import {
@@ -31,6 +33,8 @@ const clientId = () =>`w${Date.now().toString(36)}${Math.random().toString(36).s
 /** /wishlist: my lists (things I want, and private gift ideas for other people) and lists shared with me. */
 export default function WishlistApp() {
   const w = useWishlist();
+  const { confirm, popup } = useSitePopup();
+  const toast = useToast();
   const [sel, setSel] = useState<Selection | null>(null);
   const [sort, setSort] = useState<SortMode>('mine');
   const [sheet, setSheet] = useState<
@@ -120,7 +124,7 @@ export default function WishlistApp() {
 
   const copyText = async () => {
     if (!own) return;
-    try { await navigator.clipboard.writeText(listAsText(own)); setNotice('Copied the list as text.'); } catch { setNotice('Couldn’t copy. Try again.'); }
+    try { await navigator.clipboard.writeText(listAsText(own)); toast.show('Copied the list as text.'); } catch { toast.show('Couldn’t copy. Try again.'); }
   };
 
   const select = (s: Selection) => { setSel(s); setNotice(''); setSheet(null); setSort('mine'); };
@@ -343,7 +347,7 @@ export default function WishlistApp() {
         <ListSheet list={own} kind={own.kind} onClose={() => setSheet(null)}
           onSave={async (fields) => { if (await w.act({ type: 'updateList', id: own.id, fields })) setSheet(null); }}
           onDelete={async () => {
-            if (!confirm(`Delete “${own.name}” and everything on it?${own.shareToken ? ' Its share link stops working.' : ''}`)) return;
+            if (!(await confirm({ title: `Delete “${own.name}”?`, message: `Everything on it goes too.${own.shareToken ? ' Its share link stops working.' : ''}`, confirmLabel: 'Delete list', danger: true }))) return;
             if (await w.act({ type: 'removeList', id: own.id })) { setSheet(null); setSel(null); }
           }} />
       )}
@@ -351,7 +355,7 @@ export default function WishlistApp() {
         <ItemSheet key={sheet.id ?? 'new'} item={editing} lists={w.lists} listId={own.id} me={w.me} canGotIt={own.kind === 'mine'} importImage={w.importImage}
           onClose={() => setSheet(null)} onSave={saveItem}
           onMove={async (toListId) => { if (editing && (await w.act({ type: 'transferItem', listId: own.id, id: editing.id, toListId }))) setSheet(null); }}
-          onDelete={editing ? async () => { if (confirm(`Delete “${editing.title}”?`) && (await w.act({ type: 'removeItem', listId: own.id, id: editing.id }))) setSheet(null); } : undefined} />
+          onDelete={editing ? async () => { if ((await confirm({ title: `Delete “${editing.title}”?`, message: 'It comes off this list for good.', confirmLabel: 'Delete', danger: true })) && (await w.act({ type: 'removeItem', listId: own.id, id: editing.id }))) setSheet(null); } : undefined} />
       )}
       {sheet?.type === 'share' && own && own.kind === 'mine' && (
         <ShareSheet list={own} onClose={() => setSheet(null)} onAct={(op) => w.act({ type: 'share', listId: own.id, op })} />
@@ -364,6 +368,7 @@ export default function WishlistApp() {
           onSave={async (draft) => { if (await w.act({ type: 'saveGroup', listId: own.id, id: sheet.id ?? clientId(), ...draft })) setSheet(null); }}
           onDelete={sheet.id ? async () => { if (await w.act({ type: 'removeGroup', listId: own.id, id: sheet.id! })) setSheet(null); } : undefined} />
       )}
+      {popup}
     </div>
   );
 }
