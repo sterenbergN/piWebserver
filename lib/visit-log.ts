@@ -39,7 +39,10 @@ export function createVisitLog(file: string, { flushEveryMs = FLUSH_EVERY_MS } =
     waiting = [];
     try {
       const saved = await readJson<Visit[]>(file, []);
-      await writeJsonAtomic(file, [...saved, ...writing].slice(-MAX_VISITS));
+      // The server may have begun to stop since, and saveNow put some of these in the file before it was read.
+      const have = new Set(written.length ? saved.slice(-written.length).map(key) : []);
+      const adding = writing.filter((v) => !(written.includes(v) && have.has(key(v))));
+      await writeJsonAtomic(file, [...saved, ...adding].slice(-MAX_VISITS));
     } catch (error) {
       console.error('Saving the visit log failed; it will be tried again', error);
       waiting = [...writing, ...waiting].slice(-MAX_VISITS);

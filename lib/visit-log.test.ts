@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import fsp from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createVisitLog, MAX_VISITS, type Visit } from './visit-log';
@@ -74,6 +75,36 @@ test('a save on the way out loses nothing and repeats nothing, even in the middl
   busy.saveNow(); // the process ending runs it again, after the flush wrote its own version
   assert.deepEqual(JSON.parse(fs.readFileSync(other, 'utf8')).map((v: Visit) => v.path), ['/p5', '/p6']);
 }));
+
+// The build failed on this: on Linux the save under way read the file after the shutdown save had
+// written it, and added its visit again. Windows reads first, so it never showed on the dev PC.
+for (const order of ['before', 'after'] as const) {
+  test(`stopping in the middle of a save that reads the file just ${order} it keeps each visit once`, (t) => withFile(async (file, saved) => {
+    fs.writeFileSync(file, JSON.stringify([visit(1)]));
+    const log = createVisitLog(file);
+    log.add(visit(5));
+    log.add(visit(5)); // still two visits
+    const readFile = fsp.readFile;
+    let stopped = () => {};
+    const stop = new Promise<void>((r) => { stopped = r; });
+    let reading = () => {};
+    const started = new Promise<void>((r) => { reading = r; });
+    t.mock.method(fsp, 'readFile', async (...args: Parameters<typeof readFile>) => {
+      const early = order === 'before' ? await readFile(...args) : null;
+      reading();
+      await stop;
+      return early ?? readFile(...args);
+    });
+    const flushing = log.flush();
+    await started;
+    log.add(visit(6));
+    log.saveNow();
+    stopped();
+    await flushing;
+    log.saveNow(); // as the process ends
+    assert.deepEqual(saved().map((v) => v.path), ['/p1', '/p5', '/p5', '/p6']);
+  }));
+}
 
 test('a damaged file is left alone, and the visits are kept', () => withFile(async (file) => {
   fs.writeFileSync(file, '[{"timestamp":');
