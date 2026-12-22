@@ -332,6 +332,14 @@ export default function PrivatePostEditor({ post, cadProjects }: { post: Private
     return () => clearTimeout(t);
   }, [unsaved, empty, uploads, save]);
 
+  // It couldn't be saved with no connection: try once there's one, without waiting for more typing.
+  useEffect(() => {
+    if (saveState !== 'error') return;
+    const again = () => { void save(); };
+    window.addEventListener('online', again);
+    return () => window.removeEventListener('online', again);
+  }, [saveState, save]);
+
   // Warn before leaving with changes that haven't reached the server yet.
   useEffect(() => {
     if (!unsaved || empty) return;
@@ -374,7 +382,7 @@ export default function PrivatePostEditor({ post, cadProjects }: { post: Private
 
   const statusText = uploads > 0 ? `Uploading ${uploads === 1 ? 'picture' : `${uploads} pictures`}…`
     : saveState === 'saving' ? 'Saving…'
-    : saveState === 'error' ? 'Couldn’t save — check the connection'
+    : saveState === 'error' ? 'Not saved. Private posts and photos need a connection, so keep this page open'
     : unsaved && !empty ? 'Unsaved changes'
     : savedAt ? `Saved ${new Date(savedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`
     : '';

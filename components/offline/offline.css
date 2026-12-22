@@ -1,0 +1,8 @@
+/* The quiet line on pages that work with no signal (OfflineNote) */
+.ofl:not(:empty) { display: grid; gap: 0.4rem; margin-bottom: 0.85rem; }
+.ofl-line { display: flex; align-items: center; gap: 0.5rem; margin: 0; padding: 0.35rem 0.8rem; min-height: 40px; border: 1px solid var(--surface-border); border-radius: 12px; background: var(--input-bg); color: var(--muted); font-size: 0.85rem; line-height: 1.45; }
+.ofl-line > :nth-child(2) { flex: 1; min-width: 0; }
+.ofl-line.is-warn { color: var(--warning-text); }
+.ofl-line ul { margin: 0; padding: 0; list-style: none; color: var(--foreground); }
+.ofl-btn { flex-shrink: 0; display: inline-flex; align-items: center; min-height: 40px; padding: 0 0.6rem; border: none; background: none; color: var(--accent-light); font: inherit; font-weight: 600; text-decoration: none; cursor: pointer; }
+.ofl-btn:hover { text-decoration: underline; }

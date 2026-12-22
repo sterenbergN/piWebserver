@@ -3,26 +3,22 @@ import crypto from 'crypto';
 import path from 'path';
 import { readJson, updateJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
-import { addDays, isDateKey } from '@/lib/habits/dates';
+import { isDateKey } from '@/lib/habits/dates';
+import { hasChange, rememberChange, sentChange, userToday } from '@/lib/offline/request';
+import { saveEntryWrite, type EntryClash } from '@/lib/journal/entry-write';
 import { tickLinkedHabits } from '@/lib/habits/sync';
-import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, saveEntry, searchEntries, summarize, updateTalk, type JournalData, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
+import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, searchEntries, summarize, updateTalk, type JournalData, type JournalEntry, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
 
 // The private journal of the signed-in account, one file per user in
 // .data/journal (kept by backups). Every request reads or writes only the
-// caller's own file; signed out there is nothing to see (401), and nothing is
-// ever kept on the device.
+// caller's own file; signed out there is nothing to see (401). The page keeps what it
+// last showed and anything unsent on the device, until signing out.
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
 
 function journalFile(userId: string) {
   if (!/^[\w-]{1,64}$/.test(userId)) throw new ApiError(400, 'Invalid account');
   return path.join(process.cwd(), '.data', 'journal', `${userId}.json`);
-}
-
-/** The user's local day as their browser reports it, if it's within a day of the server's. */
-function userToday(value: unknown) {
-  const serverDay = new Date().toISOString().slice(0, 10);
-  return isDateKey(value) && value >= addDays(serverDay, -1) && value <= addDays(serverDay, 1) ? value : serverDay;
 }
 
 type TalkResult = { talk: JournalTalk; summary: ReturnType<typeof summarize>; todo: OpenFollowUp[] };
@@ -40,38 +36,45 @@ export async function GET(request: Request) {
     const date = params.get('date');
     if (date !== null) {
       if (!isDateKey(date)) throw new ApiError(400, 'Invalid date');
-      return NextResponse.json({ success: true, entry: data.entries[date] ?? null }, { headers: PRIVATE });
+      return NextResponse.json({ success: true, account: userId, entry: data.entries[date] ?? null }, { headers: PRIVATE });
     }
     const q = params.get('q');
     if (q) return NextResponse.json({ success: true, entries: searchEntries(data, q.slice(0, 200)) }, { headers: PRIVATE });
     const today = userToday(params.get('today'));
     const todo = openFollowUps(data, today);
-    return NextResponse.json({ success: true, entries: listEntries(data), todo, questions: recentQuestions(data, today) }, { headers: PRIVATE });
+    return NextResponse.json({ success: true, account: userId, entries: listEntries(data), todo, questions: recentQuestions(data, today) }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Load journal failed');
   }
 }
 
-/** Save the entry for one day: `{ date, text, mood?, today }`. Empty text and no mood deletes it. */
+/**
+ * Save the entry for one day: `{ date, text, mood?, today }`. Empty text and no mood deletes it.
+ * From the page it also says what it was written over (`bases`) and leaves out what didn't change;
+ * if the words were changed on another device since, nothing is saved and theirs come back as `clash` (409).
+ */
 export async function PUT(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const body = await readJsonObject(request);
-    const today = userToday(body.today);
+    const sent = sentChange(body, userId);
     const now = new Date().toISOString();
 
-    const entry = await updateJson<JournalData, ReturnType<typeof saveEntry>>(journalFile(userId), emptyJournal(), (stored) => {
-      const data = normalizeJournal(stored);
+    let entry: JournalEntry | null = null;
+    let clash: EntryClash | null = null;
+    await updateJson<JournalData, boolean>(journalFile(userId), emptyJournal(), (stored) => {
       try {
-        const saved = saveEntry(data, body.date, body.text, body.mood, today, now);
-        stored.entries = data.entries;
-        return saved;
+        const result = saveEntryWrite(stored, body, sent, now);
+        if ('clash' in result) { clash = result.clash; return false; }
+        entry = result.entry;
+        return true;
       } catch (error) {
         if (error instanceof JournalInputError) throw new ApiError(400, error.message);
         throw error;
       }
     });
-    if (entry) await tickLinkedHabits(userId, 'journal', body.date, { today });
+    if (clash) return NextResponse.json({ success: false, message: 'This day was written on another device too', clash }, { status: 409, headers: PRIVATE });
+    if (entry) await tickLinkedHabits(userId, 'journal', body.date, { today: sent.today });
     return NextResponse.json({ success: true, summary: entry ? summarize(body.date, entry) : null }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Save journal failed');
@@ -117,13 +120,16 @@ export async function PATCH(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const body = await readJsonObject(request);
-    const today = userToday(body.today);
+    const sent = sentChange(body, userId);
+    const today = sent.today;
     const now = new Date().toISOString();
 
     const result = await updateJson<JournalData, TalkResult>(journalFile(userId), emptyJournal(), (stored) => {
       const data = normalizeJournal(stored);
       try {
-        const talk = updateTalk(
+        // Ticked with no signal and sent twice: it may have been unticked since.
+        const again = hasChange(stored, sent.id) ? data.entries[body.date]?.talks?.find((t) => t.id === body.talkId) : undefined;
+        const talk = again ?? updateTalk(
           data,
           body.date,
           body.talkId,
@@ -131,6 +137,7 @@ export async function PATCH(request: Request) {
           now,
         );
         stored.entries = data.entries;
+        rememberChange(stored, sent.id);
         return { talk, summary: summarize(body.date, data.entries[body.date]), todo: openFollowUps(data, today) };
       } catch (error) {
         if (error instanceof JournalInputError) throw new ApiError(400, error.message);

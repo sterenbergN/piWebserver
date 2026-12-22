@@ -75,7 +75,7 @@ function readPendingWorkout(ownerId: string) {
 
 
 export default function WorkoutDashboard() {
-  const { confirm, popup } = useSitePopup();
+  const { confirm, showAlert, popup } = useSitePopup();
   const [user, setUser] = useState<UserData | null>(null);
   const [loading, setLoading] = useState(true);
   const [isDemo, setIsDemo] = useState(false);
@@ -527,7 +527,7 @@ export default function WorkoutDashboard() {
                 boxShadow: '0 4px 15px rgba(0,0,0,0.3)' 
              }}>
                 <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem' }} onClick={() => setShowProfileEditor(!showProfileEditor)}>✏️ Edit Profile</button>
-                <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem', color: 'var(--danger-text)' }} onClick={signOut}>🚪 Logout</button>
+                <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem', color: 'var(--danger-text)' }} onClick={() => void signOut({ confirm, showAlert })}>🚪 Logout</button>
              </div>
           )}
 

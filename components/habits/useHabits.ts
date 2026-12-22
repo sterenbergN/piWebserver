@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { addDays, localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
 import { applyHabitAction, EDIT_WINDOW_DAYS, emptyHabitsData, HabitInputError, isActive, normalizeHabitsData, type HabitAction, type HabitLink, type HabitsData } from '@/lib/habits/habits';
 import { readDeviceAttempts } from '@/components/daily/useDaily';
+import { add, answersSo, changesHere, keep, known, load as loadPage, onLane, onRetry, PATIENCE_MS } from '@/components/offline/outbox';
+import { habitsView } from '@/lib/offline/views';
 
 /** `account`: saved to the signed-in account. `device`: signed out, saved in this browser. */
 export type HabitsMode = 'loading' | 'account' | 'device' | 'error';
@@ -29,10 +31,16 @@ function randomId() {
   try { return crypto.randomUUID().slice(0, 13); } catch { return Math.random().toString(36).slice(2, 12); }
 }
 
+/** The account's habits from the server. null: it couldn't be reached. */
+async function fetchHabits(day: DateKey): Promise<HabitsData | 'signed-out' | null> {
+  const answer = await loadPage(`/api/habits?today=${day}`);
+  return answer && answer !== 'signed-out' ? normalizeHabitsData(answer.ok.data, day) : answer;
+}
+
 /**
- * Habit data with instant updates. Each change is applied here first (the same
- * reducer the server runs), then sent; saves go out one at a time, in order, and
- * a failed save reloads what the server has.
+ * Habit data with instant updates, with or without a connection. What's shown is what the
+ * server last said with this device's unsent changes on top (the same reducer the server
+ * runs); a change joins the queue in components/offline/outbox.ts and goes out from there.
  */
 export function useHabits() {
   const [mode, setMode] = useState<HabitsMode>('loading');
@@ -43,35 +51,44 @@ export function useHabits() {
   const [deviceData, setDeviceData] = useState<HabitsData | null>(null);
   const dataRef = useRef(data);
   const modeRef = useRef(mode);
-  const queue = useRef(Promise.resolve());
-  const pending = useRef(0);
 
   const commit = (next: HabitsData) => { dataRef.current = next; setData(next); };
+  const enter = (next: HabitsMode) => { modeRef.current = next; setMode(next); };
+
+  /** Show the account's habits as this device has them. False if it has none. */
+  const showKept = useCallback(() => {
+    const kept = known<HabitsData>('habits');
+    if (!kept) return false;
+    commit(habitsView(kept, changesHere()));
+    enter('account');
+    return true;
+  }, []);
 
   const load = useCallback(async () => {
     const day = localToday();
     setToday(day);
-    try {
-      const res = await fetch(`/api/habits?today=${day}`, { cache: 'no-store' });
-      if (res.status === 401) {
-        modeRef.current = 'device';
-        setMode('device');
-        commit(readDevice(day));
-        return;
-      }
-      const body = await res.json();
-      if (!body.success) throw new Error(body.message);
-      modeRef.current = 'account';
-      setMode('account');
-      commit(normalizeHabitsData(body.data, day));
-      const local = readDevice(day);
+    const before = answersSo('habits');
+    // A slow answer: show what's here meanwhile.
+    const slow = setTimeout(() => { if (modeRef.current === 'loading') showKept(); }, PATIENCE_MS);
+    const got = await fetchHabits(day);
+    clearTimeout(slow);
+    const local = readDevice(day);
+    if (got === 'signed-out' || (!got && !showKept() && local.habits.length)) {
+      enter('device');
+      commit(local);
+    } else if (got) {
+      // A change that went through while this was loading brought newer data back.
+      if (answersSo('habits') === before) keep('habits', got);
+      showKept();
       setDeviceData(local.habits.length ? local : null);
-    } catch {
-      setMode('error');
+    } else if (modeRef.current === 'loading') {
+      enter('error');
     }
-  }, []);
+  }, [showKept]);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => onLane('habits', () => { if (modeRef.current === 'account') showKept(); }), [showKept]);
+  useEffect(() => onRetry(() => { void load(); }), [load]);
 
   // Past midnight with the page still open, move on to the new day.
   useEffect(() => {
@@ -82,9 +99,10 @@ export function useHabits() {
 
   const dispatch = useCallback((action: HabitAction): boolean => {
     if (action.type === 'save' && !action.habit.id) action = { ...action, newId: action.newId ?? randomId() };
+    const before = dataRef.current;
     let next: HabitsData;
     try {
-      next = applyHabitAction(structuredClone(dataRef.current), action, today, randomId);
+      next = applyHabitAction(structuredClone(before), action, today, randomId);
     } catch (e) {
       setError(e instanceof HabitInputError ? e.message : 'That didn’t work.');
       return false;
@@ -96,27 +114,18 @@ export function useHabits() {
       writeDevice(next);
       return true;
     }
-    pending.current++;
-    queue.current = queue.current.then(async () => {
-      try {
-        const res = await fetch('/api/habits', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, today }),
-        });
-        const body = await res.json().catch(() => ({}));
-        if (!body.success) throw new Error(body.message || 'Couldn’t save that change.');
-        // Take the server's copy once nothing newer is waiting to be sent.
-        if (pending.current === 1) commit(normalizeHabitsData(body.data, today));
-      } catch (e) {
-        setError(e instanceof Error ? e.message : 'Couldn’t save that change.');
-        await load();
-      } finally {
-        pending.current--;
-      }
+    const { type } = action;
+    const about = type === 'log' ? action.habitId : type === 'save' ? action.habit.id : type === 'archive' || type === 'delete' || type === 'move' ? action.id : undefined;
+    add({
+      lane: 'habits',
+      day: today,
+      label: type === 'save' ? action.habit.name : before.habits.find((h) => h.id === about)?.name,
+      // Tapping a count up five times is one change, not five.
+      ...(type === 'log' ? { key: `log:${action.habitId}:${action.date}` } : {}),
+      body: { action },
     });
     return true;
-  }, [today, load]);
+  }, [today]);
 
   // Linked habits tick themselves off. The server does it as each thing is saved
   // (tickLinkedHabits); this catches up the past week for a link made since, or a tick that was missed.

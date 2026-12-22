@@ -53,12 +53,18 @@ export type ChoresData = { version: 1; chores: Chore[]; log: ChoreEntry[] };
 
 export type ChoreInput = Partial<Omit<Chore, 'createdOn' | 'archivedOn'>>;
 
+/** How the chore stood on the screen it was ticked on: when it was due, and the last time it had been done or skipped. */
+export type ChoreSeen = { due: DateKey | null; last: string | null };
+
 export type ChoreAction =
-  /** `newId` lets the browser name a new chore so later changes can refer to it before the server answers. */
-  | { type: 'save'; chore: ChoreInput; newId?: string }
-  | { type: 'done'; id: string; date: DateKey; by?: string | null; entryId?: string }
+  /**
+   * `newId` lets the browser name a new chore so later changes can refer to it before the server
+   * answers. `was` is an existing chore as it stood when it was edited: only what's different from it changes.
+   */
+  | { type: 'save'; chore: ChoreInput; newId?: string; was?: ChoreInput }
+  | { type: 'done'; id: string; date: DateKey; by?: string | null; entryId?: string; seen?: ChoreSeen }
   /** Not this time: move the due date on without doing it (no XP). */
-  | { type: 'skip'; id: string; date: DateKey; by?: string | null; entryId?: string }
+  | { type: 'skip'; id: string; date: DateKey; by?: string | null; entryId?: string; seen?: ChoreSeen }
   /** Take back a done or skip (the chore's latest one only). */
   | { type: 'undo'; entryId: string }
   | { type: 'archive'; id: string; archived: boolean }
@@ -216,6 +222,43 @@ export function isChoreDone(data: ChoresData, chore: Chore) {
   return !!chore.archivedOn && latestEntry(data, chore.id)?.date === chore.archivedOn;
 }
 
+/** The chore as it stands, to send along with a tick (see `doneMeanwhile`). */
+export function seenNow(data: ChoresData, id: string): ChoreSeen {
+  return { due: data.chores.find((c) => c.id === id)?.due ?? null, last: latestEntry(data, id)?.id ?? null };
+}
+
+/** The entry someone else made for the same round, after the screen this tick was made on last heard. */
+function doneMeanwhile(data: ChoresData, action: ChoreAction): ChoreEntry | null {
+  if ((action?.type !== 'done' && action?.type !== 'skip') || !action.seen) return null;
+  const { due, last } = action.seen;
+  const chore = data.chores.find((c) => c.id === action.id);
+  const entries = data.log.filter((e) => e.choreId === action.id);
+  const newest = entries[entries.length - 1];
+  // This same tick, sent again, is dealt with by its id.
+  if (!chore || !newest || newest.id === last || entries.some((e) => e.id === action.entryId)) return null;
+  if (!chore.repeat) return isChoreDone(data, chore) ? newest : null;
+  const since = entries.slice(entries.findIndex((e) => e.id === last) + 1);
+  return since.find((e) => e.due === due) ?? null;
+}
+
+/** Skipped by someone, but it was done after all: the doing takes the skip's place. */
+const replacesSkip = (data: ChoresData, action: ChoreAction, already: ChoreEntry) =>
+  action.type === 'done' && !!already.skipped && latestEntry(data, already.choreId) === already;
+
+/** For a tick made with no signal: the entry that chore is already counted by, if the tick adds nothing. */
+export function countedAlready(data: ChoresData, action: ChoreAction): ChoreEntry | null {
+  const already = doneMeanwhile(data, action);
+  return already && !replacesSkip(data, action, already) ? already : null;
+}
+
+const EDITABLE = ['name', 'emoji', 'color', 'repeat', 'due', 'fromDone', 'effort', 'assignee', 'notes', 'meal'] as const;
+
+/** An edit as only what it changed. The rest stays as the household has it now: done meanwhile, its date has moved on. */
+function onlyEdited(input: ChoreInput, was: ChoreInput, existing: Chore): ChoreInput {
+  const same = (key: (typeof EDITABLE)[number]) => JSON.stringify(input[key] ?? null) === JSON.stringify(was[key] ?? null);
+  return { ...input, ...Object.fromEntries(EDITABLE.filter(same).map((key) => [key, existing[key]])) };
+}
+
 /**
  * Apply one change. Mutates and returns `data`; throws ChoreInputError for a
  * change that isn't allowed. `today` is the user's local day.
@@ -234,7 +277,8 @@ export function applyChoreAction(data: ChoresData, action: ChoreAction, today: D
       }
       const usedColors = data.chores.filter(isOpen).map((c) => c.color);
       const id = existing?.id ?? freshId(action.newId, (x) => !!find(x));
-      const chore = normalizeChore(action.chore || {}, existing, id, today, usedColors);
+      const input = existing && action.was ? onlyEdited(action.chore, action.was, existing) : action.chore || {};
+      const chore = normalizeChore(input, existing, id, today, usedColors);
       if (existing) data.chores[data.chores.indexOf(existing)] = chore;
       else data.chores.push(chore);
       return data;
@@ -245,11 +289,17 @@ export function applyChoreAction(data: ChoresData, action: ChoreAction, today: D
       if (!chore) throw new ChoreInputError('That chore no longer exists.');
       // The same tick sent twice (its answer got lost): it's in already.
       if (action.entryId && data.log.some((e) => e.id === action.entryId && e.choreId === chore.id)) return data;
+      const already = doneMeanwhile(data, action);
+      if (already && !replacesSkip(data, action, already)) return data;
       if (!isOpen(chore)) throw new ChoreInputError('That one’s already done.');
       if (!isDateKey(action.date) || action.date > today || action.date < addDays(today, -DONE_WINDOW_DAYS)) {
         throw new ChoreInputError(`Pick a day in the last ${DONE_WINDOW_DAYS} days.`);
       }
       if (action.type === 'skip' && !chore.repeat) throw new ChoreInputError('A one-off can’t be skipped; change its date instead.');
+      if (already) {
+        data.log.splice(data.log.indexOf(already), 1);
+        chore.due = already.due;
+      }
       data.log.push({
         id: freshId(action.entryId, (x) => data.log.some((e) => e.id === x)),
         choreId: chore.id,

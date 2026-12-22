@@ -6,6 +6,9 @@ import HabitCard from '@/components/habits/HabitCard';
 import ChoreCard from '@/components/chores/ChoreCard';
 import { useChores } from '@/components/chores/useChores';
 import { useHabits } from '@/components/habits/useHabits';
+import OfflineNote from '@/components/offline/OfflineNote';
+import { keep, known } from '@/components/offline/outbox';
+import { useKeepOffline } from '@/components/offline/prepare';
 import { deviceProgress, readDeviceAttempts } from '@/components/daily/useDaily';
 import { notesLinks, useTiedPages } from '@/components/daily/notes-links';
 import WorkInNotes from '@/components/daily/WorkInNotes';
@@ -34,7 +37,7 @@ import '../study/study.css';
 import '../study/plan.css';
 import './today.css';
 
-type QuestionState = { day: PublicDay | null; status: QuestionStatus | null; streak: number; doneToday: boolean; xp: number; weeks?: { week: string; xp: number }[] };
+type QuestionState = { /** It couldn't be asked for. */ offline?: boolean; day: PublicDay | null; status: QuestionStatus | null; streak: number; doneToday: boolean; xp: number; weeks?: { week: string; xp: number }[] };
 type WorkoutState = { today: boolean; thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
 
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
@@ -48,6 +51,7 @@ function greeting(now = new Date()) {
 export default function TodayPage() {
   const h = useHabits();
   const { data, today } = h;
+  useKeepOffline('/today');
   const ch = useChores();
   const me = ch.household?.me ?? null;
   const signedIn = h.mode === 'account';
@@ -68,8 +72,9 @@ export default function TodayPage() {
     if (!signedIn) return;
     let cancelled = false;
     fetch('/api/today', { cache: 'no-store' }).then((r) => r.json())
-      .then((body) => { if (!cancelled) setSavedHidden(readTodayHidden(body.hidden)); })
-      .catch(() => { if (!cancelled) setSavedHidden([]); });
+      .then((body) => { if (!cancelled) setSavedHidden(readTodayHidden(body.hidden)); keep('today-hidden', body.hidden); })
+      // With no connection, the cards they'd taken off stay off.
+      .catch(() => { if (!cancelled) setSavedHidden(readTodayHidden(known('today-hidden'))); });
     return () => { cancelled = true; };
   }, [signedIn]);
   const hidden = signedIn ? savedHidden : h.mode === 'loading' ? null : [];
@@ -111,7 +116,7 @@ export default function TodayPage() {
         }
         if (!cancelled) setQuestion({ day, status, ...progress });
       } catch {
-        if (!cancelled) setQuestion({ day: null, status: null, streak: 0, doneToday: false, xp: 0 });
+        if (!cancelled) setQuestion({ offline: true, day: null, status: null, streak: 0, doneToday: false, xp: 0 });
       }
     })();
     return () => { cancelled = true; };
@@ -214,6 +219,8 @@ export default function TodayPage() {
         <LevelInfo sources={xpSources} weeks={question?.weeks} onClose={() => setShowLevel(false)} />
       )}
 
+      <OfflineNote />
+
       {signedIn && <ExamHelpBanner />}
 
       {h.mode === 'device' && (
@@ -234,9 +241,9 @@ export default function TodayPage() {
             <section className={`td-card td-question${core ? ` is-${core.track}` : ''}`}>
               <div className="td-card-head">
                 <h2><span aria-hidden>🧠</span> Today’s question</h2>
-                {question && <span className="td-chip">🔥 {question.streak} day{question.streak === 1 ? '' : 's'}</span>}
+                {question && !question.offline && <span className="td-chip">🔥 {question.streak} day{question.streak === 1 ? '' : 's'}</span>}
               </div>
-              {!question ? <p className="hb-hint">Loading…</p> : !core ? (
+              {!question ? <p className="hb-hint">Loading…</p> : question.offline ? <p className="hb-hint">Couldn’t load the question. It needs a connection.</p> : !core ? (
                 <>
                   <p className="hb-hint">No question today yet.</p>
                   <Link className="btn btn-secondary" href="/daily#archive">Try one from the archive</Link>

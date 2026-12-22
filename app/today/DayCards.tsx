@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { dayOnDevice, fetchDay, fetchList, listOnDevice, writeDay } from '@/components/journal/kept';
+import { flush, onLane, onRetry } from '@/components/offline/outbox';
 import CookedOffer from '@/components/food/CookedOffer';
 import Plate from '@/components/study/Plate';
 import { usePlan } from '@/components/study/usePlan';
@@ -9,7 +11,7 @@ import { plateView } from '@/lib/study/plan';
 import { skillsDay, studyDay, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { useKitchen } from '../recipes/useKitchen';
 import { localToday, type DateKey } from '@/lib/habits/dates';
-import { markdownToPlain, MOODS, promptFor, wordCount, writingStreak, type JournalEntry, type JournalSummary, type Mood } from '@/lib/journal/journal';
+import { markdownToPlain, MOODS, promptFor, wordCount, writingStreak, type JournalEntry, type Mood } from '@/lib/journal/journal';
 import { booksInProgress, progressText, readingState, type BookMeta, type Progress } from '@/lib/reader/items';
 import { groceriesLeft, mealsToday, missingIngredients, recipesFor } from '@/lib/recipes/kitchen';
 import type { Recipe } from '@/lib/recipes/recipes';
@@ -225,68 +227,49 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
   const [state, setState] = useState<'loading' | 'ready' | 'signed-out' | 'error'>(signedIn ? 'loading' : 'signed-out');
   const [entry, setEntry] = useState<JournalEntry | null>(null);
   const [streak, setStreak] = useState(0);
-  const [dates, setDates] = useState<Set<string>>(new Set());
+  const saved = useRef('');
 
   useEffect(() => {
     if (!signedIn) {
       setState('signed-out');
       setEntry(null);
-      setDates(new Set());
       setStreak(0);
       onWritten(false);
       return;
     }
-    let cancelled = false;
+    let left = false;
+    // The day as this device has it: the server's last word, with anything unsent on top.
+    const show = () => {
+      const view = dayOnDevice(today);
+      const written = new Set<string>((listOnDevice()?.entries ?? []).map((s) => s.date));
+      saved.current = view.saved;
+      setEntry(view.entry);
+      setStreak(writingStreak(written, today));
+      onWritten(!!view.entry);
+      return view.seen || view.unsent;
+    };
+    const load = async () => {
+      const [day] = await Promise.all([fetchDay(today), fetchList()]);
+      if (left) return;
+      if (day === 'signed-out') setState('signed-out');
+      else setState(show() || day ? 'ready' : 'error');
+    };
     setState('loading');
-    (async () => {
-      try {
-        const [one, all] = await Promise.all([
-          fetch(`/api/journal?date=${today}`, { cache: 'no-store' }),
-          fetch('/api/journal', { cache: 'no-store' }),
-        ]);
-        if (cancelled) return;
-        if (one.status === 401) { setState('signed-out'); return; }
-        const [day, list] = await Promise.all([one.json(), all.json()]);
-        if (cancelled) return;
-        if (!day.success || !list.success) throw new Error('Not loaded');
-        const written = new Set<string>((list.entries as JournalSummary[]).map((s) => s.date));
-        setEntry(day.entry);
-        setDates(written);
-        setStreak(writingStreak(written, today));
-        setState('ready');
-        onWritten(!!day.entry);
-      } catch {
-        if (!cancelled) setState('error');
-      }
-    })();
-    return () => { cancelled = true; };
+    void load();
+    const offLane = onLane('journal', () => { show(); });
+    const offRetry = onRetry(() => { void load(); });
+    return () => { left = true; offLane(); offRetry(); };
     // onWritten only reports; it isn't a reason to load again.
   }, [today, signedIn]);
 
-  const setMood = async (value: Mood) => {
-    const mood = entry?.mood === value ? null : value;
-    const text = entry?.text ?? '';
-    const hasTalks = (entry?.talks?.length ?? 0) > 0;
-    const previous = entry;
-    const hasContent = Boolean(text.trim() || mood || hasTalks);
-    const next = hasContent ? ({ ...(entry ?? {}), text, ...(mood ? { mood } : {}) } as JournalEntry) : null;
-    if (next && !mood) delete next.mood;
+  const setMood = (value: Mood) => {
+    const view = dayOnDevice(today);
+    // Only the mood is sent, so words written on another device are never touched.
+    writeDay(today, { mood: view.entry?.mood === value ? null : value }, saved.current, 0);
+    const next = dayOnDevice(today).entry;
     setEntry(next);
     onWritten(!!next);
-    const res = await fetch('/api/journal', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: today, text, mood, today }),
-    }).catch(() => null);
-    if (!res?.ok) {
-      setEntry(previous);
-      onWritten(!!previous);
-      return;
-    }
-    const written = new Set(dates);
-    if (next) written.add(today); else written.delete(today);
-    setDates(written);
-    setStreak(writingStreak(written, today));
+    void flush();
   };
 
   const words = wordCount(entry?.text ?? '');
