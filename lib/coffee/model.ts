@@ -594,6 +594,10 @@ function upsert<T extends { id: string }>(list: T[], item: T, max: number, what:
   }
 }
 
+/** Every photo a brew or a bean shows. Anything that deletes photos goes by this list (hXyx_l2Q). */
+export const photosInUse = (data: Pick<CoffeeData, 'brews' | 'beans'>): Set<string> =>
+  new Set([...data.brews, ...data.beans].map((b) => b.photo).filter((id): id is string => !!id));
+
 /**
  * Apply one change to `data` in place. Things still used by a brew are retired
  * (equipment) or marked finished (beans) rather than deleted, so old brews keep
@@ -690,7 +694,7 @@ export function applyCoffeeAction(data: CoffeeData, action: CoffeeAction): { orp
       throw new CoffeeInputError('Unknown change.');
   }
   // A photo another brew or a bean still shows stays.
-  const inUse = new Set([...data.brews, ...data.beans].map((b) => b.photo).filter(Boolean));
+  const inUse = photosInUse(data);
   return { orphanedPhotos: orphaned.filter((p) => !inUse.has(p)) };
 }
 

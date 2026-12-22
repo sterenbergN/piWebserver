@@ -6,7 +6,7 @@ import fs from 'fs/promises';
 import path from 'path';
 import sharp from 'sharp';
 import { readJson, updateJson } from '@/lib/json-store';
-import { applyCoffeeAction, emptyCoffee, isCoffeeId, normalizeCoffee, type CoffeeAction, type CoffeeData } from './model';
+import { applyCoffeeAction, emptyCoffee, isCoffeeId, normalizeCoffee, photosInUse, type CoffeeAction, type CoffeeData } from './model';
 
 export const MAX_COFFEE_PHOTO_BYTES = 15 * 1024 * 1024;
 
@@ -68,9 +68,9 @@ export async function removeCoffeePhoto(userId: string, id: string) {
   await fs.unlink(path.join(photoDir(userId), `${id}.webp`)).catch(() => {});
 }
 
-/** Delete photos no brew uses. Ones under an hour old are kept: their brew may not be saved yet. */
+/** Delete photos no brew or bean uses. Ones under an hour old are kept: what they're for may not be saved yet. */
 export async function sweepCoffeePhotos(userId: string, data: CoffeeData, now = Date.now()) {
-  const used = new Set(data.brews.map((b) => b.photo).filter(Boolean));
+  const used = photosInUse(data);
   let names: string[] = [];
   try {
     names = await fs.readdir(photoDir(userId));

@@ -37,7 +37,7 @@ export async function POST(request: Request) {
       const brew = data.brews.find((b) => b.id === id);
       if (brew) await tickLinkedHabits(userId, 'coffee', dayAtOffset(brew.at, body.tzOffset));
     }
-    // Photos picked for a brew that was never saved.
+    // Photos picked for a brew or beans that were never saved.
     void sweepCoffeePhotos(userId, data).catch(() => {});
     return NextResponse.json({ success: true, data }, { headers: PRIVATE });
   } catch (error) {
