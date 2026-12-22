@@ -1,1 +1,71 @@
-/* Clue Crew: this game's own styles, loaded after party.css (app/party/layout.tsx). */
+/* Clue Crew: this game's own styles, loaded after party.css (app/party/layout.tsx).
+   TV sizes are in rem, which scales with the TV (16px at 900p), so one layout fits every screen:
+   the board fills the ~38rem the stage has, and its words read from the sofa. */
+
+/* ── TV ───────────────────────────────────────────────────────────────────── */
+.host-stage > .cc-stage { max-width: none; }
+.cc-play { grid-template-columns: 14rem minmax(0, 1fr) 14rem; gap: 1.1rem; }
+.cc-play .cc-center { gap: 0.8rem; }
+.cc-play .cc-board { gap: 0.55rem; }
+.cc-play .cc-card { height: 5.3rem; font-size: 1.95rem; }
+.cc-play .cc-card.long { font-size: 1.7rem; }
+.cc-play .cc-card.xl { font-size: 1.32rem; }
+.cc-play .cc-pointing { font-size: 1.25rem; bottom: -0.5em; }
+.cc-play .cc-status-text { font-size: 1.6rem; gap: 0.4rem 0.9rem; }
+.cc-play .cc-clue { font-size: 3.3rem; }
+.cc-play .cc-guesses { font-size: 1.35rem; }
+.cc-play .cc-timer { max-width: 34rem; font-size: 1.6rem; }
+.cc-play .cc-team-panel { padding: 0.7rem 0.8rem; font-size: 1.1rem; }
+.cc-play .cc-team-left { font-size: 1.15rem; }
+.cc-play .cc-team-left strong { font-size: 3rem; line-height: 1; }
+.cc-play .cc-team-panel li { flex-wrap: wrap; }
+.cc-play.result .cc-card { height: 4.75rem; }
+.cc-play.result .cc-pick { font-size: 1.1rem; }
+
+.cc-calls { font-size: 1.3rem; font-weight: 800; color: var(--party-text-muted); }
+.cc-calls strong { color: #fff; }
+.cc-called { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 1.2rem; font-weight: 900; color: var(--party-yellow-lt); animation: cc-pop 0.4s ease-out both; }
+.cc-reads { margin-top: 0.6rem; padding: 0.45rem 0.6rem; border-radius: 12px; background: rgba(168,85,247,0.2); border: 1px solid rgba(168,85,247,0.55); font-weight: 900; font-size: 1.1rem; }
+.cc-read-hit { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; font-weight: 900; color: var(--party-yellow-lt); animation: cc-pop 0.45s cubic-bezier(0.2, 0.9, 0.3, 1.5) both; }
+.cc-reads .cc-read-hit { margin-top: 0.3rem; line-height: 1.15; }
+.cc-momentum { display: inline-block; margin-top: 0.3rem; padding: 0.1rem 0.6rem; border-radius: 999px; background: var(--party-yellow); color: #1a0a2e; font-weight: 900; font-size: 1rem; white-space: nowrap; }
+.cc-read-by { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.3rem; font-weight: 800; }
+@keyframes cc-pop { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Ten or more players: the score strip is two rows, so everything is a little tighter. */
+.cc-play.crowded { margin-bottom: 2.6rem; }
+.cc-play.crowded .cc-card { height: 4.75rem; }
+.cc-play.crowded.result .cc-card { height: 4.4rem; }
+.cc-play.crowded .cc-team-panel { font-size: 1rem; padding: 0.5rem 0.7rem; }
+.cc-play.crowded .cc-team-panel ul { gap: 0.2rem; }
+
+/* The end: the whole key beside every clue. */
+.cc-over .cc-over-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+.cc-over .cc-over-grid .cc-card { height: 5rem; font-size: 1.45rem; }
+.cc-over .cc-over-grid .cc-card.long { font-size: 1.2rem; }
+.cc-over .cc-over-grid .cc-card.xl { font-size: 1rem; }
+.cc-over .cc-winner { font-size: 2.6rem; }
+.cc-over.long .cc-history table { font-size: 1rem; }
+.cc-over.long .cc-history td { padding: 0.1rem 0.4rem; line-height: 1.25; }
+.cc-over.long.crowded .cc-history table { font-size: 0.95rem; }
+.cc-over.long.crowded .cc-history td { padding: 0.05rem 0.4rem; line-height: 1.2; }
+.cc-over.crowded { margin-bottom: 2.6rem; }
+.cc-over.crowded .cc-over-grid .cc-card { height: 4.6rem; }
+
+/* ── Phone ────────────────────────────────────────────────────────────────── */
+.cc-worth { color: var(--party-yellow-lt); font-weight: 900; }
+.cc-call { display: flex; flex-direction: column; gap: 0.45rem; }
+.cc-call-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; }
+.cc-call-row button { min-height: 52px; border-radius: 14px; border: 2px solid var(--party-border); background: rgba(255,255,255,0.07); color: #fff; font-family: var(--party-font-display); font-weight: 900; font-size: 1.4rem; cursor: pointer; touch-action: manipulation; }
+.cc-call-row button[aria-pressed="true"] { background: var(--party-yellow); border-color: #fff; color: #1a0a2e; }
+.cc-early { text-align: center; font-weight: 700; font-size: 0.92rem; color: var(--party-text-muted); }
+.cc-early strong { color: #fff; }
+.cc-phone .cc-read-hit { justify-content: center; font-size: 1.05rem; padding: 0.4rem 0.6rem; border-radius: 12px; background: rgba(245,158,11,0.16); border: 1px solid var(--party-yellow); }
+.cc-phone .cc-read-by { font-size: 0.9rem; }
+/* Room for an eight-letter word on one line at a readable size, rather than "GARDE-N". */
+.cc-phone .cc-board.compact { margin: 0 -0.75rem; width: auto; }
+.cc-phone .cc-board.compact .cc-card { letter-spacing: -0.01em; padding-left: 0; padding-right: 0; }
+.cc-phone .cc-board.compact .cc-card.long, .cc-phone .cc-board.compact .cc-card.xl { letter-spacing: -0.045em; }
+.cc-card.read { outline: 3px solid var(--party-purple-lt); outline-offset: 1px; }
+
+@media (prefers-reduced-motion: reduce) { .cc-called, .cc-read-hit { animation: none; } }

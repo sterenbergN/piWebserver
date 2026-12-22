@@ -67,6 +67,13 @@ function Who({ p, side, size = '1.4rem' }: { p?: Player; side: Side; size?: stri
   );
 }
 
+/** Two players left mid-debate: it's played out, then the game ends. */
+function LastDebate() {
+  return <div className="debate-getready" role="status" style={{ color: 'var(--party-yellow-lt)', textAlign: 'center' }}>⚠️ Only two players left: this is the last debate.</div>;
+}
+
+const tooFewLine = (left: number) => (left <= 1 ? 'Everyone else has left.' : 'Only two players are left.');
+
 /** "Debate 1 of 3 · Round 2", the topic, and who wrote it. */
 function DebateHeader({ h, players, topicClass }: { h: any; players: Record<string, Player>; topicClass?: string }) {
   const author = players[h.author];
@@ -77,6 +84,7 @@ function DebateHeader({ h, players, topicClass }: { h: any; players: Record<stri
         {h.debateRound ? ` · ${h.debateRound === 1 ? 'Opening speeches' : 'After the switch'}` : ''}
       </div>
       <Topic words={h.words} sw={h.switch} className={topicClass} />
+      {h.lastDebate && <LastDebate />}
       {(author || h.house) && (
         <div className="debate-author">
           {author ? `Hot take by ${author.avatar || ''} ${author.name}` : '🏠 House hot take'}{h.switch?.byName ? ` · switched by ${h.switch.byName}` : ''}
@@ -108,6 +116,17 @@ export function DebateDuelHost({ state, secondsLeft, pct }: {
         </p>
         <Timer secondsLeft={secondsLeft} pct={pct} width={600} />
         <PlayerStatusGrid players={seated} done={state.done} />
+      </div>
+    );
+  }
+
+  if (state.phase === 'TOO_FEW') {
+    return (
+      <div className="debate-stage phase-enter" style={{ textAlign: 'center' }}>
+        <div className="host-phase-title"><span className="host-emoji">🪑</span> Not Enough to Argue!</div>
+        <p className="host-prompting-sub" style={{ fontSize: '1.8rem' }}>{tooFewLine(h.left)}</p>
+        <p className="host-prompting-sub">A debate needs three: two to argue and somebody to win over. The scores are next.</p>
+        <PlayerStatusGrid players={seated} />
       </div>
     );
   }
@@ -408,7 +427,22 @@ function SidePicker({ current, onPick, lockLabel }: { current: Side | null; onPi
   );
 }
 
-export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sendAction, waitingOn }: {
+export function DebateDuelPhone(props: PhoneProps) {
+  if (props.phase === 'TOO_FEW') {
+    return (
+      <PhoneWaiting title="🪑 Not enough to argue!" detail={tooFewLine(props.hd?.left ?? 2)} players={props.players} meId={props.meId}
+        tip="A debate needs three: two to argue and somebody to win over. The scores are next." />
+    );
+  }
+  return (
+    <>
+      {props.hd?.lastDebate && props.phase !== 'VERDICT_RESULTS' && <LastDebate />}
+      <PhoneScreen {...props} />
+    </>
+  );
+}
+
+type PhoneProps = {
   /** Names the phase still waits on (the page's `state.waitingOn`). */
   waitingOn?: string[];
   phase: string;
@@ -418,7 +452,9 @@ export function DebateDuelPhone({ phase, pd, hd, players, meId, secondsLeft, sen
   meId: string;
   secondsLeft: number | null;
   sendAction: (action: any) => Promise<boolean>;
-}) {
+};
+
+function PhoneScreen({ phase, pd, hd, players, meId, secondsLeft, sendAction, waitingOn }: PhoneProps) {
   const [topic, setTopic] = useState('');
   const [line, setLine] = useState('');
   const [pickedWord, setPickedWord] = useState<number | null>(null);

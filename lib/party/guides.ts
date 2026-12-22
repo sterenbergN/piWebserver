@@ -99,20 +99,21 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
   },
   'ready-set-bet': {
     id: 'ready-set-bet',
-    name: 'Ready Set Bet',
+    name: 'Dice Derby',
     emoji: '🐎',
-    tagline: 'Real-time dice horse racing',
+    tagline: 'Live bets on nine dice-powered horses',
     players: '1–16 Players',
     rounds: '4 Races',
     goal: 'Place live bets while horses race down the track before betting closes.',
     steps: [
-      'While the race runs, tap a horse’s WIN, PLACE, or SHOW slot (up to 5 bets). Each button shows what it pays right now.',
+      'Tap a horse, then WIN (1st), PLACE (top 2) or SHOW (top 3): up to 5 bets a race. Each button shows what it pays right now. Mis-tapped? Undo it before the next roll.',
       'The odds are live: early bets pay best, and they drop when the leading horse reaches 4, 8 and 11. Betting closes at the red line.',
-      'Horses move whenever 2d6 rolls their number — roll twice in a row for a 🔥 Bonus!',
+      'A horse moves when the two dice roll its number. Roll it twice in a row for a 🔥 bonus leap!',
     ],
     scoring: [
       'Every bet stakes $100: it pays what its button showed when you placed it, or loses the $100',
-      'Prop bet: same deal, priced live for YES and NO',
+      'Side bet: same deal, priced live for YES and NO',
+      '⚡ The last race is for double: $200 a bet and double the payouts, so nobody’s out of it',
       'Your race money can go below $0 — a losing bet always costs you — and it’s added to the Session Leaderboard',
     ],
     tip: 'Bet early: opening odds win money on average, and the last-call odds lose it.',
@@ -197,9 +198,11 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     scoring: [
       '+100 pts to everyone on a team for each of its words it finds',
       '+500 pts to everyone on the winning team',
+      '🔮 +50 pts to you for each word you see the other crew coming for, +25 for calling the clue’s number',
+      '🔥 Read them well (as many right reads as your crew has readers, two at least) and your crew gets one extra guess next turn',
       '🤖 Humans vs Machine: the AI writes its own clue for every turn, kept secret until the end (when the site has an AI connected)',
     ],
-    tip: 'Clue-givers: keep a straight face. Guessers: talk it over out loud before you tap!',
+    tip: 'Not your turn? Call the clue’s number, then secretly tap the word the other crew will turn over next, before any of them points at a card.',
   },
   'bluff-clash': {
     id: 'bluff-clash',
@@ -247,7 +250,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     name: 'Debate Duel',
     emoji: '🎤',
     tagline: 'Argue the room’s hot takes, then argue the switched version',
-    players: '2–8 Players · best with 3+, out loud',
+    players: '3–8 Players · out loud',
     rounds: '1–3 Rounds (~15 min)',
     goal: 'Win the room over arguing for or against someone’s goofy opinion, even after they change a word of it.',
     steps: [
@@ -259,7 +262,7 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
       '+500 pts for everyone on your side at the end, +500 Mic Drop bonus if the whole room (2+) joins you',
       '+100 pts for each person who crosses to your side during your speech, and +100 to everyone who backs the winner',
       '+150 pts when your edit wins the vote, +250 pts Audience Favorite bonus',
-      'With an odd number of players one person debates twice: their second debate counts half. If only two are left, you rate the debate together and both get +100 per star',
+      'With an odd number of players one person debates twice: their second debate counts half. If people leave until only two are left, you finish that debate, rate it together (+100 each per star), and the game ends there',
     ],
     tip: 'Switched? Don’t stop. Act like the new topic was your point all along, and steal a heckle or two for ammunition.',
   },
@@ -321,7 +324,7 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
   'ready-set-bet': [
     { big: 'A horse moves when the dice roll its number', small: 'Watch the TV and cheer them on.' },
     { big: 'Bet live on your phone: win, place or show', small: 'Up to five $100 bets a race.' },
-    { big: 'Bet early: the odds drop as they run', small: 'Betting closes at the red line.' },
+    { big: 'Bet early: the odds drop as they run', small: 'Betting closes at the red line. The last race is for double.' },
   ],
   'spyfall': [
     { big: 'Everyone knows the place. Except the Spy.', small: 'Press and hold your phone to peek.' },
@@ -341,7 +344,7 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
   'clue-crew': [
     { big: 'Two crews race to find their own words', small: '25 words on the board. One of them is the trap.' },
     { big: 'Clue-givers give one word and a number', small: 'Like “OCEAN 3”: three words it links.' },
-    { big: 'Tap your crew’s words. Never the trap!', small: 'Touch the trap and your crew loses.' },
+    { big: 'Tap your crew’s words. Never the trap!', small: 'Not your turn? Secretly call the word they’ll tap next.' },
   ],
   'bluff-clash': [
     { big: 'Here’s a weird but true fact, with a blank', small: 'Like: Ancient Romans used ___ as mouthwash.' },

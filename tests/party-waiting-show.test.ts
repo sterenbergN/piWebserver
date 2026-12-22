@@ -1,5 +1,5 @@
 // Wave 2: every "done / locked in / waiting" phone state in Spyfall, Debate Duel, Clue Crew and
-// Ready Set Bet uses the shared PhoneWaiting screen, and the TV's status dots show avatars.
+// Dice Derby uses the shared PhoneWaiting screen, and the TV's status dots show avatars.
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
 import { createElement } from 'react';
@@ -61,7 +61,7 @@ test('Clue Crew: waiting for the clue-giver uses the shared screen', () => {
   assert.match(phone, /Waiting on Player 2/);
 });
 
-test('Ready Set Bet: closed betting and a full hand of tokens use the shared screen', () => {
+test('Dice Derby: closed betting and a full hand of tokens use the shared screen', () => {
   const s = room('ready-set-bet');
   const closed = renderToStaticMarkup(createElement(ReadySetBetPhone, { pd: { phase: 'RACING', bettingClosed: true, bets: [{ horse: '7', type: 'win', pays: 300 }] }, hd: {}, sendAction: send, players: s.players, meId: 'p0' }));
   assert.match(closed, /class="phone-wait"/);
@@ -71,7 +71,7 @@ test('Ready Set Bet: closed betting and a full hand of tokens use the shared scr
   assert.match(full, /All tokens placed/);
 });
 
-test('Ready Set Bet: the results lead with your own winnings', () => {
+test('Dice Derby: the results lead with your own winnings', () => {
   const html = renderToStaticMarkup(createElement(ReadySetBetPhone, { pd: { phase: 'RACE_RESULTS', net: 250, betResults: [], money: 1250 }, hd: { finishers: ['7', '8', '6'] }, sendAction: send }));
   assert.ok(html.indexOf('+$250') < html.indexOf('Horse 7'), 'your net first, then the podium');
 });

@@ -305,8 +305,8 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {/* ===== BRACKET BATTLES ===== */}
         {state.gameType === 'bracket-battles' && <BracketBattlesHost state={state} secondsLeft={secondsLeft} pct={pct} />}
 
-        {/* ===== READY SET BET ===== */}
-        {state.gameType === 'ready-set-bet' && <ReadySetBetHost state={state} />}
+        {/* ===== DICE DERBY ===== */}
+        {state.gameType === 'ready-set-bet' && <ReadySetBetHost state={state} secondsLeft={secondsLeft} />}
 
         {/* ===== SPYFALL ===== */}
         {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}

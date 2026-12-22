@@ -240,7 +240,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
           />
           <div style={{ textAlign: 'right', flexShrink: 0 }}>
             <div className="player-header-score-label">{pd?.money !== undefined ? 'Money' : 'Score'}</div>
-            <div className="player-header-score">{pd?.money !== undefined ? '$' + myScore : myScore}</div>
+            <div className="player-header-score">{pd?.money !== undefined ? `${myScore < 0 ? '-' : ''}$${Math.abs(myScore)}` : myScore}</div>
           </div>
         </div>
       </div>
@@ -322,7 +322,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {/* ===== BRACKET BATTLES ===== */}
         {state.gameType === 'bracket-battles' && <BracketBattlesPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
 
-        {/* ===== READY SET BET ===== */}
+        {/* ===== DICE DERBY ===== */}
         {state.gameType === 'ready-set-bet' && <ReadySetBetPhone pd={pd} hd={hd} sendAction={sendAction} players={state.players} meId={me.id} />}
 
         {/* ===== SPYFALL ===== */}

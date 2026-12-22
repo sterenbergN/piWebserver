@@ -215,3 +215,138 @@ test('players leaving: a giver mid-clue is replaced, a team that empties loses, 
   assert.ok(left0.length >= 1);
   assert.ok(!big.players[big.gameData.givers[0]].left, 'the crew got a giver who is here');
 });
+
+// ── The waiting crew plays too ───────────────────────────────────────────────
+
+const waiting = (state: GameState) => {
+  const d = state.gameData;
+  const team = (1 - d.turnTeam) as 0 | 1;
+  const giver: string = d.givers[team];
+  return { team, giver, readers: d.teams[team].filter((p: string) => p !== giver) as string[] };
+};
+const tvHtml = (state: GameState) => renderToStaticMarkup(createElement(views.ClueCrewHost, { state: state as any, secondsLeft: 20, pct: 50, sendAction: () => {} }));
+const phoneHtml = (state: GameState, pid: string) => {
+  const pay = playerStream.buildPlayerPayload(state, pid);
+  return renderToStaticMarkup(createElement(views.ClueCrewPhone, { phase: state.phase, pd: pay.data as any, hd: pay.publicData as any, players: state.players as any, meId: pid, isVip: false, sendAction: async () => true, sendHostAction: async () => true }));
+};
+
+test('the waiting crew reads the other one: a right call pays its caller, and nobody sees calls early', async () => {
+  const state = await begun(8);
+  const t = turn(state);
+  const w = waiting(state);
+  await act(state, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 3 });
+  const [a, b, c] = w.readers;
+  const before = Object.fromEntries(state.playerOrder.map((p) => [p, state.players[p].score]));
+  await act(state, a, { type: 'SUBMIT_READ', index: t.ours[0] });
+  await act(state, b, { type: 'SUBMIT_READ', index: t.ours[1] });
+  assert.deepEqual(state.hostData.reads, { in: 2, of: 3, open: true });
+  const word = state.gameData.board[t.ours[0]].word.toUpperCase();
+  assert.ok(phoneHtml(state, a).includes(`<strong>${word}</strong>`));
+  // The TV and everyone else's phone know how many are in, not who called what.
+  assert.ok(!('reads' in state.hostData.picks) && !JSON.stringify(state.hostData).includes(`"${a}":${t.ours[0]}`));
+  for (const pid of state.playerOrder.filter((p) => p !== a)) assert.notEqual(state.playerData[pid].myRead, t.ours[0]);
+
+  // Once somebody points at a card (the TV shows it), it's too late to call it.
+  await act(state, t.guessers[0], { type: 'SUBMIT_PICK', index: t.ours[0] });
+  assert.equal(state.hostData.reads.open, false);
+  await act(state, c, { type: 'SUBMIT_READ', index: t.ours[0] });
+  assert.equal(state.playerData[c].myRead, null);
+  await act(state, t.guessers[1], { type: 'SUBMIT_PICK', index: t.ours[0] });
+  assert.deepEqual(state.hostData.picks[0].readers, [a]);
+  assert.equal(state.players[a].score - before[a], cc.READ_POINTS);
+  assert.equal(state.players[b].score - before[b], 0);
+  assert.match(tvHtml(state), /coming! \+50/);
+  assert.match(phoneHtml(state, a), /You saw .* coming!/);
+
+  // The other call still stands, and comes true on the next card.
+  for (const g of t.guessers.slice(0, 2)) await act(state, g, { type: 'SUBMIT_PICK', index: t.ours[1] });
+  assert.equal(state.players[b].score - before[b], cc.READ_POINTS);
+});
+
+test('nobody who has seen the key can read or call, and neither can the crew that’s guessing', async () => {
+  const state = await begun(8);
+  const t = turn(state);
+  const w = waiting(state);
+  const former = w.giver;
+  await leave(state, former); // replaced at their next turn; until then nobody else has seen it
+  for (const pid of [t.giver, former]) await act(state, pid, { type: 'SUBMIT_NUMBER_CALL', count: 2 });
+  assert.equal(state.hostData.calls.in, 0);
+  await act(state, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 2 });
+  state.gameData.formerGivers = [w.readers[0]];
+  for (const pid of [t.giver, t.guessers[0], former, w.readers[0]]) await act(state, pid, { type: 'SUBMIT_READ', index: t.ours[0] });
+  assert.equal(state.hostData.reads.in, 0);
+  await act(state, w.readers[1], { type: 'SUBMIT_READ', index: 99 });
+  await act(state, w.readers[1], { type: 'SUBMIT_READ', index: cc.PASS });
+  assert.equal(state.hostData.reads.in, 0, 'only a face-down card');
+  // Somebody who leaves takes their read with them.
+  await act(state, w.readers[1], { type: 'SUBMIT_READ', index: t.ours[0] });
+  assert.equal(state.hostData.reads.in, 1);
+  await leave(state, w.readers[1]);
+  assert.equal(state.hostData.reads.in, 0);
+});
+
+test('reading a turn well earns one extra guess on the next clue, never more, and it’s used up', async () => {
+  const state = await begun(4);
+  const t = turn(state);
+  const w = waiting(state);
+  await act(state, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 4 });
+  for (const i of t.ours.slice(0, 3)) {
+    await act(state, w.readers[0], { type: 'SUBMIT_READ', index: i });
+    await act(state, t.guessers[0], { type: 'SUBMIT_PICK', index: i });
+  }
+  await act(state, t.guessers[0], { type: 'SUBMIT_PICK', index: cc.PASS });
+  assert.equal(state.hostData.result.momentum, true);
+  assert.equal(state.hostData.momentum[w.team], 1, 'three right reads are still one extra guess');
+  assert.match(tvHtml(state), /get an extra guess/);
+  await act(state, 'host', { type: 'NEXT_TURN' });
+  await act(state, w.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+  assert.equal(state.hostData.guessesLeft, 3, 'one, the bonus, and the one they earned');
+  assert.equal(state.hostData.momentum[w.team], 0);
+  // One right read isn't a pattern.
+  const next = turn(state);
+  await act(state, waiting(state).readers[0], { type: 'SUBMIT_READ', index: next.ours[0] });
+  await act(state, next.guessers[0], { type: 'SUBMIT_PICK', index: next.ours[0] });
+  await act(state, next.guessers[0], { type: 'SUBMIT_PICK', index: cc.PASS });
+  assert.equal(state.hostData.result.momentum, false);
+});
+
+test('while a clue is on its way everyone else calls its number, and the right calls show with the clue', async () => {
+  const state = await begun(6);
+  const t = turn(state);
+  const w = waiting(state);
+  await act(state, t.guessers[0], { type: 'SUBMIT_NUMBER_CALL', count: 4 });
+  await act(state, w.readers[0], { type: 'SUBMIT_NUMBER_CALL', count: 2 });
+  await act(state, w.readers[1], { type: 'SUBMIT_NUMBER_CALL', count: 9 });
+  assert.deepEqual(state.hostData.calls, { in: 2, of: 4 });
+  assert.match(tvHtml(state), /2 of 4/);
+  assert.match(phoneHtml(state, w.readers[0]), /How many words will the clue be for/);
+  await act(state, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 5 });
+  assert.deepEqual(state.hostData.called, [t.guessers[0]], '4 stands for four or more');
+  assert.equal(state.players[t.guessers[0]].score, cc.CALL_POINTS);
+  assert.equal(state.players[w.readers[0]].score, 0);
+  assert.match(phoneHtml(state, t.guessers[0]), /You called the 5/);
+});
+
+test('the waiting clue-giver gets a clue box early; it sends nothing and shows nobody', async () => {
+  const state = await begun(6);
+  const w = waiting(state);
+  const html = phoneHtml(state, w.giver);
+  assert.match(html, /You’re next/);
+  assert.match(html, /Your one-word clue/);
+  assert.doesNotMatch(html, /Give clue/);
+  await act(state, w.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+  assert.equal(state.phase, 'CLUE', 'and it can’t be given on the other crew’s turn');
+});
+
+test('every phone has something on it in every phase, at 4 and at 16', async () => {
+  for (const n of [4, 16]) {
+    const state = await begun(n);
+    const all = () => { for (const pid of state.playerOrder) assert.ok(phoneHtml(state, pid).length > 500, `${state.phase} ${pid}`); assert.ok(tvHtml(state).length > 500); };
+    all();
+    const t = turn(state);
+    await act(state, t.giver, { type: 'SUBMIT_CLUE', clue: 'qwfp', count: 1 });
+    all();
+    await act(state, 'host', { type: 'END_GUESSING' });
+    all();
+  }
+});
