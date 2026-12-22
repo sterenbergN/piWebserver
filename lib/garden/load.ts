@@ -69,16 +69,16 @@ async function readAll(sources: [GardenKind, () => Promise<Iterable<DateKey>>][]
 const readOwn = (userId: string, today: DateKey, timeZone: string) =>
   readAll((Object.keys(OWN) as GardenKind[]).map((kind) => [kind, () => OWN[kind]!(userId, today, timeZone)]));
 
-const choreDays = async (household: Household, today: DateKey, by?: string) =>
+const choreDays = async (household: Pick<Household, 'id'>, today: DateKey, by?: string) =>
   (await choresOf(household.id, today)).log.filter((e) => !e.skipped && (!by || e.by === by)).map((e) => e.date);
 
-const readShared = (household: Household | null, userId: string, today: DateKey) => readAll([
+const readShared = (household: Pick<Household, 'id'> | null, userId: string, today: DateKey) => readAll([
   ...(household ? [['chores', () => choreDays(household, today)] as [GardenKind, () => Promise<DateKey[]>]] : []),
   ['meals', async () => (await loadCooked({ householdId: household?.id ?? null, userId }, today)).map((m) => m.on)],
 ]);
 
 /** The household's garden: only totals per kind come out of it. */
-export async function loadHouseholdAreas(household: Household, { today, timeZone }: { today: DateKey; timeZone: string }) {
+export async function loadHouseholdAreas(household: Pick<Household, 'id' | 'members'>, { today, timeZone }: { today: DateKey; timeZone: string }) {
   const read = await Promise.all([...household.members.filter(isId).map((id) => readOwn(id, today, timeZone)), readShared(household, household.members[0] ?? '', today)]);
   const failed = GARDEN_KINDS.filter((kind) => read.some((r) => r.failed.includes(kind)));
   // A sum with someone missing would look like the garden had shrunk.

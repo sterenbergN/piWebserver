@@ -44,7 +44,7 @@ test('create, list and restore a backup round trip', async () => {
     await fs.mkdir('.data/ai', { recursive: true });
     await fs.writeFile('.data/ai/settings.json', '{"apiKey":"sk-secret"}');
     // Nor do the phones' push addresses, the push keys or anyone's private calendar address.
-    const secrets = ['.data/push/keys.json', '.data/push/users/u1.json', '.data/calendar/u1.json'];
+    const secrets = ['.data/push/keys.json', '.data/push/users/u1.json', '.data/calendar/u1.json', '.data/wall/h1.json'];
     for (const file of secrets) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, '{}'); }
     await fs.writeFile('public/uploads/gallery/albums.json', '[]');
     await fs.writeFile('public/uploads/gallery/photo.jpg', 'jpeg');
