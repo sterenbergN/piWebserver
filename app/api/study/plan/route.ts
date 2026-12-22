@@ -3,12 +3,13 @@ import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { clampToday } from '@/lib/daily/store';
 import { tickLinkedHabits } from '@/lib/habits/sync';
-import { CalendarError, fetchCalendar, isGoogleIcalUrl, readCalendarUrl, readIcsText, removeCalendarUrl, saveCalendarUrl, STALE_MS } from '@/lib/study/calendar';
+import { CalendarError, fetchCalendar, isGoogleIcalUrl, readCalendarUrl, readIcsText, removeCalendarUrl, saveCalendarUrl } from '@/lib/study/calendar';
 import {
   acceptEvent, addDeadline, addSyllabus, addTask, eat, editDeadline, editTask, ignoreEvent, noteClean, parseSyllabusReply, PlanInputError, removeDeadline, removeTask,
   saveSettings, setDayOff, spreadPile, syncCalendar, uneat, type PlanData,
 } from '@/lib/study/plan';
-import { readPlan, readProgress, readTests, updatePlan } from '@/lib/study/store';
+import { planAnswer } from '@/lib/study/plan-answer';
+import { readPlan, readProgress, updatePlan } from '@/lib/study/store';
 import { dueMisses } from '@/lib/study/study';
 
 // The signed-in account's planner. The browser works out the plate and warnings
@@ -19,17 +20,7 @@ const PRIVATE = { 'Cache-Control': 'no-store, private' };
 const newId = () => crypto.randomBytes(9).toString('base64url');
 
 async function answer(userId: string, today: string, extra: Record<string, unknown> = {}) {
-  const [plan, progress, tests] = await Promise.all([readPlan(userId), readProgress(userId), readTests(userId)]);
-  const fetched = plan.calendar.lastFetchedAt ? Date.parse(plan.calendar.lastFetchedAt) : 0;
-  return NextResponse.json({
-    success: true,
-    plan,
-    reviewsDue: dueMisses(progress, today).length,
-    reviewedToday: progress.reviewDays.includes(today),
-    tests: tests.tests.map((t) => ({ id: t.id, title: t.title, course: t.course })),
-    calendarStale: plan.calendar.connected && plan.calendar.source === 'url' && Date.now() - fetched > STALE_MS,
-    ...extra,
-  }, { headers: PRIVATE });
+  return NextResponse.json({ success: true, ...(await planAnswer(userId, today)), ...extra }, { headers: PRIVATE });
 }
 
 export async function GET(request: Request) {

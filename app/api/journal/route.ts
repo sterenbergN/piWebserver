@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import crypto from 'crypto';
-import path from 'path';
-import { readJson, updateJson } from '@/lib/json-store';
+import { updateJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { addDays, isDateKey } from '@/lib/habits/dates';
 import { tickLinkedHabits } from '@/lib/habits/sync';
 import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, saveEntry, searchEntries, summarize, updateTalk, type JournalData, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
+import { journalFile, readJournal } from '@/lib/journal/store';
 
 // The private journal of the signed-in account, one file per user in
 // .data/journal (kept by backups). Every request reads or writes only the
@@ -13,11 +13,6 @@ import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal
 // ever kept on the device.
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
-
-function journalFile(userId: string) {
-  if (!/^[\w-]{1,64}$/.test(userId)) throw new ApiError(400, 'Invalid account');
-  return path.join(process.cwd(), '.data', 'journal', `${userId}.json`);
-}
 
 /** The user's local day as their browser reports it, if it's within a day of the server's. */
 function userToday(value: unknown) {
@@ -35,7 +30,7 @@ export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const params = new URL(request.url).searchParams;
-    const data = normalizeJournal(await readJson(journalFile(userId), emptyJournal()));
+    const data = await readJournal(userId);
 
     const date = params.get('date');
     if (date !== null) {

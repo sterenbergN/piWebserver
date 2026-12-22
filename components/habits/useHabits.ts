@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { addDays, localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
 import { applyHabitAction, EDIT_WINDOW_DAYS, emptyHabitsData, HabitInputError, isActive, normalizeHabitsData, type HabitAction, type HabitLink, type HabitsData } from '@/lib/habits/habits';
 import { readDeviceAttempts } from '@/components/daily/useDaily';
+import { firstFetch } from '@/components/today/first-load';
+import { useCatchUpDue } from './catchUp';
 
 /** `account`: saved to the signed-in account. `device`: signed out, saved in this browser. */
 export type HabitsMode = 'loading' | 'account' | 'device' | 'error';
@@ -52,7 +54,7 @@ export function useHabits() {
     const day = localToday();
     setToday(day);
     try {
-      const res = await fetch(`/api/habits?today=${day}`, { cache: 'no-store' });
+      const res = await firstFetch('habits', `/api/habits?today=${day}`);
       if (res.status === 401) {
         modeRef.current = 'device';
         setMode('device');
@@ -121,8 +123,9 @@ export function useHabits() {
   // Linked habits tick themselves off. The server does it as each thing is saved
   // (tickLinkedHabits); this catches up the past week for a link made since, or a tick that was missed.
   const linksKey = data.habits.filter((h) => isActive(h) && h.link).map((h) => `${h.id}:${h.link}`).join(',');
+  const catchUp = useCatchUpDue(mode === 'account', today, linksKey);
   useEffect(() => {
-    if (mode !== 'account' && mode !== 'device') return;
+    if (mode !== 'device' && !catchUp) return;
     const links = new Set(dataRef.current.habits.filter((h) => isActive(h) && h.link).map((h) => h.link as HabitLink));
     if (!links.size) return;
     let cancelled = false;
@@ -187,7 +190,7 @@ export function useHabits() {
         .catch(() => { /* try again next visit */ });
     }
     return () => { cancelled = true; };
-  }, [mode, today, linksKey, dispatch]);
+  }, [mode, today, linksKey, dispatch, catchUp]);
 
   const importDevice = useCallback(() => {
     if (!deviceData) return;

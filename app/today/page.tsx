@@ -6,25 +6,26 @@ import HabitCard from '@/components/habits/HabitCard';
 import ChoreCard from '@/components/chores/ChoreCard';
 import { useChores } from '@/components/chores/useChores';
 import { useHabits } from '@/components/habits/useHabits';
-import { deviceProgress, readDeviceAttempts } from '@/components/daily/useDaily';
 import { notesLinks, useTiedPages } from '@/components/daily/notes-links';
 import WorkInNotes from '@/components/daily/WorkInNotes';
 import { isActive } from '@/lib/habits/habits';
 import { freezeState, habitMeta, habitXp, isDueOn, isWeekly, plantState } from '@/lib/habits/stats';
 import { Plant } from '@/components/habits/Garden';
 import { habitColor } from '@/components/habits/HabitCard';
-import { localDayOf, localToday, type DateKey } from '@/lib/habits/dates';
+import type { DateKey } from '@/lib/habits/dates';
 import type { Habit, HabitLog } from '@/lib/habits/habits';
 import type { Chore, ChoresData } from '@/lib/chores/chores';
 import { levelOf, noXp } from '@/lib/progress/sources';
-import { xpElsewhere } from '@/components/progress/otherXp';
+import { loadProgress, loadQuestion, loadWorkout, loadXp } from '@/components/today/cards';
+import { summaryHasAccount, summaryPart, useSummaryVisit } from '@/components/today/first-load';
 import LevelInfo from '@/components/progress/LevelInfo';
 import ExamHelpBanner from '@/components/study/ExamHelpBanner';
 import { isOpen as choreOpen, latestEntry } from '@/lib/chores/chores';
 import { byUrgency, choreXp, chorePlant, dueStatus } from '@/lib/chores/stats';
-import { formatRelativeDay, trainingStreak } from '@/lib/workout/session-insights';
-import type { PublicDay, QuestionStatus } from '@/lib/daily/grade';
+import { formatRelativeDay } from '@/lib/workout/session-insights';
+import type { QuestionStatus } from '@/lib/daily/grade';
 import { TRACK_LABEL } from '@/lib/daily/types';
+import type { ProgressCardData, QuestionCardData, WorkoutCardData } from '@/lib/today-cards';
 import { readTodayHidden, type TodayCard } from '@/lib/today-prefs';
 import { dayProgress, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { CoffeeCard, JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
@@ -34,10 +35,13 @@ import '../study/study.css';
 import '../study/plan.css';
 import './today.css';
 
-type QuestionState = { day: PublicDay | null; status: QuestionStatus | null; streak: number; doneToday: boolean; xp: number; weeks?: { week: string; xp: number }[] };
-type WorkoutState = { today: boolean; thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
-
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
+
+/** "today", "3 days ago", or a date as it's written. */
+function when(at: string) {
+  const said = formatRelativeDay(at);
+  return /^(Today|Yesterday|\d+ days ago)$/.test(said) ? said.toLowerCase() : said;
+}
 
 function greeting(now = new Date()) {
   const h = now.getHours();
@@ -50,9 +54,20 @@ export default function TodayPage() {
   const { data, today } = h;
   const ch = useChores();
   const me = ch.household?.me ?? null;
-  const signedIn = h.mode === 'account';
-  const [question, setQuestion] = useState<QuestionState | null>(null);
-  const [workout, setWorkout] = useState<WorkoutState | null>(null);
+  // The page's first answer says there's an account even when the habits in it couldn't be
+  // read, so that costs the Habits card and not the page.
+  const [account, setAccount] = useState(false);
+  useSummaryVisit();
+  useEffect(() => {
+    let cancelled = false;
+    void summaryHasAccount().then((yes) => { if (!cancelled && yes) setAccount(true); });
+    return () => { cancelled = true; };
+  }, []);
+  const signedIn = h.mode === 'account' || (account && h.mode !== 'device');
+  /** Undefined while they load; null when there's no question, or no telling how it stands. */
+  const [question, setQuestion] = useState<QuestionCardData | null | undefined>(undefined);
+  const [standing, setStanding] = useState<ProgressCardData | null | undefined>(undefined);
+  const [workout, setWorkout] = useState<WorkoutCardData | null>(null);
   /** The level panel, opened from the level badge (or /today#level). */
   const [showLevel, setShowLevel] = useState(false);
   const [journalWritten, setJournalWritten] = useState(false);
@@ -67,8 +82,8 @@ export default function TodayPage() {
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    fetch('/api/today', { cache: 'no-store' }).then((r) => r.json())
-      .then((body) => { if (!cancelled) setSavedHidden(readTodayHidden(body.hidden)); })
+    summaryPart('hidden').then(async (part) => part?.cards ?? readTodayHidden((await fetch('/api/today', { cache: 'no-store' }).then((r) => r.json())).hidden))
+      .then((cards) => { if (!cancelled) setSavedHidden(cards); })
       .catch(() => { if (!cancelled) setSavedHidden([]); });
     return () => { cancelled = true; };
   }, [signedIn]);
@@ -91,51 +106,41 @@ export default function TodayPage() {
     }
   };
 
-  // Today's question, and how the question streak stands.
+  // Today's question, and how the question streak stands. On a hidden card the question isn't
+  // read; how the streak stands still counts toward the level.
+  const known = signedIn || h.mode === 'device';
+  const wantsQuestion = known && showQuestion;
   useEffect(() => {
-    if (h.mode !== 'account' && h.mode !== 'device') return;
+    if (!wantsQuestion) return;
     let cancelled = false;
-    (async () => {
-      try {
-        const body = await fetch(`/api/daily?today=${today}`, { cache: 'no-store' }).then((r) => r.json());
-        const day: PublicDay | null = body.day ?? null;
-        let status: QuestionStatus | null = day ? body.answered?.[day.core.id]?.status ?? null : null;
-        let progress: Pick<QuestionState, 'streak' | 'doneToday' | 'xp' | 'weeks'> = { streak: 0, doneToday: false, xp: 0 };
-        if (body.signedIn) {
-          const p = await fetch(`/api/daily/progress?today=${today}`, { cache: 'no-store' }).then((r) => r.json());
-          if (p.success) progress = { streak: p.stats.streak.current, doneToday: p.stats.streak.doneToday, xp: p.stats.total.xp, weeks: p.stats.weeks };
-        } else {
-          const p = deviceProgress(today);
-          progress = { streak: p.stats.streak.current, doneToday: p.stats.streak.doneToday, xp: p.stats.total.xp, weeks: p.stats.weeks };
-          if (day) status = readDeviceAttempts().find((a) => a.questionId === day.core.id)?.result.status ?? null;
-        }
-        if (!cancelled) setQuestion({ day, status, ...progress });
-      } catch {
-        if (!cancelled) setQuestion({ day: null, status: null, streak: 0, doneToday: false, xp: 0 });
-      }
-    })();
+    loadQuestion(today).catch(() => null).then((card) => { if (!cancelled) setQuestion(card); });
     return () => { cancelled = true; };
-  }, [h.mode, today]);
+  }, [wantsQuestion, today]);
+  useEffect(() => {
+    if (!known) return;
+    let cancelled = false;
+    loadProgress(today, signedIn).catch(() => null).then((p) => { if (!cancelled) setStanding(p); });
+    return () => { cancelled = true; };
+  }, [known, signedIn, today]);
 
   // Workouts (signed in only; signed out the tracker is a demo).
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    fetch('/api/workout/history', { cache: 'no-store' }).then((r) => r.json()).then((body) => {
-      if (cancelled || !Array.isArray(body.history)) return;
-      const streak = trainingStreak(body.history);
-      const last = [...body.history].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
-      const now = localToday();
-      setWorkout({ today: body.history.some((w: { timestamp?: string }) => localDayOf(w.timestamp ?? '') === now), thisWeek: streak.workoutsThisWeek, weekStreak: streak.weekStreak, last: last ? { name: last.name || 'Workout', when: formatRelativeDay(last.timestamp) } : null });
-    }).catch(() => { /* the card just stays empty */ });
+    loadWorkout().then((w) => { if (!cancelled && w) setWorkout(w); }).catch(() => { /* the card just stays empty */ });
     return () => { cancelled = true; };
   }, [signedIn]);
 
   const [otherXp, setOtherXp] = useState(noXp);
-  useEffect(() => { if (signedIn) xpElsewhere('questions', 'habits', 'chores').then(setOtherXp); }, [signedIn]);
+  useEffect(() => {
+    if (!signedIn) return;
+    let cancelled = false;
+    loadXp(true, 'questions', 'habits', 'chores').then((xp) => { if (!cancelled) setOtherXp(xp); }).catch(() => { /* the level goes by what's here */ });
+    return () => { cancelled = true; };
+  }, [signedIn]);
 
   const frozen = useMemo(() => freezeState(data, today).frozen, [data, today]);
-  const xpSources = { ...otherXp, questions: question?.xp ?? 0, habits: habitXp(data, today), chores: choreXp(ch.data, me) };
+  const xpSources = { ...otherXp, questions: standing?.xp ?? 0, habits: habitXp(data, today), chores: choreXp(ch.data, me) };
   const level = levelOf(xpSources);
   // Chores due in the next week, overdue first (yours or anyone's), plus chores completed today.
   const openChores = ch.data.chores.filter(choreOpen);
@@ -161,7 +166,8 @@ export default function TodayPage() {
   const dateText = new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
   // A hidden question doesn't count toward the day. Its XP still counts toward her level.
-  const core = showQuestion ? question?.day?.core : undefined;
+  const core = (showQuestion && question) || undefined;
+  const streak = standing?.streak ?? 0;
   // Today's question's page in Notes, if it's been made.
   const tied = useTiedPages(core ? [core.id] : [], signedIn);
 
@@ -170,7 +176,7 @@ export default function TodayPage() {
   const pendingDueToday = dueChores.filter((x) => ['overdue', 'today'].includes(dueStatus(x, today).status)).length;
   const choresDoneToday = doneTodayChores.length;
   const { total: dayTotal, done: dayDone, left: dayLeft } = dayProgress({
-    question: core ? { done: !!question?.status } : null,
+    question: core ? { done: !!core.status } : null,
     habits: { due: daily.length, done: doneDaily },
     chores: { pending: pendingDueToday, done: choresDoneToday },
     journal: signedIn ? { done: journalWritten } : null,
@@ -211,7 +217,7 @@ export default function TodayPage() {
       )}
 
       {showLevel && h.mode !== 'loading' && h.mode !== 'error' && (
-        <LevelInfo sources={xpSources} weeks={question?.weeks} onClose={() => setShowLevel(false)} />
+        <LevelInfo sources={xpSources} weeks={standing?.weeks} onClose={() => setShowLevel(false)} />
       )}
 
       {signedIn && <ExamHelpBanner />}
@@ -224,7 +230,7 @@ export default function TodayPage() {
       )}
       {ch.error && <div className="hb-banner is-error" role="alert"><span>{ch.error}</span><button type="button" className="hb-small-btn" onClick={ch.clearError}>OK</button></div>}
       {h.error && <div className="hb-banner is-error" role="alert"><span>{h.error}</span><button type="button" className="hb-small-btn" onClick={h.clearError}>OK</button></div>}
-      {h.mode === 'error' && <div className="hb-banner is-error"><span>Couldn’t load your day.</span><button type="button" className="hb-small-btn" onClick={h.reload}>Try again</button></div>}
+      {h.mode === 'error' && <div className="hb-banner is-error"><span>{signedIn ? 'Couldn’t load your habits.' : 'Couldn’t load your day.'}</span><button type="button" className="hb-small-btn" onClick={h.reload}>Try again</button></div>}
 
       {/* Two columns that stack on their own, so a long habit list leaves no gap beside it. */}
       <div className="td-grid">
@@ -234,9 +240,9 @@ export default function TodayPage() {
             <section className={`td-card td-question${core ? ` is-${core.track}` : ''}`}>
               <div className="td-card-head">
                 <h2><span aria-hidden>🧠</span> Today’s question</h2>
-                {question && <span className="td-chip">🔥 {question.streak} day{question.streak === 1 ? '' : 's'}</span>}
+                {standing !== undefined && <span className="td-chip">🔥 {streak} day{streak === 1 ? '' : 's'}</span>}
               </div>
-              {!question ? <p className="hb-hint">Loading…</p> : !core ? (
+              {question === undefined ? <p className="hb-hint">Loading…</p> : !core ? (
                 <>
                   <p className="hb-hint">No question today yet.</p>
                   <Link className="btn btn-secondary" href="/daily#archive">Try one from the archive</Link>
@@ -244,21 +250,21 @@ export default function TodayPage() {
               ) : (
                 <>
                   <p className="td-eyebrow">
-                    {question.day?.boss ? '👹 Boss problem · ' : ''}{TRACK_LABEL[core.track]} · {core.topic} · difficulty {core.difficulty}
+                    {core.boss ? '👹 Boss problem · ' : ''}{TRACK_LABEL[core.track]} · {core.topic} · difficulty {core.difficulty}
                   </p>
                   <h3 className="td-question-title">{core.title}</h3>
-                  {question.status ? (
+                  {core.status ? (
                     <>
-                      <p className="td-status">{STATUS[question.status]}{question.doneToday ? ' · streak kept' : ''}</p>
-                      <Link className="btn btn-secondary" href="/daily">See the solution{question.day && question.day.bonus.length ? ` and ${question.day.bonus.length} bonus` : ''}</Link>
+                      <p className="td-status">{STATUS[core.status]}{standing?.doneToday ? ' · streak kept' : ''}</p>
+                      <Link className="btn btn-secondary" href="/daily">See the solution{core.bonus ? ` and ${core.bonus} bonus` : ''}</Link>
                     </>
                   ) : (
                     <>
-                      <p className="hb-hint">{question.streak ? `Answer it to make it ${question.streak + 1} days in a row.` : 'Answer it to start a streak.'}</p>
+                      <p className="hb-hint">{streak ? `Answer it to make it ${streak + 1} days in a row.` : 'Answer it to start a streak.'}</p>
                       <Link className="btn btn-primary" href="/daily">Answer it</Link>
                     </>
                   )}
-                  {signedIn && question.day && <WorkInNotes className="dq-notes td-notes" question={core.id} date={question.day.date} pages={notesLinks(core, question.day.date, tied).pages} signedIn />}
+                  {signedIn && <WorkInNotes className="dq-notes td-notes" question={core.id} date={core.date} pages={notesLinks(core, core.date, tied).pages} signedIn />}
                 </>
               )}
             </section>
@@ -292,7 +298,7 @@ export default function TodayPage() {
             ) : !workout ? <p className="hb-hint">Loading…</p> : (
               <>
                 <p className="td-status">
-                  {workout.last ? <>Last: <strong>{workout.last.name}</strong>, {/^(Today|Yesterday|\d+ days ago)$/.test(workout.last.when) ? workout.last.when.toLowerCase() : workout.last.when}</> : 'No workouts logged yet.'}
+                  {workout.last ? <>Last: <strong>{workout.last.name}</strong>, {when(workout.last.at)}</> : 'No workouts logged yet.'}
                 </p>
                 {workout.weekStreak > 0 && <p className="hb-hint">🔥 {workout.weekStreak}-week streak</p>}
                 <Link className="btn btn-primary" href="/workout">{workout.thisWeek ? 'Start another workout' : 'Start a workout'}</Link>
@@ -307,7 +313,7 @@ export default function TodayPage() {
               <h2><span aria-hidden>✅</span> Habits</h2>
               {daily.length > 0 && <span className={`td-chip${doneDaily === daily.length ? ' is-done' : ''}`}>{doneDaily} of {daily.length} done</span>}
             </div>
-            {h.mode === 'loading' ? <p className="hb-hint">Loading…</p> : habits.length === 0 ? (
+            {h.mode === 'loading' ? <p className="hb-hint">Loading…</p> : h.mode === 'error' ? <p className="hb-hint">Couldn’t load your habits.</p> : habits.length === 0 ? (
               <>
                 <p className="hb-hint">{data.habits.some(isActive) ? 'Nothing due today. Enjoy it.' : 'No habits yet. Start with one small one.'}</p>
                 <Link className="btn btn-secondary" href="/habits">{data.habits.some(isActive) ? 'Open habits' : 'Pick a habit'}</Link>
@@ -325,7 +331,7 @@ export default function TodayPage() {
             )}
           </section>
 
-          <KitchenCard today={today} signedIn={signedIn} />
+          <KitchenCard today={today} signedIn={signedIn} known={known || h.mode === 'error'} />
 
           {/* Chores */}
           <section className="td-card td-chores">
@@ -337,7 +343,7 @@ export default function TodayPage() {
                 </span>
               )}
             </div>
-            {ch.mode === 'loading' ? <p className="hb-hint">Loading…</p> : openChores.length === 0 && choresDoneToday === 0 ? (
+            {ch.mode === 'loading' ? <p className="hb-hint">Loading…</p> : ch.mode === 'error' ? <p className="hb-hint">Couldn’t load your chores. <Link className="td-inline" href="/chores">Open Chores</Link></p> : openChores.length === 0 && choresDoneToday === 0 ? (
               <>
                 <p className="hb-hint">Keep track of vacuuming, the bathroom, the vet, and share the list with your household.</p>
                 <Link className="btn btn-secondary" href="/chores">Set up chores</Link>

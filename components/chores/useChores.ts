@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { localToday, type DateKey } from '@/lib/habits/dates';
 import { CHORES_CHANGED, KITCHEN_CHANGED } from '@/lib/recipes/events';
 import { applyChoreAction, ChoreInputError, emptyChoresData, normalizeChoresData, type ChoreAction, type ChoresData } from '@/lib/chores/chores';
+import { firstFetch } from '@/components/today/first-load';
 
 /** `account`: the signed-in household's list. `device`: signed out, saved in this browser. */
 export type ChoresMode = 'loading' | 'account' | 'device' | 'error';
@@ -59,7 +60,7 @@ export function useChores() {
     const day = localToday();
     setToday(day);
     try {
-      const res = await fetch(`/api/chores?today=${day}`, { cache: 'no-store' });
+      const res = await firstFetch('chores', `/api/chores?today=${day}`);
       if (res.status === 401) {
         modeRef.current = 'device';
         setMode('device');

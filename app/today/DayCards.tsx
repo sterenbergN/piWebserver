@@ -9,8 +9,8 @@ import { plateView } from '@/lib/study/plan';
 import { skillsDay, studyDay, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { useKitchen } from '../recipes/useKitchen';
 import { localToday, type DateKey } from '@/lib/habits/dates';
-import { markdownToPlain, MOODS, promptFor, wordCount, writingStreak, type JournalEntry, type JournalSummary, type Mood } from '@/lib/journal/journal';
-import { booksInProgress, progressText, readingState, type BookMeta, type Progress } from '@/lib/reader/items';
+import { markdownToPlain, MOODS, promptFor, wordCount, type JournalSummary, type Mood } from '@/lib/journal/journal';
+import { progressText, type BookMeta, type Progress } from '@/lib/reader/items';
 import { groceriesLeft, mealsToday, missingIngredients, recipesFor } from '@/lib/recipes/kitchen';
 import type { Recipe } from '@/lib/recipes/recipes';
 import type { BoardSummary } from '@/lib/skills/model';
@@ -18,7 +18,11 @@ import { REVIEW_DAY_ANSWERS } from '@/lib/skills/xp';
 import QuickNotesList, { QuickNoteInput } from '@/components/quick-notes/QuickNotesList';
 import { useQuickNotes } from '@/components/quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
-import { beanLabel, methodInfo, normalizeCoffee, type CoffeeData } from '@/lib/coffee/model';
+import { normalizeCoffee } from '@/lib/coffee/model';
+import { journalCard, readerCard, skillsCard, type JournalCardData, type ReaderCardData, type SkillsCardData } from '@/lib/today-cards';
+import { coffeeCard, type CoffeeCardData } from '@/lib/today-coffee';
+import { covers, mealIdea, type CardRecipes } from '@/lib/today-kitchen';
+import { sharedJson, summaryPart } from '@/components/today/first-load';
 import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 
 const MOOD_NAMES = ['Rough', 'Meh', 'Okay', 'Good', 'Great'];
@@ -41,24 +45,22 @@ export function StudyCard({ onDay }: { onDay: (day: StudyDay | null) => void }) 
  * and the one next step that would help most. Out of the way until there's a subject.
  */
 export function SkillsCard({ onDay }: { onDay: (day: SkillsDay | null) => void }) {
-  const [board, setBoard] = useState<BoardSummary | null>(null);
+  const [board, setBoard] = useState<SkillsCardData | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch(`/api/skills?today=${localToday()}`, { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => { if (!cancelled && body?.success) setBoard(body.board); })
-      .catch(() => {});
+    void (async () => {
+      const part = await summaryPart('skills') ?? await sharedJson<{ board: BoardSummary }>(`/api/skills?today=${localToday()}`).then((body) => body && skillsCard(body.board));
+      if (!cancelled && part) setBoard(part);
+    })().catch(() => {});
     return () => { cancelled = true; };
   }, []);
   // Tells the page how today's review stands, so it counts toward the day.
-  useEffect(() => { if (board) onDay(board.subjects.length ? skillsDay(board, REVIEW_DAY_ANSWERS) : null); }, [board, onDay]);
+  useEffect(() => { if (board) onDay(board.subjects ? skillsDay(board, REVIEW_DAY_ANSWERS) : null); }, [board, onDay]);
 
-  if (!board || !board.subjects.length) return null;
+  if (!board || !board.subjects) return null;
   const done = !!skillsDay(board, REVIEW_DAY_ANSWERS)?.done;
-  const step = board.nextSteps.find((s) => s.kind !== 'review');
-  const fading = board.subjects.reduce((n, s) => n + s.fading.length, 0);
-  const sme = board.subjects.filter((s) => s.sme).length;
+  const { step, fading, sme } = board;
 
   return (
     <section className="td-card td-skills">
@@ -113,36 +115,33 @@ function brewWhen(at: string, now: Date): string {
 
 /** The last brew and a way to log the next. Out of the way for anyone who doesn't use the coffee log. */
 export function CoffeeCard({ signedIn }: { signedIn: boolean }) {
-  const [data, setData] = useState<CoffeeData | null>(null);
+  const [data, setData] = useState<CoffeeCardData | null>(null);
   const [now, setNow] = useState<Date | null>(null);
 
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    fetch('/api/coffee', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => { if (!cancelled && body?.success) { setData(normalizeCoffee(body.data)); setNow(new Date()); } })
-      .catch(() => {});
+    void (async () => {
+      const part = await summaryPart('coffee') ?? await sharedJson<{ data: unknown }>('/api/coffee').then((body) => body && coffeeCard(normalizeCoffee(body.data)));
+      if (!cancelled && part) { setData(part); setNow(new Date()); }
+    })().catch(() => {});
     return () => { cancelled = true; };
   }, [signedIn]);
 
   if (!signedIn || !data || !now) return null;
-  if (!data.brews.length && !data.beans.length && !data.equipment.length) return null;
-  const last = data.brews[0];
-  const method = last ? methodInfo(last.method, data.methods) : null;
-  const bean = last?.beanId ? data.beans.find((b) => b.id === last.beanId) : undefined;
-  const week = data.brews.filter((b) => now.getTime() - new Date(b.at).getTime() < 7 * 86_400_000).length;
+  if (!data.used) return null;
+  const { last, week } = data;
 
   return (
     <section className="td-card td-coffee">
       <div className="td-card-head">
         <h2><span aria-hidden>☕</span> Coffee</h2>
-        {data.brews.length > 0 && <span className="td-chip">{week} this week</span>}
+        {data.brews > 0 && <span className="td-chip">{week} this week</span>}
       </div>
-      {last && method ? (
+      {last ? (
         <p className="hb-hint">
-          Last: <span aria-hidden>{method.icon}</span> {method.short}
-          {bean ? ` · ${beanLabel(bean)}` : ''}
+          Last: <span aria-hidden>{last.icon}</span> {last.short}
+          {last.bean ? ` · ${last.bean}` : ''}
           {last.rating ? ` · ★ ${last.rating}` : ''}
           {brewWhen(last.at, now) ? ` · ${brewWhen(last.at, now)}` : ''}
         </p>
@@ -175,28 +174,26 @@ export function QuickNotesCard() {
 
 /** What you're reading, a tap from where you left off. */
 export function ReaderCard() {
-  const [shelf, setShelf] = useState<{ books: BookMeta[]; progress: Record<string, Progress> } | null>(null);
+  const [shelf, setShelf] = useState<ReaderCardData | null>(null);
 
   useEffect(() => {
     let cancelled = false;
-    fetch('/api/reader', { cache: 'no-store' })
-      .then((res) => (res.ok ? res.json() : null))
-      .then((body) => { if (!cancelled && body?.success) setShelf({ books: body.books, progress: body.progress }); })
-      .catch(() => {});
+    void (async () => {
+      const part = await summaryPart('reader') ?? await sharedJson<{ books: BookMeta[]; progress: Record<string, Progress> }>('/api/reader').then((body) => body && readerCard(body.books, body.progress));
+      if (!cancelled && part) setShelf(part);
+    })().catch(() => {});
     return () => { cancelled = true; };
   }, []);
 
   if (!shelf) return null;
-  const reading = booksInProgress(shelf.books, shelf.progress);
-  const finished = shelf.books.filter((book) => readingState(shelf.progress[book.id]) === 'finished').length;
-  const current = reading[0];
-  const place = current && shelf.progress[current.id];
+  const { reading, finished } = shelf;
+  const { book: current, place } = shelf.current ?? {};
 
   return (
     <section className="td-card td-reader">
       <div className="td-card-head">
         <h2><span aria-hidden>📖</span> Reading</h2>
-        {shelf.books.length > 0 && <span className="td-chip">{reading.length} on the go{finished ? ` · ${finished} finished` : ''}</span>}
+        {shelf.books > 0 && <span className="td-chip">{reading} on the go{finished ? ` · ${finished} finished` : ''}</span>}
       </div>
       {current && place ? (
         <>
@@ -208,31 +205,30 @@ export function ReaderCard() {
               <span className="td-reader-bar"><span style={{ width: `${Math.round(place.pct * 100)}%` }} /></span>
             </span>
           </Link>
-          <Link className="td-more" href="/reader">{reading.length > 1 ? `${reading.length - 1} more on the go →` : 'All your books →'}</Link>
+          <Link className="td-more" href="/reader">{reading > 1 ? `${reading - 1} more on the go →` : 'All your books →'}</Link>
         </>
       ) : (
         <>
-          <p className="hb-hint">{shelf.books.length ? 'Nothing on the go. Pick something off the shelf.' : 'Your own books and notes, on your phone and iPad, with or without a connection.'}</p>
-          <Link className="btn btn-secondary" href="/reader">{shelf.books.length ? 'Open your books' : 'Add a book'}</Link>
+          <p className="hb-hint">{shelf.books ? 'Nothing on the go. Pick something off the shelf.' : 'Your own books and notes, on your phone and iPad, with or without a connection.'}</p>
+          <Link className="btn btn-secondary" href="/reader">{shelf.books ? 'Open your books' : 'Add a book'}</Link>
         </>
       )}
     </section>
   );
 }
 
+const NO_ENTRY: JournalCardData = { written: false, text: '', mood: null, talks: 0, before: 0 };
+
 /** Today's journal entry: tap a mood right here, or open the page to write. */
 export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; signedIn: boolean; onWritten: (written: boolean) => void }) {
   const [state, setState] = useState<'loading' | 'ready' | 'signed-out' | 'error'>(signedIn ? 'loading' : 'signed-out');
-  const [entry, setEntry] = useState<JournalEntry | null>(null);
-  const [streak, setStreak] = useState(0);
-  const [dates, setDates] = useState<Set<string>>(new Set());
+  /** Today's entry as the card shows it, and the days in a row up to yesterday. */
+  const [card, setCard] = useState<JournalCardData>(NO_ENTRY);
 
   useEffect(() => {
     if (!signedIn) {
       setState('signed-out');
-      setEntry(null);
-      setDates(new Set());
-      setStreak(0);
+      setCard(NO_ENTRY);
       onWritten(false);
       return;
     }
@@ -240,21 +236,23 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
     setState('loading');
     (async () => {
       try {
-        const [one, all] = await Promise.all([
-          fetch(`/api/journal?date=${today}`, { cache: 'no-store' }),
-          fetch('/api/journal', { cache: 'no-store' }),
-        ]);
+        let part = await summaryPart('journal');
         if (cancelled) return;
-        if (one.status === 401) { setState('signed-out'); return; }
-        const [day, list] = await Promise.all([one.json(), all.json()]);
-        if (cancelled) return;
-        if (!day.success || !list.success) throw new Error('Not loaded');
-        const written = new Set<string>((list.entries as JournalSummary[]).map((s) => s.date));
-        setEntry(day.entry);
-        setDates(written);
-        setStreak(writingStreak(written, today));
+        if (!part) {
+          const [one, all] = await Promise.all([
+            fetch(`/api/journal?date=${today}`, { cache: 'no-store' }),
+            fetch('/api/journal', { cache: 'no-store' }),
+          ]);
+          if (cancelled) return;
+          if (one.status === 401) { setState('signed-out'); return; }
+          const [day, list] = await Promise.all([one.json(), all.json()]);
+          if (cancelled) return;
+          if (!day.success || !list.success) throw new Error('Not loaded');
+          part = journalCard(day.entry, (list.entries as JournalSummary[]).map((s) => s.date), today);
+        }
+        setCard(part);
         setState('ready');
-        onWritten(!!day.entry);
+        onWritten(part.written);
       } catch {
         if (!cancelled) setState('error');
       }
@@ -264,38 +262,30 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
   }, [today, signedIn]);
 
   const setMood = async (value: Mood) => {
-    const mood = entry?.mood === value ? null : value;
-    const text = entry?.text ?? '';
-    const hasTalks = (entry?.talks?.length ?? 0) > 0;
-    const previous = entry;
-    const hasContent = Boolean(text.trim() || mood || hasTalks);
-    const next = hasContent ? ({ ...(entry ?? {}), text, ...(mood ? { mood } : {}) } as JournalEntry) : null;
-    if (next && !mood) delete next.mood;
-    setEntry(next);
-    onWritten(!!next);
+    const mood = card.mood === value ? null : value;
+    const previous = card;
+    const written = Boolean(card.text.trim() || mood || card.talks);
+    setCard({ ...card, mood, written });
+    onWritten(written);
     const res = await fetch('/api/journal', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ date: today, text, mood, today }),
+      body: JSON.stringify({ date: today, text: card.text, mood, today }),
     }).catch(() => null);
     if (!res?.ok) {
-      setEntry(previous);
-      onWritten(!!previous);
-      return;
+      setCard(previous);
+      onWritten(previous.written);
     }
-    const written = new Set(dates);
-    if (next) written.add(today); else written.delete(today);
-    setDates(written);
-    setStreak(writingStreak(written, today));
   };
 
-  const words = wordCount(entry?.text ?? '');
+  const words = wordCount(card.text);
+  const streak = card.before + (card.written ? 1 : 0);
 
   return (
     <section className="td-card td-journal">
       <div className="td-card-head">
         <h2><span aria-hidden>📓</span> Journal</h2>
-        {state === 'ready' && <span className={`td-chip${entry ? ' is-done' : ''}`}>🔥 {streak} day{streak === 1 ? '' : 's'}</span>}
+        {state === 'ready' && <span className={`td-chip${card.written ? ' is-done' : ''}`}>🔥 {streak} day{streak === 1 ? '' : 's'}</span>}
       </div>
       {state === 'loading' && <p className="hb-hint">Loading…</p>}
       {state === 'error' && <><p className="hb-hint">Couldn’t open your journal.</p><Link className="btn btn-secondary" href="/journal">Open journal</Link></>}
@@ -310,12 +300,12 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
           <div className="td-moods" role="radiogroup" aria-label="Today’s mood">
             {MOODS.map((face, i) => {
               const value = (i + 1) as Mood;
-              return <button key={face} type="button" role="radio" aria-checked={entry?.mood === value} aria-label={MOOD_NAMES[i]} title={MOOD_NAMES[i]} onClick={() => setMood(value)}>{face}</button>;
+              return <button key={face} type="button" role="radio" aria-checked={card.mood === value} aria-label={MOOD_NAMES[i]} title={MOOD_NAMES[i]} onClick={() => setMood(value)}>{face}</button>;
             })}
           </div>
           {words > 0 ? (
             <>
-              <p className="td-journal-preview">{markdownToPlain(entry?.text ?? '')}</p>
+              <p className="td-journal-preview">{markdownToPlain(card.text)}</p>
               <Link className="btn btn-secondary" href="/journal">Keep writing · {words.toLocaleString()} word{words === 1 ? '' : 's'}</Link>
             </>
           ) : (
@@ -331,8 +321,10 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
 }
 
 /** What's for dinner and what to buy: the kitchen, without leaving the day. */
-export function KitchenCard({ today, signedIn }: { today: DateKey; signedIn: boolean }) {
+export function KitchenCard({ today, signedIn, known }: { today: DateKey; signedIn: boolean; /** Whether there's an account is settled, so what's asked for is asked once. */ known: boolean }) {
   const [recipes, setRecipes] = useState<Recipe[]>([]);
+  /** The few recipes the page's first answer sent, until the kitchen needs one that isn't among them. */
+  const [sent, setSent] = useState<CardRecipes | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [newItem, setNewItem] = useState('');
   /** Meals ticked here just now, to offer to the food log. */
@@ -340,23 +332,37 @@ export function KitchenCard({ today, signedIn }: { today: DateKey; signedIn: boo
   const kitchen = useKitchen(signedIn);
 
   useEffect(() => {
+    if (!known) return;
     let cancelled = false;
-    fetch('/api/recipes').then((r) => r.json()).then((data) => {
-      if (cancelled || !Array.isArray(data?.recipes)) return;
-      setRecipes(data.recipes);
-    }).catch(() => { /* the card just shows the list */ }).finally(() => { if (!cancelled) setLoaded(true); });
+    void (async () => {
+      const part = signedIn ? await summaryPart('recipes') : null;
+      const all = part?.recipes ?? (await sharedJson<{ recipes?: Recipe[] }>('/api/recipes'))?.recipes;
+      if (cancelled) return;
+      if (part) setSent(part);
+      if (Array.isArray(all)) setRecipes(all);
+      setLoaded(true);
+    })();
     return () => { cancelled = true; };
-  }, [signedIn]);
+  }, [signedIn, known]);
+
+  // Something else is planned now, or was already on this device: get the whole book.
+  const short = !!sent && !!kitchen.household && !covers(sent, kitchen.state, today);
+  useEffect(() => {
+    if (!short) return;
+    let cancelled = false;
+    void sharedJson<{ recipes?: Recipe[] }>('/api/recipes').then((body) => {
+      if (cancelled || !Array.isArray(body?.recipes)) return;
+      setRecipes(body.recipes);
+      setSent(null);
+    });
+    return () => { cancelled = true; };
+  }, [short]);
 
   const cookable = useMemo(() => recipesFor(recipes, kitchen.state), [recipes, kitchen.state]);
   const { week, tonight, prep } = useMemo(() => mealsToday(cookable, kitchen.state, today), [cookable, kitchen.state, today]);
-  const toBuy = useMemo(() => groceriesLeft(cookable, kitchen.state, week), [cookable, kitchen.state, week]);
+  const toBuy = useMemo(() => groceriesLeft(cookable, kitchen.state, week, today), [cookable, kitchen.state, week, today]);
   // Nothing planned: the recipe you're closest to having everything for.
-  const idea = useMemo(() => {
-    if (tonight.length || !cookable.length) return null;
-    const score = (r: Recipe) => missingIngredients(r, kitchen.state).length - (r.rating ?? 0) / 10;
-    return cookable.reduce((best, r) => (score(r) < score(best) ? r : best));
-  }, [tonight.length, cookable, kitchen.state]);
+  const idea = useMemo(() => (tonight.length ? null : mealIdea(cookable, kitchen.state)), [tonight.length, cookable, kitchen.state]);
   const ideaMissing = idea ? missingIngredients(idea, kitchen.state).length : 0;
 
   const add = (e: React.FormEvent) => {

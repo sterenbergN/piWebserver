@@ -2,90 +2,47 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { deviceProgress, readDeviceAttempts } from '@/components/daily/useDaily';
-import { xpElsewhere } from '@/components/progress/otherXp';
+import { loadHabitCount, loadProgress, loadQuestion, loadWorkout, loadXp } from '@/components/today/cards';
+import { startSummary, useSummaryVisit } from '@/components/today/first-load';
 import { localToday } from '@/lib/habits/dates';
-import { isActive, normalizeHabitsData, type HabitsData } from '@/lib/habits/habits';
-import { habitXp, isDueOn, isWeekly } from '@/lib/habits/stats';
 import { levelOf } from '@/lib/progress/sources';
-import { formatRelativeDay, trainingStreak } from '@/lib/workout/session-insights';
+import { formatRelativeDay } from '@/lib/workout/session-insights';
 import type { QuestionStatus } from '@/lib/daily/grade';
-import { TRACK_LABEL, type Track } from '@/lib/daily/types';
+import { TRACK_LABEL } from '@/lib/daily/types';
+import type { QuestionCardData, WorkoutCardData } from '@/lib/today-cards';
 
 type DailyState = {
-  question: { title: string; track: Track; status: QuestionStatus | null } | null;
+  question: QuestionCardData | null;
   streak: number;
   habits: { done: number; due: number };
   level: ReturnType<typeof levelOf>;
 };
-type FitnessState = { signedIn: boolean; thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
 
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
 
-async function loadHabits(today: string): Promise<{ data: HabitsData; signedIn: boolean }> {
-  const res = await fetch(`/api/habits?today=${today}`, { cache: 'no-store' }).catch(() => null);
-  if (res?.ok) {
-    const body = await res.json();
-    return { data: normalizeHabitsData(body.data, today), signedIn: true };
-  }
-  let stored: unknown = null;
-  try { stored = JSON.parse(localStorage.getItem('habits:device') || 'null'); } catch { /* nothing kept */ }
-  return { data: normalizeHabitsData(stored, today), signedIn: false };
-}
-
-async function loadDaily(today: string): Promise<{ daily: DailyState; signedIn: boolean }> {
-  const [{ data: habits, signedIn }, day, otherXp] = await Promise.all([
-    loadHabits(today),
-    fetch(`/api/daily?today=${today}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-    xpElsewhere('questions', 'habits'),
-  ]);
-  const core = day?.day?.core;
-  let status: QuestionStatus | null = core ? day.answered?.[core.id]?.status ?? null : null;
-  let progress = { streak: 0, xp: 0 };
-  if (day?.signedIn) {
-    const p = await fetch(`/api/daily/progress?today=${today}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
-    if (p?.success) progress = { streak: p.stats.streak.current, xp: p.stats.total.xp };
-  } else {
-    const p = deviceProgress(today);
-    progress = { streak: p.stats.streak.current, xp: p.stats.total.xp };
-    if (core) status = readDeviceAttempts().find((a) => a.questionId === core.id)?.result.status ?? null;
-  }
-  const due = habits.habits.filter((h) => isActive(h) && !isWeekly(h) && isDueOn(h, today));
-  return {
-    signedIn,
-    daily: {
-      question: core ? { title: core.title, track: core.track, status } : null,
-      streak: progress.streak,
-      habits: { due: due.length, done: due.filter((h) => (habits.log[today]?.[h.id] ?? 0) >= h.target).length },
-      level: levelOf({ ...otherXp, questions: progress.xp, habits: habitXp(habits, today) }),
-    },
-  };
+async function loadDaily(today: string, signedIn: boolean): Promise<DailyState> {
+  const [question, progress, habits, xp] = await Promise.all([loadQuestion(today), loadProgress(today, signedIn), loadHabitCount('', signedIn), loadXp(signedIn)]);
+  return { question, streak: progress?.streak ?? 0, habits, level: levelOf(xp) };
 }
 
 /**
  * The two parts of the site used every day, as widgets at the top of the home
  * page: the daily question, habits and level, and where workouts stand.
+ * `signedIn`: with an account, which is where everything here is kept.
  */
-export default function HomeWidgets() {
+export default function HomeWidgets({ signedIn }: { signedIn: boolean }) {
   const [daily, setDaily] = useState<DailyState | null>(null);
-  const [fitness, setFitness] = useState<FitnessState | null>(null);
+  const [fitness, setFitness] = useState<WorkoutCardData | null>(null);
+  useSummaryVisit();
 
   useEffect(() => {
-    const today = localToday();
     let cancelled = false;
-    loadDaily(today).then(async ({ daily: d, signedIn }) => {
-      if (cancelled) return;
-      setDaily(d);
-      if (!signedIn) { setFitness({ signedIn: false, thisWeek: 0, weekStreak: 0, last: null }); return; }
-      const body = await fetch('/api/workout/history', { cache: 'no-store' }).then((r) => r.json()).catch(() => null);
-      if (cancelled) return;
-      const history: { name?: string; timestamp?: string }[] = Array.isArray(body?.history) ? body.history : [];
-      const streak = trainingStreak(history);
-      const last = [...history].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)))[0];
-      setFitness({ signedIn: true, thisWeek: streak.workoutsThisWeek, weekStreak: streak.weekStreak, last: last ? { name: last.name || 'Workout', when: formatRelativeDay(last.timestamp) } : null });
-    }).catch(() => { if (!cancelled) { setDaily(null); setFitness(null); } });
+    // One request for these and for the counts on the rooms below.
+    if (signedIn) startSummary('home');
+    loadDaily(localToday(), signedIn).then((d) => { if (!cancelled) setDaily(d); }).catch(() => { if (!cancelled) setDaily(null); });
+    if (signedIn) loadWorkout().then((w) => { if (!cancelled) setFitness(w ?? { today: false, thisWeek: 0, weekStreak: 0, last: null }); }).catch(() => { if (!cancelled) setFitness(null); });
     return () => { cancelled = true; };
-  }, []);
+  }, [signedIn]);
 
   const q = daily?.question;
   return (
@@ -121,14 +78,14 @@ export default function HomeWidgets() {
           <h2><Link href="/workout" className="home-widget-link">Fitness</Link></h2>
         </header>
         <div className="home-widget-main">
-          <small>{fitness?.signedIn ? 'Last workout' : 'Workout tracker'}</small>
-          <strong>{!fitness ? '…' : !fitness.signedIn ? 'Plan, log and track your lifts' : fitness.last ? fitness.last.name : 'No workouts yet'}</strong>
-          {fitness?.last && <span className="home-widget-sub">{fitness.last.when}</span>}
-          {fitness && !fitness.signedIn && <span className="home-widget-sub">Sign in to keep your training history</span>}
+          <small>{signedIn ? 'Last workout' : 'Workout tracker'}</small>
+          <strong>{!signedIn ? 'Plan, log and track your lifts' : !fitness ? '…' : fitness.last ? fitness.last.name : 'No workouts yet'}</strong>
+          {fitness?.last && <span className="home-widget-sub">{formatRelativeDay(fitness.last.at)}</span>}
+          {!signedIn && <span className="home-widget-sub">Sign in to keep your training history</span>}
         </div>
         <dl className="home-widget-stats">
-          <div><dt>This week</dt><dd>{fitness?.signedIn ? `${fitness.thisWeek} workout${fitness.thisWeek === 1 ? '' : 's'}` : '–'}</dd></div>
-          <div><dt>Week streak</dt><dd>{fitness?.signedIn ? `🔥 ${fitness.weekStreak}` : '–'}</dd></div>
+          <div><dt>This week</dt><dd>{fitness ? `${fitness.thisWeek} workout${fitness.thisWeek === 1 ? '' : 's'}` : '–'}</dd></div>
+          <div><dt>Week streak</dt><dd>{fitness ? `🔥 ${fitness.weekStreak}` : '–'}</dd></div>
         </dl>
         <nav className="home-widget-chips" aria-label="Fitness pages">
           <Link href="/workout">▶ Start a workout</Link>

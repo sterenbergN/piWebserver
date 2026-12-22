@@ -2,9 +2,10 @@ import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { isDateKey } from '@/lib/habits/dates';
 import { tickLinkedHabits } from '@/lib/habits/sync';
+import { questionProgress } from '@/lib/daily/answers';
 import { gradeQuestion, parseResponses } from '@/lib/daily/grade';
-import { XP_RULES, attemptMeta, questionStats, scoreAll, type Attempt } from '@/lib/daily/progress';
-import { clampToday, findQuestion, gradingMap, readUserDaily, updateUserDaily } from '@/lib/daily/store';
+import { XP_RULES, attemptMeta, type Attempt } from '@/lib/daily/progress';
+import { clampToday, findQuestion, updateUserDaily } from '@/lib/daily/store';
 
 // Your question history and stats (signed in). POST changes leaderboard
 // opt-in, or brings in answers made on this device before signing in.
@@ -13,12 +14,11 @@ export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
     const today = clampToday(new URL(request.url).searchParams.get('today'));
-    const [{ attempts, leaderboard }, questions] = await Promise.all([readUserDaily(userId), gradingMap()]);
-    const scored = scoreAll(attempts, questions);
+    const { scored, leaderboard, stats } = await questionProgress(userId, today);
     const history = scored
       .sort((a, b) => b.date.localeCompare(a.date) || Number(b.meta.core) - Number(a.meta.core))
       .map(({ responses, ...rest }) => rest);
-    return NextResponse.json({ success: true, today, leaderboard: !!leaderboard, stats: questionStats(scored, today), history }, { headers: { 'Cache-Control': 'no-store' } });
+    return NextResponse.json({ success: true, today, leaderboard, stats, history }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     return handleApiError(error, 'Load question progress failed');
   }

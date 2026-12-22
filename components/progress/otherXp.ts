@@ -16,6 +16,17 @@ function fromStorage<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
 }
 
+// What's kept on this device for someone without an account.
+const deviceHabitsXp = (today = localToday()) => habitXp(normalizeHabitsData(fromStorage('habits:device'), today), today);
+const deviceChoresXp = (today = localToday()) => choreXp(normalizeChoresData(fromStorage('chores:device'), today), null);
+function deviceQuestionsXp(today = localToday()) {
+  const attempts = fromStorage<{ attempts: Attempt[] }>('daily:device')?.attempts ?? [];
+  return questionStats(scoreAll(Array.isArray(attempts) ? attempts : [], new Map()), today).total.xp;
+}
+
+/** Every source for a visitor: the rest only accounts have. */
+export const deviceXp = (): XpSources => ({ ...noXp(), questions: deviceQuestionsXp(), habits: deviceHabitsXp(), chores: deviceChoresXp() });
+
 async function habitsXpElsewhere(): Promise<number> {
   const today = localToday();
   try {
@@ -28,7 +39,7 @@ async function habitsXpElsewhere(): Promise<number> {
   } catch {
     return 0;
   }
-  return habitXp(normalizeHabitsData(fromStorage('habits:device'), today), today);
+  return deviceHabitsXp(today);
 }
 
 async function questionsXpElsewhere(): Promise<number> {
@@ -43,8 +54,7 @@ async function questionsXpElsewhere(): Promise<number> {
   } catch {
     return 0;
   }
-  const attempts = fromStorage<{ attempts: Attempt[] }>('daily:device')?.attempts ?? [];
-  return questionStats(scoreAll(Array.isArray(attempts) ? attempts : [], new Map()), today).total.xp;
+  return deviceQuestionsXp(today);
 }
 
 /** XP for the chores you did (in a shared household, only your own). */
@@ -60,7 +70,7 @@ async function choresXpElsewhere(): Promise<number> {
   } catch {
     return 0;
   }
-  return choreXp(normalizeChoresData(fromStorage('chores:device'), today), null);
+  return deviceChoresXp(today);
 }
 
 /** One number from an endpoint only accounts have (those features live on the account), 0 without it. */
