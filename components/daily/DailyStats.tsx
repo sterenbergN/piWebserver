@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { addDays, weekStart, type DateKey } from '@/lib/habits/dates';
 import type { QuestionStatus } from '@/lib/daily/grade';
 import { TRACK_LABEL, TRACKS } from '@/lib/daily/types';
@@ -86,7 +86,7 @@ export default function DailyStats({ progress, today, signedIn, onOpen, onLeader
       <section className="dq-panel">
         <h3>XP per week</h3>
         <div className="dq-chart" role="img" aria-label="Question XP per week, last 12 weeks">
-          <ResponsiveContainer width="100%" height="100%">
+          <Chart>{({ Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis }) => (
             <BarChart data={stats.weeks.map((w) => ({ ...w, label: fmtDay(w.week, { month: 'short', day: 'numeric' }) }))} margin={{ top: 8, right: 8, bottom: 0, left: 0 }} barCategoryGap="25%">
               <CartesianGrid vertical={false} stroke="var(--surface-border)" />
               <XAxis dataKey="label" tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={{ fill: 'var(--muted)', fontSize: 10 }} interval="preserveStartEnd" minTickGap={16} />
@@ -94,7 +94,7 @@ export default function DailyStats({ progress, today, signedIn, onOpen, onLeader
               <Tooltip cursor={{ fill: 'rgba(var(--accent-rgb), 0.08)' }} contentStyle={tooltipStyle} labelFormatter={(l) => `Week of ${l}`} formatter={(v) => [`${v} XP`, '']} separator="" />
               <Bar dataKey="xp" fill="var(--accent)" radius={[4, 4, 0, 0]} maxBarSize={24} isAnimationActive={false} />
             </BarChart>
-          </ResponsiveContainer>
+          )}</Chart>
         </div>
       </section>
 

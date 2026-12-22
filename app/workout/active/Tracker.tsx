@@ -18,6 +18,7 @@ import { LISTEN_LAST_KEY } from '@/lib/reader/audio-player';
 import { buildSavePayload, computeSessionAwards, estimateCalories, getBaselineReps, newPlanId, uidOf, workoutTotals, type LoggedSet, type SessionPR, type WarmupSet } from '@/lib/workout/tracker-utils';
 import { useSitePopup } from '@/components/SitePopup';
 import LiftHistorySheet from '@/components/workout/LiftHistorySheet';
+import { keepChartsForOffline } from '@/components/charts/load';
 import SetEditSheet from '@/components/workout/SetEditSheet';
 import ActiveLiftEditor from '@/components/workout/ActiveLiftEditor';
 import { useWakeLock } from '@/components/useWakeLock';
@@ -63,6 +64,8 @@ export default function Tracker({ plan, allLifts, user, pastHistory, goals = [],
   // so "Change lift" never offers a deleted machine or old weights.
   const [gymLifts, setGymLifts] = useState<any[]>(allLifts || []);
   useEffect(() => { setGymLifts(allLifts || []); }, [allLifts]);
+  // A lift's history has a chart, and gyms often have no signal.
+  useEffect(() => keepChartsForOffline(), []);
   const { confirm, popup } = useSitePopup();
   const compact = useCompactLayout();
 

@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { CartesianGrid, Legend, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { MathText } from '@/components/daily/MathText';
 import { STAGES } from '@/lib/skills/types';
 import { levelName, stepProgress, type NextStepKind } from '@/lib/skills/model';
@@ -243,7 +243,7 @@ export default function Overview({ data, reload, goto, setTab, onOpenEditor }: P
         <h2 id="sk-ov-time">Level over time</h2>
         {chart ? (
           <div className="sk-chart" role="img" aria-label={`Level over time, now ${fmtLevel(stats.level)} against a target of ${subject.target}`}>
-            <ResponsiveContainer width="100%" height={240}>
+            <Chart height={240}>{({ CartesianGrid, Legend, Line, LineChart, ReferenceLine, Tooltip, XAxis, YAxis }) => (
               <LineChart data={history} margin={{ top: 8, right: 12, bottom: 0, left: -18 }}>
                 <CartesianGrid stroke="var(--surface-border)" vertical={false} />
                 <XAxis dataKey="day" tickFormatter={shortDay} tick={{ fontSize: 11, fill: 'var(--muted)' }} stroke="var(--surface-border)" minTickGap={32} />
@@ -254,7 +254,7 @@ export default function Overview({ data, reload, goto, setTab, onOpenEditor }: P
                 <Line type="monotone" dataKey="fitted" name="before fading" stroke="var(--habit-1)" strokeOpacity={0.5} strokeDasharray="5 4" strokeWidth={2} dot={false} />
                 <Line type="monotone" dataKey="level" name="level" stroke="var(--habit-1)" strokeWidth={2.5} dot={false} />
               </LineChart>
-            </ResponsiveContainer>
+            )}</Chart>
           </div>
         ) : (
           <p className="sk-hint">Your level will draw itself here once you’ve rated topics or answered a few questions on different days.</p>

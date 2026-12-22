@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CartesianGrid, ComposedChart, Line, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { addDays, planProgress, type WeighIn, type WeightPlan } from '@/lib/workout/weight-plan';
 import './weight-plan.css';
 
@@ -44,7 +44,7 @@ function PlanChart({ plan, progress }: { plan: WeightPlan; progress: ReturnType<
 
   return (
     <div className="wp-chart" role="img" aria-label="Planned weight, your weigh-ins, and the projection from today">
-      <ResponsiveContainer width="100%" height="100%">
+      <Chart>{({ CartesianGrid, ComposedChart, Line, ReferenceLine, Tooltip, XAxis, YAxis }) => (
         <ComposedChart data={rows} margin={{ top: 12, right: 10, bottom: 0, left: -8 }}>
           <CartesianGrid vertical={false} stroke="var(--surface-border)" />
           <XAxis dataKey="day" type="number" domain={[0, totalDays]} ticks={ticks} tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} tick={tick} tickFormatter={(d) => fmtDate(addDays(plan.startDate, d))} />
@@ -64,7 +64,7 @@ function PlanChart({ plan, progress }: { plan: WeightPlan; progress: ReturnType<
           {/* Weigh-ins as dots only: no line, and nothing drawn on days without one. */}
           <Line dataKey="weighIn" stroke="none" isAnimationActive={false} dot={{ r: 3.5, fill: 'var(--accent)', stroke: 'var(--background)', strokeWidth: 1.5 }} activeDot={{ r: 5, fill: 'var(--accent)', stroke: 'var(--background)', strokeWidth: 2 }} />
         </ComposedChart>
-      </ResponsiveContainer>
+      )}</Chart>
     </div>
   );
 }

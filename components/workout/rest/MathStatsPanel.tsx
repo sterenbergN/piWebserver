@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
+import { Chart } from '@/components/charts/Chart';
 import { drillTargets, problemHistory, summarizeMathStats, timesGrid, weeklyProgress, type MathStats } from '@/lib/workout/rest-math-stats';
 
 // Mental math stats, in four parts: an overview (accuracy and speed by operation and
@@ -104,7 +104,7 @@ function Progress({ stats }: { stats: MathStats }) {
     <div>
       <p className="rest-math-subhead">{label}</p>
       <div className="rest-math-chart" role="img" aria-label={`${label}, last ${sprints.length} sprints`}>
-        <ResponsiveContainer width="100%" height="100%">
+        <Chart>{({ CartesianGrid, Line, LineChart, Tooltip, XAxis, YAxis }) => (
           <LineChart data={sprints} margin={{ top: 6, right: 6, bottom: 0, left: -18 }}>
             <CartesianGrid vertical={false} stroke="var(--surface-border)" />
             <XAxis dataKey="n" tick={tick} tickLine={false} axisLine={{ stroke: 'var(--surface-border)' }} interval="preserveStartEnd" minTickGap={18} />
@@ -112,7 +112,7 @@ function Progress({ stats }: { stats: MathStats }) {
             <Tooltip contentStyle={tooltip} labelFormatter={(n, items) => `Sprint ${n} · ${(items?.[0]?.payload as { date?: string } | undefined)?.date ?? ''}`} formatter={(v) => [`${v}${unit}`, label]} />
             <Line type="monotone" dataKey={key} stroke="var(--accent)" strokeWidth={2} dot={sprints.length <= 20 ? { r: 2.5, fill: 'var(--accent)' } : false} connectNulls isAnimationActive={false} />
           </LineChart>
-        </ResponsiveContainer>
+        )}</Chart>
       </div>
     </div>
   );

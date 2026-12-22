@@ -5,7 +5,7 @@ import { makeConfirmer, normaliseRead } from './scanner';
 
 test('the self-hosted ZXing .wasm is byte-for-byte the installed package’s', () => {
   const served = readFileSync('public/vendor/zxing/zxing_reader.wasm');
-  const installed = readFileSync('node_modules/zxing-wasm/dist/reader/zxing_reader.wasm');
+  const installed = readFileSync(require.resolve('zxing-wasm/reader/zxing_reader.wasm')); // wherever node_modules is, so it works in a worktree too
   assert.ok(served.equals(installed), 'copy node_modules/zxing-wasm/dist/reader/zxing_reader.wasm to public/vendor/zxing/ again');
 });
 
