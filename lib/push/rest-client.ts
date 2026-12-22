@@ -28,3 +28,6 @@ export function watchRest(due: number): (() => void) | undefined {
     if (wanted && due > Date.now()) tell({});
   };
 }
+
+/** The choice may have changed (the Reminders page saved it): ask the server again next rest. */
+export const askAboutRestsAgain = () => { wanted = true; };

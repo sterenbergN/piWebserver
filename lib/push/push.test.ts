@@ -13,6 +13,8 @@ import { badgeCount, choresMessage, dinnerMessage, examsMessage, habitsMessage, 
 import { forgetRest, readRestUpdate, setRest } from './rest';
 import { dueKinds, dueReplies, runReminders } from './schedule';
 import { payloadOf, sendToAccount, sendWebPush, type PushMessage, type PushSender } from './send';
+import { forgetReminders, releaseThisDevice, rememberThisDevice, thisDeviceId } from './this-device';
+import { findFeed, newFeedAddress } from '@/lib/calendar/store';
 import { addDevice, deletePushAccount, loadSettings, loadState, MAX_DEVICES, notePriceDrops, removeDeviceEverywhere, saveSettings, seeDevice, settingsFile } from './store';
 
 const CHICAGO = 'America/Chicago';
@@ -303,4 +305,30 @@ test('what goes to the push service is encrypted, signed, and never follows a re
   } finally {
     globalThis.fetch = real;
   }
+}));
+
+test('signing out, someone else signing in, and deleting an account all stop a device', () => inTempDir(async () => {
+  const kept = new Map<string, string>();
+  const jar = { get: (name: string) => (kept.has(name) ? { name, value: kept.get(name)! } : undefined), set: (name: string, value: string) => { kept.set(name, value); }, delete: (name: string) => { kept.delete(name); } } as unknown as Parameters<typeof releaseThisDevice>[0];
+  const turnOnAs = async (userId: string) => rememberThisDevice(jar, (await addDevice(userId, subscription('phone'), 'Phone')).id);
+  const count = async (userId: string) => (await loadState(userId)).devices.length;
+
+  await turnOnAs('me');
+  await addDevice('me', subscription('laptop'), 'Laptop');
+  await releaseThisDevice(jar, 'me');
+  assert.equal(await count('me'), 2, 'signing in again as the same person changes nothing');
+  await releaseThisDevice(jar, 'you');
+  assert.deepEqual((await loadState('me')).devices.map((d) => d.name), ['Laptop']);
+  await turnOnAs('you');
+  await releaseThisDevice(jar);
+  assert.equal(await count('you'), 0);
+  assert.equal(thisDeviceId(jar), undefined);
+
+  const { token } = await newFeedAddress('me');
+  await saveSettings('me', null, CHICAGO);
+  await forgetReminders('me');
+  assert.equal(await count('me'), 0);
+  assert.equal(await findFeed(token!), null);
+  assert.equal((await loadSettings('me')).timeZone, null);
+  await forgetReminders('never-had-any');
 }));

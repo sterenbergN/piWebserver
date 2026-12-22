@@ -101,6 +101,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
           { href: '/skills/review', label: 'Skills review', icon: '🔁', blurb: 'Questions due across your subjects', keywords: 'test me quiz spaced repetition', account: true },
           { href: '/chores#garden', label: 'Chore garden', icon: '🪴', blurb: 'Every chore grows a plant', keywords: 'plants' },
           { href: '/chores#home', label: 'Household', icon: '🏠', blurb: 'Share chores, meals and groceries', keywords: 'invite family share' },
+          { href: '/reminders', label: 'Reminders', icon: '🔔', blurb: 'Notifications on your phone, and your days in your calendar', keywords: 'notifications push alerts notify remind calendar ical ics google apple subscribe quiet hours', account: true },
           { href: '/journal/posts', label: 'Private posts', icon: '🔏', blurb: 'Longer pieces, just for you', keywords: 'writing', account: true },
         ],
       }],

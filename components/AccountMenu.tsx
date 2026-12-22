@@ -82,6 +82,7 @@ export default function AccountMenu({ user, isAdmin }: { user: NavUser; isAdmin:
                 <Link href="/habits" onClick={() => setMenuOpen(false)}><span aria-hidden>✅</span>Habits</Link>
                 <Link href="/chores" onClick={() => setMenuOpen(false)}><span aria-hidden>🧹</span>Chores</Link>
                 <Link href="/household" onClick={() => setMenuOpen(false)}><span aria-hidden>🏠</span>Household</Link>
+                <Link href="/reminders" onClick={() => setMenuOpen(false)}><span aria-hidden>🔔</span>Reminders</Link>
                 <Link href="/journal" onClick={() => setMenuOpen(false)}><span aria-hidden>📓</span>Journal</Link>
                 <Link href="/recipes?view=list" onClick={() => setMenuOpen(false)}><span aria-hidden>🛒</span>Grocery list</Link>
                 <Link href="/workout" onClick={() => setMenuOpen(false)}><span aria-hidden>🏋️</span>Workout</Link>
