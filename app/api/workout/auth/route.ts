@@ -5,6 +5,7 @@ import { getAuthenticatedWorkoutUserId } from '@/lib/security/server-auth';
 import { verifyPassword } from '@/lib/workout/passwords';
 import { applyRestTime, findWorkoutUser, loadUsersData, normalizeWorkoutUser, toSafeUser, updateUsersData } from '@/lib/workout/users';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
+import { releaseThisDevice } from '@/lib/push/this-device';
 import { loginRetryAfter, recordLoginFailure, recordLoginSuccess, tooManyAttemptsMessage } from '@/lib/security/rate-limit';
 
 export async function POST(request: Request) {
@@ -37,6 +38,8 @@ export async function POST(request: Request) {
         path: '/',
         maxAge: 60 * 60 * 24 * 30 // 30 days
       });
+      // Someone else's notifications stop here: this is a different person's phone now.
+      await releaseThisDevice(cookieStore, user.id);
 
       return NextResponse.json({ success: true, user: { id: user.id, username: user.username, studyHome: user.studyHome === true } });
     }
@@ -51,6 +54,7 @@ export async function POST(request: Request) {
 /** "Sign out" means all of it: the admin sign-in unlocks the same pages. */
 export async function DELETE() {
   const cookieStore = await cookies();
+  await releaseThisDevice(cookieStore);
   cookieStore.delete('workout_auth');
   cookieStore.delete('pi_auth');
   return NextResponse.json({ success: true });

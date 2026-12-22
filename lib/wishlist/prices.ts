@@ -37,7 +37,13 @@ export type PriceDeps = {
   sleep: (ms: number) => Promise<void>;
   /** Check items even when they were checked recently. */
   force?: boolean;
+  /** Told what got cheaper on the person's own lists (gift ideas for others could give one away on a lock screen). */
+  onDrops?: (drops: PriceFall[]) => Promise<void>;
 };
+
+export type PriceFall = { title: string; from: number; to: number; currency: string };
+/** Less than this is a shop's rounding or exchange rate, not a price drop. */
+export const REAL_DROP = 0.02;
 
 const defaults = (): PriceDeps => ({
   load: async (userId) => (await import('./store')).loadWishlist(userId),
@@ -112,12 +118,17 @@ export async function checkPricesFor(userId: string, overrides: Partial<PriceDep
 
   if (outcomes.size) {
     // One write at the end; an item whose link was edited meanwhile is left as the owner has it.
+    const falls: PriceFall[] = [];
     await deps.edit(userId, (current) => {
       for (const list of current.lists) {
         for (const item of list.items) {
           const out = outcomes.get(`${list.id}/${item.id}`);
           if (!out || item.url !== out.url) continue;
           if (out.ok) {
+            const same = !out.currency || out.currency === item.currency;
+            if (list.kind === 'mine' && item.price && same && out.price <= item.price * (1 - REAL_DROP)) {
+              falls.push({ title: item.title, from: item.price, to: out.price, currency: item.currency });
+            }
             item.price = out.price;
             item.currency = out.currency || item.currency;
             item.checkedAt = out.at;
@@ -128,8 +139,15 @@ export async function checkPricesFor(userId: string, overrides: Partial<PriceDep
         }
       }
     });
+    if (falls.length) await deps.onDrops?.(falls);
   }
   return summary;
+}
+
+/** Keep a price drop for their notifications, if they asked for those. A failure there is no reason to fail the check. */
+async function noteDrops(userId: string, falls: PriceFall[]) {
+  const { notePriceDrops } = await import('@/lib/push/store');
+  await notePriceDrops(userId, falls).catch((error) => console.error('Wishlist price drops not kept:', error instanceof Error ? error.message : 'unknown error'));
 }
 
 // ---- The daily run over every account -----------------------------------------------------
@@ -166,7 +184,7 @@ export async function runDailyCheck(
       const names = await fs.readdir(path.join(dataRoot(), 'lists')).catch(() => [] as string[]);
       return names.filter((n) => n.endsWith('.json')).map((n) => n.slice(0, -5)).filter(isId);
     });
-    const perUser = opts.perUser ?? ((id: string) => checkPricesFor(id, { force: opts.force }));
+    const perUser = opts.perUser ?? ((id: string) => checkPricesFor(id, { force: opts.force, onDrops: (falls) => noteDrops(id, falls) }));
     const total: PriceSummary = { checked: 0, updated: 0, failed: 0, skipped: 0 };
     for (const id of await listUsers()) {
       try {

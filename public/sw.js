@@ -161,3 +161,46 @@ self.addEventListener('fetch', (event) => {
     );
   }
 });
+
+// Notifications (lib/push). Every push must show something: iPhones stop delivering to a
+// site that takes one quietly.
+self.addEventListener('push', (event) => {
+  let message = {};
+  try { message = (event.data && event.data.json()) || {}; } catch { /* not one of ours: shown as plain news */ }
+  const jobs = [self.registration.showNotification(String(message.title || 'Something new on the site'), {
+    body: String(message.body || ''),
+    icon: '/icons/icon-192.png',
+    tag: String(message.tag || 'site'),
+    data: { url: String(message.url || '/today') },
+  })];
+  // How many things are open today, on the app's icon. Opening Today clears it.
+  if (typeof message.badge === 'number' && 'setAppBadge' in self.navigator) {
+    jobs.push((message.badge > 0 ? self.navigator.setAppBadge(message.badge) : self.navigator.clearAppBadge()).catch(() => {}));
+  }
+  event.waitUntil(Promise.all(jobs));
+});
+
+/** The page to open: only ever one on this site. */
+function pageOnThisSite(address) {
+  try {
+    const url = new URL(address, self.location.origin);
+    if (url.origin === self.location.origin) return url.href;
+  } catch { /* not an address */ }
+  return `${self.location.origin}/today`;
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const target = pageOnThisSite(event.notification.data && event.notification.data.url);
+  event.waitUntil((async () => {
+    const open = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+    // A window already on that page is left as it is, mid-workout and all.
+    const there = open.find((client) => client.url.split('#')[0] === target);
+    if (there) return there.focus();
+    const other = open.find((client) => client.visibilityState === 'visible') || open[0];
+    if (!other) return self.clients.openWindow(target);
+    const win = await other.focus().catch(() => other);
+    // Only a page this worker looks after can be sent somewhere; any other gets a new window.
+    return win.navigate(target).then((moved) => moved || self.clients.openWindow(target), () => self.clients.openWindow(target));
+  })());
+});

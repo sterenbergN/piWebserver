@@ -27,6 +27,8 @@ export async function signOut() {
   await import('@/lib/recipes/grocery-client').then((m) => m.forgetKitchenCopies()).catch(() => {});
   // The Reader stops showing this account's offline books, until they sign in again.
   try { localStorage.removeItem('reader-user'); } catch { /* Nothing to forget. */ }
+  // Signing out stopped this device's notifications on the server; here it gives up its push address too.
+  await import('@/lib/push/client').then((m) => m.letGo()).catch(() => {});
   announceAccountChange();
   window.location.reload();
 }
