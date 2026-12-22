@@ -2240,10 +2240,12 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 @media (prefers-reduced-motion: reduce) { .pc-sheet, .pc-waiting-dots { animation: none; } }
 
 /* ===== Show shell (wave 2): fonts, TV safe area, reduced motion, rules moment, staged final results, next-game vote ===== */
+/* Shown until Nunito arrives, at its size. */
+@font-face { font-family: 'Nunito Fallback'; src: local('Arial'); ascent-override: 99.71%; descent-override: 34.82%; line-gap-override: 0%; size-adjust: 101.39%; }
 /* Self-hosted fonts (next/font variables set on .party-root in app/party/layout.tsx). */
 .party-root {
-  --party-font-display: var(--party-font-nunito, 'Nunito'), 'Inter', system-ui, sans-serif;
-  --party-font-body: var(--party-font-inter, 'Inter'), system-ui, sans-serif;
+  --party-font-display: var(--party-font-nunito, 'Nunito'), var(--party-font-nunito-ext, 'Nunito'), 'Nunito Fallback', system-ui, sans-serif;
+  --party-font-body: var(--font-inter, 'Inter'), var(--font-inter-ext, 'Inter'), 'Inter Fallback', system-ui, sans-serif;
 }
 
 /* TV safe area: everything on the TV page sits inside ~3% margins (overscan). */

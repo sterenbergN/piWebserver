@@ -1,5 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import { Inter } from "next/font/google";
+import localFont from "next/font/local";
 import Link from "next/link";
 import { Suspense } from "react";
 import Navbar from "../components/Navbar";
@@ -16,7 +16,12 @@ import { Toaster } from "@/components/ui/toast";
 import "./globals.css";
 
 // Downloaded at build time and served by the site, so no page waits on Google's servers for its text.
-const inter = Inter({ subsets: ["latin"], weight: ["300", "400", "500", "600", "700"], variable: "--font-inter", display: "swap" });
+// The files are in app/fonts, so a build never asks Google for them: some of its answers break the build.
+// Each covers its own characters, and only the first is fetched ahead. globals.css puts them in one list,
+// with the stand-in shown until they arrive.
+const inter = localFont({ src: './fonts/inter-latin.woff2', weight: '100 900', variable: '--font-inter', display: 'swap', adjustFontFallback: false, declarations: [{ prop: 'unicode-range', value: 'U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD' }] });
+const interExt = localFont({ src: './fonts/inter-latin-ext.woff2', weight: '100 900', variable: '--font-inter-ext', display: 'swap', preload: false, adjustFontFallback: false, declarations: [{ prop: 'unicode-range', value: 'U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF' }] });
+const interGreek = localFont({ src: './fonts/inter-greek.woff2', weight: '100 900', variable: '--font-inter-greek', display: 'swap', preload: false, adjustFontFallback: false, declarations: [{ prop: 'unicode-range', value: 'U+0370-0377, U+037A-037F, U+0384-038A, U+038C, U+038E-03A1, U+03A3-03FF' }] });
 
 const siteUrl = process.env.SITE_URL || "https://noahstuf.com";
 
@@ -52,7 +57,7 @@ export default async function RootLayout({
   const canFeedback = isAdmin || (await canFileTickets(await getAuthenticatedWorkoutUserId().catch(() => null)));
 
   return (
-    <html lang="en" className={inter.variable} suppressHydrationWarning>
+    <html lang="en" className={`${inter.variable} ${interExt.variable} ${interGreek.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>

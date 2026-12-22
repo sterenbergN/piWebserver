@@ -73,10 +73,12 @@ test('deleting a goal asks first', () => {
 });
 
 // Pages waited for a stylesheet from Google before showing any text.
-test('no stylesheet or page loads fonts from Google', () => {
+// And next/font/google asks at build time, where now and then an address comes back that the build can't
+// read (`/l/font?kit=…&skey=…`), so the build failed about one time in three.
+test('no stylesheet, page or build loads fonts from Google', () => {
   const files = (dir: string): string[] => fs.readdirSync(path.join(process.cwd(), dir), { withFileTypes: true })
     .flatMap((f) => (f.isDirectory() ? files(`${dir}/${f.name}`) : /\.(css|tsx?)$/.test(f.name) ? [`${dir}/${f.name}`] : []));
-  for (const file of [...files('app'), ...files('components')]) assert.doesNotMatch(read(file), /fonts\.(googleapis|gstatic)\.com/, file);
+  for (const file of [...files('app'), ...files('components')]) assert.doesNotMatch(read(file), /fonts\.(googleapis|gstatic)\.com|next\/font\/google/, file);
 });
 
 test('an error from before an update offers a reload, any other a retry', () => {

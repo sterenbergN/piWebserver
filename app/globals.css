@@ -3,6 +3,9 @@
    --danger, --success and --warning are fills, borders and icons; as text use their -text ones. */
 
 /* ── Dark Mode (default) ── */
+/* Shown until Inter arrives: Arial at Inter's size, so nothing moves when it does. */
+@font-face { font-family: 'Inter Fallback'; src: local('Arial'); ascent-override: 90.44%; descent-override: 22.52%; line-gap-override: 0%; size-adjust: 107.12%; }
+
 :root, [data-theme="dark"] {
   /* Without this, Safari on iPhone draws native controls (checkboxes, radios, selects,
      date pickers) in their light style: white boxes and unreadable menus on the dark theme. */
@@ -36,7 +39,7 @@
   --warning-text: #e09c85;
   --info: #81a1c1;
   /* Inter is self-hosted through next/font (app/layout.tsx). */
-  --font-sans: var(--font-inter, 'Inter'), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
+  --font-sans: var(--font-inter, 'Inter'), var(--font-inter-ext, 'Inter'), var(--font-inter-greek, 'Inter'), 'Inter Fallback', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
   /* Categorical palette (habits, question tracks, confetti): eight slots in a fixed
      order, stepped separately for dark and light and checked for colorblind separation. */
   --habit-1: #3987e5; --habit-2: #d95926; --habit-3: #199e70; --habit-4: #c98500;

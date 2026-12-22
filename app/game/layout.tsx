@@ -1,9 +1,9 @@
 import type { Metadata } from 'next';
-import { Press_Start_2P } from 'next/font/google';
+import localFont from 'next/font/local';
 import './arcade.css';
 import { homeScreenMetadata } from '@/lib/home-apps';
 
-const pixel = Press_Start_2P({ subsets: ['latin'], weight: '400', variable: '--font-pixel', display: 'swap' });
+const pixel = localFont({ src: '../fonts/press-start-2p-latin.woff2', weight: '400', variable: '--font-pixel', display: 'swap' });
 
 export const metadata: Metadata = { ...homeScreenMetadata('game'), title: 'Arcade', description: 'Arcade games, classic and original: Snake, 2048, Breakout, Blocks, Flap, Setpoint, Chain Reaction and Merge Snake, each with a leaderboard.' };
 
