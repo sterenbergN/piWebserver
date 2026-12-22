@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useWakeLock } from '@/components/useWakeLock';
 import { missingIngredients, stockFor } from '@/lib/recipes/kitchen';
 import { mediaSrc } from '@/lib/media-url';
@@ -66,6 +66,7 @@ export default function RecipeView({
   unitMode,
   timers,
   cookLogged,
+  foodOffer,
   backLabel,
   onUnitMode,
   onBack,
@@ -95,6 +96,8 @@ export default function RecipeView({
   unitMode: UnitMode;
   timers: RecipeTimers;
   cookLogged: boolean;
+  /** "Log it to your food", once it's been cooked. */
+  foodOffer?: ReactNode;
   backLabel: string;
   onUnitMode: (mode: UnitMode) => void;
   onBack: () => void;
@@ -837,6 +840,7 @@ export default function RecipeView({
       </section>
 
       <div className="rc-dock">
+        {!cooking && foodOffer}
         {cookLogged && !cooking && (
           <div className="rc-toast" role="status">
             <span>Cook logged</span>
@@ -877,6 +881,7 @@ export default function RecipeView({
           onCompleteCook={canEdit ? (fb) => onCompleteCook(fb, servingsNow) : undefined}
           kitchen={kitchen}
           keepsBatch={usedBy.length > 0}
+          foodOffer={foodOffer}
         />
       )}
 

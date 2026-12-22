@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { generateId } from '@/lib/workout/data';
 import { FoodInputError } from '@/lib/food/foods';
-import { applyLogAction, dayTotals, isDateKey, isMeal, mealTotals, type LogAction } from '@/lib/food/log';
+import { applyLogAction, dayTotals, isDateKey, isMeal, isPlanId, mealTotals, type LogAction } from '@/lib/food/log';
 import { resolveItem, resolveItems, resolveRecipeLog, type ItemInput } from '@/lib/food/resolve';
 import { updateFoodData } from '@/lib/food/store';
 import { tickLinkedHabits, todayAtOffset } from '@/lib/habits/sync';
@@ -18,8 +18,9 @@ import { tickLinkedHabits, todayAtOffset } from '@/lib/habits/sync';
 //   copy-meal    { fromDate, fromMeal, date, meal }
 //   save-meal    { name, items }        save-meal-from { name, date, meal }
 //   rename-meal  { id, name }           remove-meal { id }
-//   recipe       { date, meal, recipeId, servings, use?: 'lines' | 'recipe', lines: [{ key, foodId, servingId, amount, changed? }] }
+//   recipe       { date, meal, recipeId, servings, use?: 'lines' | 'recipe', lines: [{ key, foodId, servingId, amount, changed? }], plan? }
 //                One entry for the dish, worked out here from its ingredients; changed lines are remembered.
+//                `plan` is the planned meal it was: the same one is never logged twice.
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
 
@@ -31,7 +32,7 @@ async function prepare(userId: string, raw: Record<string, any>): Promise<LogAct
     case 'save-meal':
       return { type: 'save-meal', name: raw.name, items: await resolveItems(userId, raw.items) };
     case 'recipe':
-      return resolveRecipeLog(userId, raw);
+      return { ...(await resolveRecipeLog(userId, raw)), ...(isPlanId(raw.plan) ? { plan: raw.plan } : {}) };
     case 'edit': {
       const action: Extract<LogAction, { type: 'edit' }> = { type: 'edit', date: raw.date, id: String(raw.id || ''), amount: raw.amount, meal: raw.meal, moveTo: raw.moveTo };
       if (typeof raw.servingId === 'string' && typeof raw.foodId === 'string') {

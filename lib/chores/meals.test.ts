@@ -150,6 +150,9 @@ test('taking a meal off the plan takes its open chore, putting it back brings it
   assert.equal((await saved()).log.length, 0);
   await kitchenDo({ type: 'plan-add', week: WEEK, entry });
   assert.equal((await saved()).chore.archivedOn, undefined);
+  // Sent again, or put back twice: still one meal.
+  await kitchenDo({ type: 'plan-add', week: WEEK, entry });
+  assert.equal((await saved()).kitchen.plans[WEEK].filter((e: any) => e.id === 'm1').length, 1);
 
   await kitchenDo({ type: 'plan-reorder', week: WEEK, entryId: 'm1', targetDay: 5 });
   assert.equal((await saved()).chore.due, addDays(WEEK, 5));

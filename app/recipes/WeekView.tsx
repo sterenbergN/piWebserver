@@ -1,8 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import CookedOffer from '@/components/food/CookedOffer';
 import ExamHelpBanner from '@/components/study/ExamHelpBanner';
 import { useWakeLock } from '@/components/useWakeLock';
+import { eatenOn } from '@/lib/food/cooked';
 import { addDays, localToday, type DateKey } from '@/lib/habits/dates';
 import {
   DAY_NAMES,
@@ -63,6 +65,9 @@ function readSavedPrep(): { week: DateKey; step: number } | null {
   }
 }
 
+/** How long the Undo stays after taking a meal off the plan. */
+const REMOVED_MS = 8000;
+
 function PlanRow({
   entry,
   recipe,
@@ -70,6 +75,7 @@ function PlanRow({
   kitchen,
   isDropBefore,
   onOpen,
+  onRemove,
   onDragStartEntry,
   onDragEndAny,
   onDragOverRow,
@@ -82,23 +88,27 @@ function PlanRow({
   kitchen: Kitchen;
   isDropBefore: boolean;
   onOpen: (slug: string, servings: number) => void;
+  onRemove: (entry: PlanEntry) => void;
   onDragStartEntry: (entry: PlanEntry) => void;
   onDragEndAny: () => void;
   onDragOverRow: (e: React.DragEvent, entry: PlanEntry) => void;
   onDragLeaveRow: (e: React.DragEvent, entryId: string) => void;
   onDropRow: (e: React.DragEvent, entry: PlanEntry) => void;
 }) {
+  /** Ticked just now, here: offer it to the food log. */
+  const [justCooked, setJustCooked] = useState(false);
   if (!recipe) {
     return (
       <li className="rc-plan-row">
         <span className="rc-plan-name rc-meta">A recipe that’s been removed</span>
-        <button type="button" className="rc-icon-btn" aria-label="Remove from plan" onClick={() => kitchen.removeEntry(week, entry.id)}>
+        <button type="button" className="rc-icon-btn" aria-label="Remove from plan" onClick={() => onRemove(entry)}>
           ×
         </button>
       </li>
     );
   }
   return (
+    <>
     <li
       className={`rc-plan-row${entry.cooked ? ' is-done' : ''}${isDropBefore ? ' is-drop-before' : ''}`}
       draggable={true}
@@ -127,6 +137,7 @@ function PlanRow({
         onClick={() => {
           if (entry.cooked) kitchen.uncookEntry(week, entry);
           else kitchen.cook(recipe, entry.servings, { week, entry });
+          setJustCooked(!entry.cooked);
         }}
       >
         <span className="rc-check" aria-hidden="true">{entry.cooked ? '✓' : ''}</span>
@@ -160,10 +171,16 @@ function PlanRow({
           </option>
         ))}
       </select>
-      <button type="button" className="rc-icon-btn rc-plan-remove" aria-label={`Remove ${recipe.title} from plan`} onClick={() => kitchen.removeEntry(week, entry.id)}>
+      <button type="button" className="rc-icon-btn rc-plan-remove" aria-label={`Remove ${recipe.title} from plan`} onClick={() => onRemove(entry)}>
         ×
       </button>
     </li>
+    {justCooked && entry.cooked && (
+      <li className="rc-plan-offer">
+        <CookedOffer recipeId={recipe.id} plan={entry.id} date={eatenOn(week, entry.day, localToday())} servings={entry.servings} />
+      </li>
+    )}
+    </>
   );
 }
 
@@ -206,12 +223,24 @@ export default function WeekView({
   const [dropBeforeId, setDropBeforeId] = useState<string | null>(null);
   const dragRef = useRef<DragPayload | null>(null);
   const [sessionStep, setSessionStep] = useState<number | null>(null);
+  /** The meal just taken off, for a few seconds: one tap puts it back. */
+  const [removed, setRemoved] = useState<{ week: DateKey; entry: PlanEntry; beforeId?: string; title: string } | null>(null);
+  useEffect(() => {
+    if (!removed) return;
+    const handle = window.setTimeout(() => setRemoved(null), REMOVED_MS);
+    return () => window.clearTimeout(handle);
+  }, [removed]);
   const [choreStatus, setChoreStatus] = useState<ChoreSyncStatus>({ kind: 'idle' });
   useEffect(() => {
     setChoreStatus({ kind: 'idle' });
   }, [week]);
 
   const entries = useMemo(() => kitchen.state.plans[week] || [], [kitchen.state.plans, week]);
+  const removeEntry = (entry: PlanEntry) => {
+    const sameDay = entries.filter((e) => e.day === entry.day);
+    setRemoved({ week, entry, beforeId: sameDay[sameDay.findIndex((e) => e.id === entry.id) + 1]?.id, title: recipes.find((r) => r.id === entry.recipeId)?.title ?? 'That meal' });
+    kitchen.removeEntry(week, entry.id);
+  };
   const weekChores = useMemo(() => buildWeekKitchenChoresPayloads(recipes, kitchen.state, week, localToday()), [recipes, kitchen.state, week]);
 
   const syncToChores = async () => {
@@ -572,6 +601,7 @@ export default function WeekView({
                 kitchen={kitchen}
                 isDropBefore={dropBeforeId === entry.id}
                 onOpen={onOpenRecipe}
+                onRemove={removeEntry}
                 onDragStartEntry={(ent) => {
                   dragRef.current = { kind: 'entry', entryId: ent.id, recipeId: ent.recipeId };
                 }}
@@ -628,6 +658,7 @@ export default function WeekView({
                         kitchen={kitchen}
                         isDropBefore={dropBeforeId === entry.id}
                         onOpen={onOpenRecipe}
+                        onRemove={removeEntry}
                         onDragStartEntry={(ent) => {
                           dragRef.current = { kind: 'entry', entryId: ent.id, recipeId: ent.recipeId };
                         }}
@@ -691,6 +722,15 @@ export default function WeekView({
               {pickerRecipes.length === 0 && <li className="rc-empty">No recipes match that.</li>}
             </ul>
           </div>
+        </div>
+      )}
+
+      {removed && (
+        <div className="rc-undo-bar" role="status">
+          <span>{removed.title} is off the plan</span>
+          <button type="button" onClick={() => { kitchen.restoreEntry(removed.week, removed.entry, removed.beforeId); setRemoved(null); }}>
+            Undo
+          </button>
         </div>
       )}
 

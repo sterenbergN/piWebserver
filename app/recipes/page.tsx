@@ -3,7 +3,10 @@
 import { useSearchParams } from 'next/navigation';
 import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import CoffeeApp from '@/components/coffee/CoffeeApp';
+import CookedOffer from '@/components/food/CookedOffer';
 import { useSitePopup } from '@/components/SitePopup';
+import { eatenOn } from '@/lib/food/cooked';
+import { localToday, type DateKey } from '@/lib/habits/dates';
 import { RECIPES_COPY } from '@/lib/recipes/grocery-client';
 import { currentWeek, groceriesLeft, pantryChecks, pendingCooks, planEntryFor, recipesFor } from '@/lib/recipes/kitchen';
 import { madeKey, recipesUsing, type Recipe, type UnitMode } from '@/lib/recipes/recipes';
@@ -66,6 +69,8 @@ function Recipes() {
   const [planning, setPlanning] = useState<{ recipe: Recipe; servings?: number } | null>(null);
   const [openServings, setOpenServings] = useState<number | undefined>();
   const [unitMode, setUnitMode] = useState<UnitMode>('us');
+  /** Cooked while this page is open: offered to the food log until it's undone. */
+  const [cooked, setCooked] = useState<{ recipeId: string; plan: string; date: DateKey; servings: number } | null>(null);
   const [flash, setFlash] = useState('');
   /** The last cook logged here, so a mistaken tap can be taken back for a few seconds. */
   const [lastCook, setLastCook] = useState<{ id: string; previous?: string; kitchenId: string } | null>(null);
@@ -212,9 +217,12 @@ function Recipes() {
       if (undo) {
         if (lastCook) kitchen.undoCook(lastCook.kitchenId);
         setLastCook(null);
+        setCooked(null);
       } else {
         const kitchenId = kitchen.cook(recipe, servingsUsed, plan ?? undefined);
         setLastCook({ id: recipe.id, previous: recipe.lastCookedAt, kitchenId });
+        const today = localToday();
+        setCooked({ recipeId: recipe.id, plan: plan?.entry.id ?? kitchenId, date: plan ? eatenOn(plan.week, plan.entry.day, today) : today, servings: servingsUsed });
         const shouldOpenSheet = extra?.openSheet ?? !extra;
         if (canEdit && shouldOpenSheet) {
           const target = updatedRecipe ?? recipe;
@@ -444,6 +452,7 @@ function Recipes() {
           unitMode={unitMode}
           timers={timers}
           cookLogged={lastCook?.id === activeRecipe.id}
+          foodOffer={cooked?.recipeId === activeRecipe.id && <CookedOffer key={cooked.plan} {...cooked} onDismiss={() => setCooked(null)} />}
           backLabel={BACK_LABELS[view]}
           onUnitMode={changeUnits}
           onBack={() => go({ view })}

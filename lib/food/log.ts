@@ -1,5 +1,6 @@
 import { cleanFood, cleanText, FoodInputError, parseFoodId } from './foods';
 import { cleanNutrients, roundNutrients, scaleNutrients, sumNutrients, zeroNutrients } from './nutrients';
+import { loggedFrom } from './cooked';
 import { cleanRecipeMatches, MAX_REMEMBERED } from './recipe-match';
 import type { Usage } from './search';
 import {
@@ -73,6 +74,8 @@ export function cleanSnapshot(raw: unknown): EntrySnapshot | null {
   return snap;
 }
 
+export const isPlanId = (value: unknown): value is string => typeof value === 'string' && ID.test(value);
+
 function cleanEntry(raw: unknown): LogEntry | null {
   if (!raw || typeof raw !== 'object') return null;
   const r = raw as Record<string, unknown>;
@@ -82,7 +85,7 @@ function cleanEntry(raw: unknown): LogEntry | null {
   const foodId = r.foodId === 'quick' || parseFoodId(r.foodId) ? (r.foodId as string) : 'quick';
   const servingId = typeof r.servingId === 'string' && r.servingId.length <= 40 ? r.servingId : 's';
   const at = typeof r.at === 'string' && !Number.isNaN(Date.parse(r.at)) ? r.at : new Date(0).toISOString();
-  return { id: r.id, meal: r.meal, foodId, servingId, amount, snapshot, at };
+  return { id: r.id, meal: r.meal, foodId, servingId, amount, snapshot, at, ...(isPlanId(r.plan) ? { plan: r.plan } : {}) };
 }
 
 function cleanTarget(value: unknown, min: number, max: number): number | undefined {
@@ -161,7 +164,7 @@ export type LogAction =
   | { type: 'rename-meal'; id: string; name: string }
   | { type: 'remove-meal'; id: string }
   /** A meal from a recipe: one entry, and any ingredient matches corrected on the way, remembered. */
-  | { type: 'recipe'; date: string; meal: Meal; item: ResolvedItem; remember?: Record<string, RecipeMatchPref> };
+  | { type: 'recipe'; date: string; meal: Meal; item: ResolvedItem; remember?: Record<string, RecipeMatchPref>; plan?: string };
 
 function dayOf(data: FoodUserData, date: unknown): LogEntry[] {
   if (!isDateKey(date)) throw new FoodInputError('Unknown day.');
@@ -252,7 +255,8 @@ export function applyLogAction(data: FoodUserData, action: LogAction, now: Date,
       if (!isDateKey(action.fromDate)) throw new FoodInputError('Unknown day.');
       const from = (data.days[action.fromDate] || []).filter((e) => e.meal === action.fromMeal);
       if (!from.length) throw new FoodInputError('Nothing was logged for that meal.');
-      const entries = from.map((e) => ({ ...e, id: newId(), meal: action.meal, at }));
+      // A copy is another helping, not the planned meal itself.
+      const entries = from.map(({ plan: _plan, ...e }) => ({ ...e, id: newId(), meal: action.meal, at }));
       pushEntries(data, action.date, entries);
       return entries;
     }
@@ -287,7 +291,10 @@ export function applyLogAction(data: FoodUserData, action: LogAction, now: Date,
       return [];
     case 'recipe': {
       if (!isMeal(action.meal)) throw new FoodInputError('Pick a meal.');
-      const entry = entryFrom(action.meal, action.item);
+      // Logged from this planned meal already (a retry, or ticked again later): that one stands.
+      const already = loggedFrom(data, action.plan);
+      if (already) return [already.entry];
+      const entry: LogEntry = { ...entryFrom(action.meal, action.item), ...(isPlanId(action.plan) ? { plan: action.plan } : {}) };
       pushEntries(data, action.date, [entry]);
       // The latest corrections go last, so when there are too many the oldest are the ones dropped.
       const fresh = cleanRecipeMatches(action.remember);

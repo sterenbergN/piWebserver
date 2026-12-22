@@ -512,6 +512,8 @@ export type PlanMeal = {
   cooked: boolean;
   /** Servings one person likely ate. */
   suggested: number;
+  /** Already in this account's food log. */
+  logged?: boolean;
 };
 
 /** The recipe on the review screen, and its lines. */

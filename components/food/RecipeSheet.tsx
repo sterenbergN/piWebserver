@@ -13,25 +13,30 @@ import { loadRecipeList, type RecipeList } from './recipe-client';
  * first (today's at the top), then every recipe with a search, then the
  * review screen for the one picked.
  */
-export function RecipeImport({ date, meal, busy, onLog, onBack }: {
+/** A recipe to open on, how much of it, and the planned meal it was. */
+export type RecipeStart = { recipe: RecipeSummary; servings: number; plan?: string };
+
+export function RecipeImport({ date, meal, busy, start, onLog, onBack }: {
   date: string;
   meal: Meal;
   busy?: boolean;
+  start?: RecipeStart;
   /** Post the change; true when it went in. */
   onLog: (action: Record<string, unknown>, what: string) => Promise<boolean>;
   onBack?: () => void;
 }) {
-  const [picked, setPicked] = useState<{ recipe: RecipeSummary; servings: number } | null>(null);
+  const [picked, setPicked] = useState<RecipeStart | null>(start ?? null);
   if (picked) {
-    return <RecipeReview key={picked.recipe.id} recipe={picked.recipe} servings={picked.servings} date={date} meal={meal} busy={busy} onLog={onLog} onBack={() => setPicked(null)} />;
+    return <RecipeReview key={picked.recipe.id} recipe={picked.recipe} servings={picked.servings} date={date} meal={meal} busy={busy}
+      onLog={(action, what) => onLog(picked.plan ? { ...action, plan: picked.plan } : action, what)} onBack={() => setPicked(null)} />;
   }
-  return <RecipePicker date={date} onBack={onBack} onPick={(recipe, servings) => setPicked({ recipe, servings })} />;
+  return <RecipePicker date={date} onBack={onBack} onPick={(recipe, servings, plan) => setPicked({ recipe, servings, plan })} />;
 }
 
 // The list barely changes while the sheet is open, so going back to it doesn't fetch it again.
 let cached: { date: string; list: RecipeList } | null = null;
 
-function RecipePicker({ date, onPick, onBack }: { date: string; onPick: (recipe: RecipeSummary, servings: number) => void; onBack?: () => void }) {
+function RecipePicker({ date, onPick, onBack }: { date: string; onPick: (recipe: RecipeSummary, servings: number, plan?: string) => void; onBack?: () => void }) {
   const [list, setList] = useState<RecipeList | null>(cached?.date === date ? cached.list : null);
   const [error, setError] = useState('');
   const [query, setQuery] = useState('');
@@ -50,9 +55,9 @@ function RecipePicker({ date, onPick, onBack }: { date: string; onPick: (recipe:
     return (list?.recipes ?? []).filter((r) => words.every((w) => r.title.toLowerCase().includes(w)));
   }, [list, query]);
 
-  const row = (recipe: RecipeSummary, key: string, sub: string, servings: number, day?: { label: string; today: boolean }) => (
+  const row = (recipe: RecipeSummary, key: string, sub: string, servings: number, day?: { label: string; today: boolean }, plan?: string) => (
     <li key={key} className="food-result">
-      <button type="button" className="food-result-main food-recipe-row" onClick={() => onPick(recipe, servings)}>
+      <button type="button" className="food-result-main food-recipe-row" onClick={() => onPick(recipe, servings, plan)}>
         <RecipeThumb recipe={recipe} />
         <span className="food-entry-name">
           <strong>{day && <span className={`food-recipe-day${day.today ? ' is-today' : ''}`}>{day.label}</span>}{recipe.title}</strong>
@@ -77,8 +82,10 @@ function RecipePicker({ date, onPick, onBack }: { date: string; onPick: (recipe:
                 {list.plan.map((p) => {
                   const recipe = byId.get(p.recipeId);
                   if (!recipe) return null;
-                  const sub = `${p.servings} ${p.servings === 1 ? 'serving' : 'servings'} planned${p.cooked ? ' · cooked' : ''}`;
-                  return row(recipe, `plan-${p.id}`, sub, p.suggested, { label: p.label, today: p.isToday });
+                  const sub = `${p.servings} ${p.servings === 1 ? 'serving' : 'servings'} planned${p.cooked ? ' · cooked' : ''}${p.logged ? ' · logged' : ''}`;
+                  return row(recipe, `plan-${p.id}`, sub, p.suggested, { label: p.label, today: p.isToday },
+                    // Picked again after it's logged, it's another helping. Meal prep is eaten over several days.
+                    p.day !== null && !p.logged ? p.id : undefined);
                 })}
               </ul>
             </>
@@ -102,9 +109,11 @@ function RecipePicker({ date, onPick, onBack }: { date: string; onPick: (recipe:
 }
 
 /** "From a recipe" on its own, from the Food page: pick the meal, pick the recipe, check it, log it. */
-export default function RecipeSheet({ date, meal: initialMeal, onChanged, onDone, onClose }: {
+export default function RecipeSheet({ date, meal: initialMeal, start, onChanged, onDone, onClose }: {
   date: string;
   meal: Meal;
+  /** Open on this recipe instead of the list. */
+  start?: RecipeStart;
   onChanged: (res: LogResponse) => void;
   /** After logging: a line to show the user. */
   onDone: (text: string) => void;
@@ -135,7 +144,7 @@ export default function RecipeSheet({ date, meal: initialMeal, onChanged, onDone
         {MEALS.map((m) => <button key={m} type="button" aria-pressed={meal === m} onClick={() => setMeal(m)}>{MEAL_LABELS[m]}</button>)}
       </div>
       {error && <p className="workout-error" style={{ marginBottom: '0.6rem' }}>{error}</p>}
-      <RecipeImport date={date} meal={meal} busy={busy} onLog={log} />
+      <RecipeImport date={date} meal={meal} busy={busy} start={start} onLog={log} />
     </Sheet>
   );
 }
