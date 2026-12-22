@@ -8,9 +8,9 @@ import Practice from '@/components/daily/Practice';
 import LevelInfo from '@/components/progress/LevelInfo';
 import { useDaily } from '@/components/daily/useDaily';
 import Confetti from '@/components/habits/Confetti';
-import { choresXpElsewhere, habitsXpElsewhere, skillsXpElsewhere, studyXpElsewhere } from '@/components/progress/otherXp';
+import { xpElsewhere } from '@/components/progress/otherXp';
 import { addDays, type DateKey } from '@/lib/habits/dates';
-import { levelFromXp } from '@/lib/progress/levels';
+import { levelOf, noXp, type XpSources } from '@/lib/progress/sources';
 import { TRACKS, TRACK_LABEL, type Track } from '@/lib/daily/types';
 import type { PartResponse } from '@/lib/daily/types';
 import 'katex/dist/katex.min.css';
@@ -36,8 +36,8 @@ function vibrate(pattern: number | number[]) {
 export default function DailyPage() {
   const d = useDaily();
   const [tab, setTab] = useState<TabId>('today');
-  /** XP from habits and chores; null until it has loaded. */
-  const [otherXp, setOtherXp] = useState<{ habits: number; chores: number; study: number; skills: number } | null>(null);
+  /** XP from the rest of the site; null until it has loaded. */
+  const [otherXp, setOtherXp] = useState<XpSources | null>(null);
   const [confetti, setConfetti] = useState(0);
   const [toast, setToast] = useState('');
   /** ?focus=track|topic (from the report's "Practice this") opens Practice filtered to it. */
@@ -92,11 +92,11 @@ export default function DailyPage() {
     }
   }, [wanted, d.day, d.state]);
 
-  // The profile level also counts habits and chores.
-  useEffect(() => { if (d.state === 'ready') Promise.all([habitsXpElsewhere(), choresXpElsewhere(), studyXpElsewhere(), skillsXpElsewhere()]).then(([a, b, c, s]) => setOtherXp({ habits: a, chores: b, study: c, skills: s })); }, [d.state, d.signedIn]);
+  // The profile level counts the whole site.
+  useEffect(() => { if (d.state === 'ready') xpElsewhere('questions').then(setOtherXp); }, [d.state, d.signedIn]);
 
-  const questionXp = d.progress?.stats.total.xp ?? 0;
-  const level = levelFromXp(questionXp + (otherXp ? otherXp.habits + otherXp.chores + otherXp.study + otherXp.skills : 0));
+  const xpSources = { ...(otherXp ?? noXp()), questions: d.progress?.stats.total.xp ?? 0 };
+  const level = levelOf(xpSources);
   const streak = d.progress?.stats.streak;
 
   // Celebrate a level up (not what was already true when the page opened).
@@ -170,7 +170,7 @@ export default function DailyPage() {
           <p>One engineering question a day: mechanical, controls and automation.</p>
         </div>
         {d.state === 'ready' && (
-          <button type="button" className="dq-level" title={`${level.xp} XP total (questions, habits and chores). Tap for what your level means.`}
+          <button type="button" className="dq-level" title={`${level.xp} XP total. Tap for what your level means.`}
             onClick={() => { chooseTab('stats'); setTimeout(() => document.getElementById('level')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50); }}>
             <span className="dq-level-badge">Lv {level.level}</span>
             <div className="dq-level-text">
@@ -305,7 +305,7 @@ export default function DailyPage() {
             </a>
           )}
           {tab === 'stats' && (
-            <LevelInfo sources={{ questions: questionXp, habits: otherXp?.habits ?? 0, chores: otherXp?.chores ?? 0, study: otherXp?.study ?? 0, skills: otherXp?.skills ?? 0 }} weeks={d.progress?.stats.weeks} />
+            <LevelInfo sources={xpSources} weeks={d.progress?.stats.weeks} />
           )}
           {tab === 'stats' && <DailyStats progress={d.progress} today={d.today} signedIn={d.signedIn} onOpen={openDay} onLeaderboard={d.setLeaderboard} />}
         </>

@@ -1,29 +1,26 @@
 'use client';
 
-import { LEVEL_TITLES, levelFromXp, nextTitle, xpForLevel } from '@/lib/progress/levels';
+import { LEVEL_TITLES, nextTitle, xpForLevel } from '@/lib/progress/levels';
+import { levelOf, totalXp, XP_SOURCES, type XpSource, type XpSources } from '@/lib/progress/sources';
 import { XP_RULES } from '@/lib/daily/progress';
 import { XP as HABIT_XP } from '@/lib/habits/stats';
 import { CHORE_XP } from '@/lib/chores/stats';
 import { STUDY_XP } from '@/lib/study/xp';
+import { MIN_SETS, WORKOUT_XP } from '@/lib/workout/xp';
 import { REVIEW_DAY_ANSWERS, SKILLS_XP } from '@/lib/skills/xp';
 import './level-info.css';
 
 type Props = {
   /** XP by where it came from. */
-  sources: { questions: number; habits: number; chores: number; study?: number; skills?: number };
+  sources: XpSources;
   /** Question XP per week, oldest first (the last is this week). */
   weeks?: { week: string; xp: number }[];
   /** Shows a close button (when the panel was opened from a level badge). */
   onClose?: () => void;
 };
 
-const SOURCES = [
-  { key: 'questions', icon: '🧠', label: 'Daily questions', href: '/daily' },
-  { key: 'habits', icon: '✅', label: 'Habits', href: '/habits' },
-  { key: 'chores', icon: '🧹', label: 'Chores', href: '/chores' },
-  { key: 'study', icon: '🩺', label: 'Study', href: '/study' },
-  { key: 'skills', icon: '🎯', label: 'Skills', href: '/skills' },
-] as const;
+/** Parts of the site not everyone uses: listed once they've earned something. */
+const SOME_USE: XpSource[] = ['workouts', 'study', 'skills'];
 
 /**
  * What your profile level means: where the XP came from, how far to the next
@@ -31,10 +28,9 @@ const SOURCES = [
  * earns XP.
  */
 export default function LevelInfo({ sources, weeks, onClose }: Props) {
-  const study = sources.study ?? 0;
-  const skills = sources.skills ?? 0;
-  const total = sources.questions + sources.habits + sources.chores + study + skills;
-  const level = levelFromXp(total);
+  const { study, skills, workouts } = sources;
+  const total = totalXp(sources);
+  const level = levelOf(sources);
   const title = nextTitle(level.level);
   // Question pace over the last four full weeks (this week isn't over).
   const recent = (weeks ?? []).slice(-5, -1);
@@ -67,8 +63,8 @@ export default function LevelInfo({ sources, weeks, onClose }: Props) {
 
       <h4 className="lv-sub">Where your XP comes from</h4>
       <ul className="lv-sources">
-        {SOURCES.filter((s) => (s.key !== 'study' || study > 0) && (s.key !== 'skills' || skills > 0)).map((s) => {
-          const xp = sources[s.key] ?? 0;
+        {XP_SOURCES.filter((s) => sources[s.key] > 0 || !SOME_USE.includes(s.key)).map((s) => {
+          const xp = sources[s.key];
           return (
             <li key={s.key}>
               <a href={s.href}><span aria-hidden>{s.icon}</span> {s.label}</a>
@@ -113,6 +109,14 @@ export default function LevelInfo({ sources, weeks, onClose }: Props) {
             {CHORE_XP.effort.slice(1).join(' / ')} for quick / medium / big chores, +{CHORE_XP.onTime} when done by the due date.
             On-time streaks: {CHORE_XP.milestones.map(([len, bonus]) => `${len} in a row → +${bonus}`).join(', ')}.
           </dd>
+          {workouts > 0 && (
+            <>
+              <dt>🏋️ Workouts</dt>
+              <dd>
+                {WORKOUT_XP.session} for a session of {MIN_SETS} or more sets, and {WORKOUT_XP.set} for each set. {WORKOUT_XP.record} for a personal record on a lift. Up to {WORKOUT_XP.dayCap} a day.
+              </dd>
+            </>
+          )}
           {study > 0 && (
             <>
               <dt>🩺 Study</dt>

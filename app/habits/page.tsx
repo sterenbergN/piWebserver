@@ -12,8 +12,8 @@ import { useHabits } from '@/components/habits/useHabits';
 import { addDays, type DateKey } from '@/lib/habits/dates';
 import { isActive, type Habit, type HabitInput } from '@/lib/habits/habits';
 import { dayScore, FREEZE_EVERY, MAX_FREEZES, freezeState, habitMeta, habitStarts, habitXp, isDueOn, isPerfectDay, isWeekly, perfectStreak, XP } from '@/lib/habits/stats';
-import { levelFromXp } from '@/lib/progress/levels';
-import { choresXpElsewhere, questionsXpElsewhere, skillsXpElsewhere, studyXpElsewhere } from '@/components/progress/otherXp';
+import { levelOf, noXp, type XpSources } from '@/lib/progress/sources';
+import { xpElsewhere } from '@/components/progress/otherXp';
 import LevelInfo from '@/components/progress/LevelInfo';
 import './habits.css';
 
@@ -59,33 +59,33 @@ export default function HabitsPage() {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
   };
 
-  // The profile level also counts XP from daily questions, chores and studying.
-  const [otherXp, setOtherXp] = useState<{ questions: number; chores: number; study: number; skills: number } | null>(null);
+  // The profile level counts the whole site.
+  const [otherXp, setOtherXp] = useState<XpSources | null>(null);
   useEffect(() => {
-    if (h.mode === 'account' || h.mode === 'device') Promise.all([questionsXpElsewhere(), choresXpElsewhere(), studyXpElsewhere(), skillsXpElsewhere()]).then(([questions, chores, study, skills]) => setOtherXp({ questions, chores, study, skills }));
+    if (h.mode === 'account' || h.mode === 'device') xpElsewhere('habits').then(setOtherXp);
   }, [h.mode]);
-  const elsewhereXp = otherXp ? otherXp.questions + otherXp.chores + otherXp.study + otherXp.skills : null;
   /** The level panel, opened from the level badge (or /habits#level). */
   const [showLevel, setShowLevel] = useState(false);
   useEffect(() => { if (window.location.hash === '#level') setShowLevel(true); }, []);
 
   const derived = useMemo(() => {
     const freezes = freezeState(data, today);
-    const xp = habitXp(data, today) + (elsewhereXp ?? 0);
+    const xpSources = { ...(otherXp ?? noXp()), habits: habitXp(data, today) };
     return {
       ...freezes,
-      level: levelFromXp(xp),
+      xpSources,
+      level: levelOf(xpSources),
       perfect: perfectStreak(data, today, freezes.frozen),
       perfectToday: isPerfectDay(data, today),
       starts: habitStarts(data.habits, data.log),
     };
-  }, [data, today, elsewhereXp]);
+  }, [data, today, otherXp]);
 
   // Confetti for a perfect day and a level up, but not for what was already true on load.
   const seen = useRef<{ level: number; perfectToday: boolean } | null>(null);
   useEffect(() => {
-    // Wait for question and chore XP, so it arriving isn't mistaken for a level up.
-    if ((h.mode !== 'account' && h.mode !== 'device') || elsewhereXp === null) return;
+    // Wait for the other XP, so it arriving isn't mistaken for a level up.
+    if ((h.mode !== 'account' && h.mode !== 'device') || otherXp === null) return;
     const now = { level: derived.level.level, perfectToday: derived.perfectToday };
     const before = seen.current;
     seen.current = now;
@@ -98,7 +98,7 @@ export default function HabitsPage() {
       setToast(`Perfect day! +${XP.perfectDay} XP`);
       vibrate([30, 60, 30]);
     }
-  }, [derived, h.mode, elsewhereXp]);
+  }, [derived, h.mode, otherXp]);
   useEffect(() => {
     if (!toast) return;
     const t = setTimeout(() => setToast(''), 3200);
@@ -145,7 +145,7 @@ export default function HabitsPage() {
       </header>
 
       {showLevel && h.mode !== 'loading' && h.mode !== 'error' && (
-        <LevelInfo sources={{ questions: otherXp?.questions ?? 0, habits: habitXp(data, today), chores: otherXp?.chores ?? 0, study: otherXp?.study ?? 0, skills: otherXp?.skills ?? 0 }} onClose={() => setShowLevel(false)} />
+        <LevelInfo sources={derived.xpSources} onClose={() => setShowLevel(false)} />
       )}
 
       {h.mode === 'device' && (

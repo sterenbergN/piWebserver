@@ -11,12 +11,14 @@ import { freezeState, habitXp, perfectStreak } from '@/lib/habits/stats';
 import { emptyChoresData, normalizeChoresData, type ChoresData } from '@/lib/chores/chores';
 import { choreXp, weekBoard } from '@/lib/chores/stats';
 import { choresFile, findHousehold } from '@/lib/chores/households';
-import { levelFromXp } from '@/lib/progress/levels';
+import { levelOf, totalXp } from '@/lib/progress/sources';
+import { loadHistoryData } from '@/lib/workout/history';
+import { workoutXp } from '@/lib/workout/xp';
 import { readStudyXp } from '@/lib/study/store';
 import { readSkillsXp } from '@/lib/skills/store';
 
 // Only people who switched the leaderboard on appear here. Each row has their
-// question, habit and chore XP (and study XP counts toward their level), so the page can rank by any of them or by level.
+// question, habit and chore XP (their level counts the whole site), so the page can rank by any of them or by level.
 
 async function habitsFor(userId: string, today: string) {
   if (!/^[\w-]{1,64}$/.test(userId)) return { xp: 0, streak: 0 };
@@ -35,7 +37,11 @@ async function choresFor(userId: string, today: string, households: Map<string, 
 export async function GET(request: Request) {
   try {
     const today = clampToday(new URL(request.url).searchParams.get('today'));
-    const [ids, index, users, me] = await Promise.all([listUserIds(), questionIndex(), loadUsersData(), getAuthenticatedWorkoutUserId()]);
+    const [ids, index, users, me, workouts] = await Promise.all([
+      listUserIds(), questionIndex(), loadUsersData(), getAuthenticatedWorkoutUserId(),
+      // One file for everyone. Damaged (already logged by the read), it costs the workout XP, not the board.
+      loadHistoryData().then((d) => d.history, () => []),
+    ]);
     const questions = new Map([...index].map(([id, at]) => [id, at.question]));
     const names = new Map(users.users.map((u) => [u.id, String(u.username || '')]));
     const households = new Map<string, ChoresData>();
@@ -46,8 +52,9 @@ export async function GET(request: Request) {
         if (!data.leaderboard || !names.get(id)) continue;
         const stats = questionStats(scoreAll(data.attempts, questions), today);
         const [habits, chores, study, skills] = await Promise.all([habitsFor(id, today), choresFor(id, today, households), readStudyXp(id), readSkillsXp(id)]);
-        const total = stats.total.xp + habits.xp + chores.xp + study + skills;
-        const level = levelFromXp(total);
+        const sources = { questions: stats.total.xp, habits: habits.xp, chores: chores.xp, workouts: workoutXp(workouts.filter((w) => w.userId === id)), study, skills };
+        const total = totalXp(sources);
+        const level = levelOf(sources);
         rows.push({
           name: names.get(id)!, me: id === me, xp: stats.total.xp, week: stats.xpThisWeek, streak: stats.streak.current, solved: stats.total.solved,
           habits, chores, total, level: level.level, title: level.title,

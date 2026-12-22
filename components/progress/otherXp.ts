@@ -6,8 +6,9 @@ import { habitXp } from '@/lib/habits/stats';
 import { questionStats, scoreAll, type Attempt } from '@/lib/daily/progress';
 import { normalizeChoresData } from '@/lib/chores/chores';
 import { choreXp } from '@/lib/chores/stats';
+import { noXp, XP_SOURCES, type XpSource, type XpSources } from '@/lib/progress/sources';
 
-// The profile level adds up XP from habits, daily questions, chores, studying and Skills. Each
+// The profile level adds up XP from every source in lib/progress/sources.ts. Each
 // page works out its own XP and fetches the others' here: from the account when
 // signed in, from this device otherwise.
 
@@ -15,7 +16,7 @@ function fromStorage<T>(key: string): T | null {
   try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch { return null; }
 }
 
-export async function habitsXpElsewhere(): Promise<number> {
+async function habitsXpElsewhere(): Promise<number> {
   const today = localToday();
   try {
     const res = await fetch(`/api/habits?today=${today}`, { cache: 'no-store' });
@@ -30,7 +31,7 @@ export async function habitsXpElsewhere(): Promise<number> {
   return habitXp(normalizeHabitsData(fromStorage('habits:device'), today), today);
 }
 
-export async function questionsXpElsewhere(): Promise<number> {
+async function questionsXpElsewhere(): Promise<number> {
   const today = localToday();
   try {
     const res = await fetch(`/api/daily/progress?today=${today}`, { cache: 'no-store' });
@@ -47,7 +48,7 @@ export async function questionsXpElsewhere(): Promise<number> {
 }
 
 /** XP for the chores you did (in a shared household, only your own). */
-export async function choresXpElsewhere(): Promise<number> {
+async function choresXpElsewhere(): Promise<number> {
   const today = localToday();
   try {
     const res = await fetch(`/api/chores?today=${today}`, { cache: 'no-store' });
@@ -62,10 +63,10 @@ export async function choresXpElsewhere(): Promise<number> {
   return choreXp(normalizeChoresData(fromStorage('chores:device'), today), null);
 }
 
-/** XP from Skills. Only accounts have any: Skills lives on the account. */
-export async function skillsXpElsewhere(): Promise<number> {
+/** One number from an endpoint only accounts have (those features live on the account), 0 without it. */
+async function accountXp(url: string): Promise<number> {
   try {
-    const res = await fetch('/api/skills/xp', { cache: 'no-store' });
+    const res = await fetch(url, { cache: 'no-store' });
     if (!res.ok) return 0;
     const body = await res.json();
     return body.success ? body.xp : 0;
@@ -74,14 +75,18 @@ export async function skillsXpElsewhere(): Promise<number> {
   }
 }
 
-/** XP from studying. Only accounts have any: study lives on the account. */
-export async function studyXpElsewhere(): Promise<number> {
-  try {
-    const res = await fetch('/api/study/xp', { cache: 'no-store' });
-    if (!res.ok) return 0;
-    const body = await res.json();
-    return body.success ? body.xp : 0;
-  } catch {
-    return 0;
-  }
+const ELSEWHERE: Record<XpSource, () => Promise<number>> = {
+  questions: questionsXpElsewhere,
+  habits: habitsXpElsewhere,
+  chores: choresXpElsewhere,
+  workouts: () => accountXp('/api/workout/xp'),
+  study: () => accountXp('/api/study/xp'),
+  skills: () => accountXp('/api/skills/xp'),
+};
+
+/** The XP from every source but `mine`, the ones this page works out itself (left at 0 here). */
+export async function xpElsewhere(...mine: XpSource[]): Promise<XpSources> {
+  const out = noXp();
+  await Promise.all(XP_SOURCES.filter((s) => !mine.includes(s.key)).map(async ({ key }) => { out[key] = await ELSEWHERE[key](); }));
+  return out;
 }
