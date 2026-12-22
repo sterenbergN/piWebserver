@@ -55,10 +55,12 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   },
   bracketBattles: {
     gameType: 'bracket-battles',
-    game: 'each player writes an answer to a prompt and the answers face off head to head in a knockout bracket until one is champion.',
+    game: 'a knockout tournament: in every match two players each write a short answer to the same prompt, the room votes for the better one, and the winner plays the next round with a new prompt.',
     entry: 'an open-ended prompt that invites a short, funny or bold answer',
     rules: [
+      'Two people answer the same prompt, so leave room for two quite different answers: nothing with one obvious joke they would both write.',
       'Answers should be easy to compare head to head ("The best…", "The worst…", "The most useless…").',
+      'It must be answerable in under 40 characters and about 20 seconds, with no special knowledge.',
       'Keep it under about 12 words.',
     ],
     format: 'Prompt',

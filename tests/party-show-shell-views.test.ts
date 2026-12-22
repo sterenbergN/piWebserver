@@ -92,7 +92,7 @@ test('Quip Clash voting reads the prompt and both answers; Bluff Clash reads eve
   assert.match(quip.say!, /^Worst pizza topping\. Regret… or… Glitter\?$/);
   const bluff = onPhase({ ...base, gameType: 'bluff-clash', phase: 'VOTING', hostData: { prompt: 'Romans used ___ as mouthwash', choices: [{ id: '1', text: 'urine' }, { id: '2', text: 'vinegar' }, { id: '3', text: 'wine' }] } }, 'BLUFFING');
   for (const word of ['Romans used', 'urine', 'vinegar', 'Or wine']) assert.ok(bluff.say!.includes(word), word);
-  const bracket = onPhase({ ...base, gameType: 'bracket-battles', phase: 'MATCHUP', hostData: { prompt: 'P', answers: [{ answer: 'X' }, { answer: 'Y' }] } }, 'PREDICTION');
+  const bracket = onPhase({ ...base, gameType: 'bracket-battles', phase: 'MATCHUP', hostData: { prompt: 'P', answers: [{ answer: 'X' }, { answer: 'Y' }] } }, 'PROMPTING');
   assert.match(bracket.say!, /X… versus… Y/, 'Bracket still reads both');
 });
 

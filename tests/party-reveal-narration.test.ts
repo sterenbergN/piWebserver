@@ -27,7 +27,8 @@ const cases: { name: string; state: Parameters<typeof onPhase>[0]; secret: strin
   { name: 'the Crypt', state: room('trivia-death', 'KILLING_FLOOR_RESULTS', { dead: ['p3'], survived: ['p1'] }), secret: 'Cy' },
   { name: 'Bluff truth', state: room('bluff-clash', 'ROUND_RESULTS', { truth: 'emus', revealTimeline: [500, 1600, 2250, 3350, 4450, 5400] }), secret: 'emus', at: 3350 },
   { name: 'Bracket match', state: room('bracket-battles', 'MATCH_RESULT', { winner: { answer: 'Glitter' }, revealTimeline: [300, 960, 2060, 2760] }), secret: 'Glitter', at: 2060 },
-  { name: 'Bracket champion', state: room('bracket-battles', 'CHAMPION', { champion: { answer: 'Glitter' }, championAuthor: 'p1', revealTimeline: [300, 2300, 3600, 4600, 5130] }), secret: 'Glitter', at: 2300 },
+  { name: 'Bracket champion', state: room('bracket-battles', 'CHAMPION', { championAuthor: 'p1', revealTimeline: [300, 2300, 3800, 5200] }), secret: 'Ann', at: 2300 },
+  { name: 'Bracket best loser', state: room('bracket-battles', 'ROBBED', { answer: 'Glitter', author: 'p2', revealTimeline: [200, 1500, 3000, 3700] }), secret: 'Bo', at: 3000 },
   { name: 'Emoji phrase', state: room('emoji-telephone', 'REVEAL', { reveal: { phrase: 'Free Willy' }, revealTimeline: [500, 1300, 2100, 3100] }), secret: 'Free Willy', at: 2100 },
 ];
 
@@ -48,7 +49,8 @@ test('the escalation moments are announced', () => {
   assert.match(onPhase(room('quip-clash', 'PROMPTING', { multiplier: 2, round: 2 }), 'ROUND_RESULTS').say || '', /double/);
   assert.match(onPhase(room('bluff-clash', 'BLUFFING', { finalFib: true, multiplier: 3, round: 5 }), 'ROUND_RESULTS').say || '', /triple/);
   assert.match(onPhase(room('wavelength', 'DIALING', { multiplier: 2, round: 3, clue: 'tea' }), 'ROUND_RESULTS').card?.subtitle || '', /Double/);
-  assert.match(onPhase(room('bracket-battles', 'MATCHUP', { isFinal: true, answers: [{ answer: 'X' }, { answer: 'Y' }] }), 'MATCH_RESULT').card?.title || '', /Final/);
+  assert.match(onPhase(room('bracket-battles', 'PROMPTING', { isFinal: true }), 'BRACKET').card?.title || '', /Final/);
+  assert.match(onPhase(room('bracket-battles', 'MATCHUP', { isFinal: true, game: 3, answers: [{ answer: 'X' }, { answer: 'Y' }] }), 'MATCH_RESULT').card?.title || '', /Decider/);
   assert.match(onPhase(room('trivia-death', 'QUESTION', { stake: 700, question: 'Q?' }), 'QUESTION_RESULTS').say || '', /^For 700 dollars: Q\?/);
 });
 
@@ -78,11 +80,15 @@ test('phones leave the result to the TV, and a phones-only room has no TV to wai
   const { phoneRevealHold } = await import('../components/party/show/reveal');
   const { sanitizePublicData } = await import('../lib/party/player-stream');
   const hd = { revealTimeline: [300, 1500, 2200] };
-  // Quip, Bluff, Bracket and Emoji phones named the winner while the TV was still building up to it.
-  for (const at of ['quip-clash:ROUND_RESULTS', 'quip-clash:FINAL_ROUND_RESULTS', 'bluff-clash:ROUND_RESULTS', 'bracket-battles:MATCH_RESULT', 'emoji-telephone:CHAIN_RESULT', 'emoji-telephone:REVEAL']) {
+  // Quip, Bluff and Emoji phones named the winner while the TV was still building up to it.
+  for (const at of ['quip-clash:ROUND_RESULTS', 'quip-clash:FINAL_ROUND_RESULTS', 'bluff-clash:ROUND_RESULTS', 'emoji-telephone:CHAIN_RESULT', 'emoji-telephone:REVEAL']) {
     const [gameType, phase] = at.split(':');
     assert.deepEqual(phoneRevealHold({ gameType, phase }, {}, hd), { ms: 2200, gate: true }, at);
     assert.deepEqual(phoneRevealHold({ gameType, phase, settings: { phonesOnly: true } }, {}, hd), { ms: 0, gate: false }, `${at} without a TV`);
+  }
+  // Bracket Battles' phone builds up beat by beat with the TV; the gate on top made it wait twice.
+  for (const phase of ['MATCH_RESULT', 'ROBBED', 'CHAMPION']) {
+    assert.deepEqual(phoneRevealHold({ gameType: 'bracket-battles', phase }, {}, hd), { ms: 2200, gate: false }, phase);
   }
   // Playing a chain back isn't a result: the phone says which step is yours.
   assert.equal(phoneRevealHold({ gameType: 'emoji-telephone', phase: 'CHAIN_PLAY' }, {}, hd).gate, false);

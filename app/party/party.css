@@ -1350,18 +1350,6 @@
 .admin-file-label:hover { border-color: var(--party-purple-lt); background: rgba(168,85,247,0.05); }
 .admin-ai-box { border: 1px solid rgba(168,85,247,0.35); background: rgba(168,85,247,0.08); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1rem; }
 
-/* ----------------------------------------------------------
-   BRACKET BATTLES
-   ---------------------------------------------------------- */
-.host-bracket-tree { display: flex; justify-content: space-around; width: 100%; max-width: 1200px; margin-top: 2rem; }
-.host-bracket-col { display: flex; flex-direction: column; justify-content: space-around; flex: 1; }
-.host-bracket-match { background: rgba(0,0,0,0.4); border: 2px solid rgba(255,255,255,0.1); border-radius: 8px; margin: 0.5rem; padding: 0.5rem; text-align: center; position: relative; }
-.host-bracket-match.resolved { opacity: 0.5; }
-.host-bracket-match.active { border-color: var(--party-cyan); box-shadow: 0 0 15px var(--party-cyan); z-index: 10; opacity: 1; transform: scale(1.1); transition: all 0.3s; }
-.host-bracket-answer { font-family: var(--party-font-display); font-size: 0.9rem; padding: 0.25rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; border-bottom: 1px solid rgba(255,255,255,0.1); }
-.host-bracket-answer:last-child { border-bottom: none; }
-.host-bracket-winner { color: var(--party-cyan); font-weight: bold; }
-
 .player-mash-btn { width: 200px; height: 200px; border-radius: 50%; background: var(--party-red); border: 10px solid #fff; font-size: 3rem; font-family: var(--party-font-display); font-weight: 900; color: #fff; box-shadow: 0 10px 0 #991b1b, inset 0 10px 20px rgba(255,255,255,0.5); cursor: pointer; transition: transform 0.05s; display: flex; align-items: center; justify-content: center; user-select: none; margin: 2rem auto; }
 .player-mash-btn:active { transform: translateY(10px); box-shadow: 0 0 0 #991b1b, inset 0 10px 20px rgba(255,255,255,0.5); }
 
@@ -2542,37 +2530,6 @@ body.party-tv .host-stage:has(> .final-show) { padding-bottom: 0.75rem; }
 .comedy-bluff-grid[data-spotting] .comedy-bluff-card.truth { opacity: 1; border-color: var(--party-green); background: rgba(34,197,94,0.16); box-shadow: var(--party-glow-green); transform: scale(1.04); }
 .comedy-bluff-grid[data-count="10"] .comedy-bluff-text, .comedy-bluff-grid[data-count="11"] .comedy-bluff-text, .comedy-bluff-grid[data-count="12"] .comedy-bluff-text, .comedy-bluff-grid[data-count="13"] .comedy-bluff-text, .comedy-bluff-grid[data-count="14"] .comedy-bluff-text, .comedy-bluff-grid[data-count="15"] .comedy-bluff-text, .comedy-bluff-grid[data-count="16"] .comedy-bluff-text, .comedy-bluff-grid[data-count="17"] .comedy-bluff-text, .comedy-bluff-grid[data-count="18"] .comedy-bluff-text { font-size: clamp(1rem, 2.2vh, 1.35rem); }
 .comedy-bluff-grid[data-count="10"] .comedy-face, .comedy-bluff-grid[data-count="11"] .comedy-face, .comedy-bluff-grid[data-count="12"] .comedy-face, .comedy-bluff-grid[data-count="13"] .comedy-face, .comedy-bluff-grid[data-count="14"] .comedy-face, .comedy-bluff-grid[data-count="15"] .comedy-face, .comedy-bluff-grid[data-count="16"] .comedy-face, .comedy-bluff-grid[data-count="17"] .comedy-face, .comedy-bluff-grid[data-count="18"] .comedy-face { width: 1.9rem; height: 1.9rem; font-size: 1.1rem; border-width: 2px; }
-
-/* Bracket Battles: matchups, the final, decided matches and the champion finale. */
-.bracket-prompt { font-size: clamp(1.15rem, 2.8vh, 1.6rem); font-style: italic; }
-.bracket-versus { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: clamp(1.5rem, 4vw, 3.5rem); width: 100%; margin-top: clamp(0.3rem, 1.5vh, 1rem); }
-.bracket-vs { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); width: clamp(2.8rem, 6.5vh, 4rem); height: clamp(2.8rem, 6.5vh, 4rem); border-radius: 50%; display: grid; place-items: center; background: var(--party-red); color: #fff; font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1rem, 2.4vh, 1.4rem); box-shadow: 0 0 24px rgba(239,68,68,0.6); z-index: 2; animation: revealSlam 360ms cubic-bezier(0.2, 0.9, 0.3, 1.4) 400ms both; }
-.bracket-card { max-width: none; display: flex; flex-direction: column; gap: clamp(0.4rem, 1.2vh, 0.8rem); padding: clamp(1rem, 2.6vh, 1.75rem); border: 4px solid var(--party-cyan); animation: revealLand 420ms cubic-bezier(0.2, 0.9, 0.3, 1.25) both; transition: border-color 0.3s, opacity 0.4s, transform 0.4s, box-shadow 0.3s; }
-.bracket-versus.result .bracket-card { border-color: rgba(255,255,255,0.15); }
-.bracket-versus.result .bracket-card.won { border-color: var(--party-green); box-shadow: var(--party-glow-green); transform: scale(1.03); }
-.bracket-versus.result .bracket-card.lost { opacity: 0.55; transform: scale(0.97); }
-.bracket-card-prompt { font-size: clamp(1rem, 2.1vh, 1.2rem); color: var(--party-text-muted); font-style: italic; }
-.bracket-card-answer { font-family: var(--party-font-display); font-size: clamp(1.5rem, 4.2vh, 2.5rem); font-weight: 900; line-height: 1.15; overflow-wrap: anywhere; }
-.bracket-advance { font-family: var(--party-font-display); font-weight: 900; color: var(--party-green); font-size: clamp(1.4rem, 3.6vh, 2.2rem); }
-.bracket-advance-note { font-family: var(--party-font-body); font-size: 0.6em; color: var(--party-text-muted); }
-.bracket-final-banner { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(2.6rem, 8vh, 5rem); line-height: 1; letter-spacing: 0.06em; background: linear-gradient(135deg, #fde047, #f59e0b, #fde047); -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; filter: drop-shadow(0 0 28px rgba(250,204,21,0.65)); animation: revealSlam 520ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
-.bracket-final .bracket-card { border-color: var(--party-yellow); box-shadow: 0 0 30px rgba(250,204,21,0.25); }
-.bracket-final .bracket-versus.result .bracket-card.won { border-color: var(--party-yellow); box-shadow: var(--party-glow-yellow); }
-.bracket-final .bracket-advance { color: var(--party-yellow); }
-.bracket-champion { gap: clamp(0.3rem, 1.2vh, 0.8rem); }
-.bracket-trophy { font-size: clamp(3.5rem, 11vh, 6.5rem); line-height: 1; animation: bracketTrophy 1.1s ease-in-out infinite alternate; }
-.bracket-champion.crowned .bracket-trophy { animation: revealSlam 420ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both, bracketGlow 1.4s 0.5s ease-in-out infinite alternate; }
-@keyframes bracketTrophy { from { transform: translateY(0) rotate(-6deg); } to { transform: translateY(-8px) rotate(6deg); } }
-@keyframes bracketGlow { from { filter: drop-shadow(0 0 0 rgba(250,204,21,0)); } to { filter: drop-shadow(0 0 30px rgba(250,204,21,0.9)); } }
-.bracket-drumroll { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(1.6rem, 4.4vh, 2.8rem); color: var(--party-text-muted); animation: bracketPulse 0.5s ease-in-out infinite alternate; }
-.bracket-drumroll.done { color: var(--party-yellow); animation: revealSlam 360ms cubic-bezier(0.2, 0.9, 0.3, 1.4) both; }
-@keyframes bracketPulse { from { opacity: 0.55; transform: scale(0.98); } to { opacity: 1; transform: scale(1.02); } }
-.bracket-champion-answer { font-family: var(--party-font-display); font-weight: 900; font-size: clamp(2.2rem, 7vh, 4.4rem); line-height: 1.1; color: var(--party-yellow); text-shadow: 0 0 30px rgba(250,204,21,0.5); overflow-wrap: anywhere; }
-.bracket-champion-author { font-size: clamp(1.6rem, 4.4vh, 2.6rem); font-weight: 900; }
-.bracket-called { font-size: clamp(1.15rem, 2.6vh, 1.5rem); font-weight: 800; }
-@media (prefers-reduced-motion: reduce) {
-  .bracket-vs, .bracket-card, .bracket-final-banner, .bracket-trophy, .bracket-champion.crowned .bracket-trophy, .bracket-drumroll, .bracket-drumroll.done { animation: none; }
-}
 
 /* Emoji Telephone: the clue, and the guesses worst to best before the phrase. */
 .emoji-clue-card { max-width: none; width: 100%; padding: clamp(0.8rem, 2.2vh, 1.5rem); text-align: center; }

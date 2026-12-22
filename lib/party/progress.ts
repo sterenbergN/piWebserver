@@ -39,9 +39,11 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
       return true;
     }
     case 'bracket-battles':
-      if (state.phase === 'PROMPTING') return Boolean(state.gameData?.answers?.[pid] || pd?.phase === 'WAITING');
-      if (state.phase === 'PREDICTION') return Boolean(state.gameData?.predictions?.[pid] || pd?.phase === 'WAITING');
-      if (state.phase === 'MATCHUP') return !pd?.answers?.length || Boolean(state.gameData?.votes?.[pid] || pd?.phase === 'WAITING');
+      // Writers send every answer they owe; everyone else backs a winner in each match.
+      if (state.phase === 'PROMPTING') {
+        return pd?.phase === 'BACKING' ? (pd.matches || []).every((m: { id: number }) => pd.picks?.[m.id]) : pd?.phase !== 'PROMPTING';
+      }
+      if (state.phase === 'MATCHUP') return pd?.phase !== 'MATCHUP' || Boolean(pd?.voted);
       return true;
     case 'spyfall': {
       const acc = state.gameData?.accusation;

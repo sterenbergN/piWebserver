@@ -17,16 +17,18 @@ export function prefersReducedMotion(): boolean {
  * reduced motion, or a null key, every beat shows at once.
  */
 export function useRevealStep(key: string | null, timeline: number[]): number {
-  const [step, setStep] = useState(-1);
+  const [reached, setReached] = useState<{ of: string | null; step: number }>({ of: null, step: -1 });
   const signature = timeline.join(',');
+  const of = `${key}|${signature}`;
   useEffect(() => {
-    if (key === null || prefersReducedMotion()) { setStep(timeline.length - 1); return; }
-    setStep(-1);
-    const timers = timeline.map((at, i) => setTimeout(() => setStep((s) => Math.max(s, i)), Math.max(0, at)));
+    if (key === null || prefersReducedMotion()) { setReached({ of, step: timeline.length - 1 }); return; }
+    setReached({ of, step: -1 });
+    const timers = timeline.map((at, i) => setTimeout(() => setReached((r) => ({ of, step: Math.max(r.step, i) })), Math.max(0, at)));
     return () => timers.forEach(clearTimeout);
     // The timeline's values, not its identity: callers pass array literals.
   }, [key, signature]);
-  return step;
+  // Until the effect has run, `reached` is still the last reveal's: showing it would flash the new one's ending.
+  return reached.of === of ? reached.step : -1;
 }
 
 export type RevealEffect = 'land' | 'slam' | 'fill' | 'fade' | 'pop';
@@ -93,10 +95,9 @@ export function revealHoldMs(hd: { revealMs?: unknown; revealTimeline?: unknown 
   return typeof last === 'number' ? Math.max(0, last) : 0;
 }
 
-/** Results the phone would otherwise show at once, and so ahead of the TV. The other games' phones wait by themselves (PhoneRevealGate). */
+/** Results the phone would otherwise show at once, and so ahead of the TV. The other games' phones wait by themselves (PhoneRevealGate), or, like Bracket Battles', build up beat by beat with the TV. */
 const TELLS_EARLY = new Set([
   'quip-clash:ROUND_RESULTS', 'quip-clash:FINAL_ROUND_RESULTS', 'bluff-clash:ROUND_RESULTS',
-  'bracket-battles:MATCH_RESULT', 'bracket-battles:CHAMPION',
   'emoji-telephone:REVEAL', 'emoji-telephone:CHAIN_RESULT', 'emoji-telephone:CHAIN_QUICK',
 ]);
 

@@ -75,14 +75,26 @@ export function bluffTimeline(fooledPerLie: number[], truthFinders: number): num
   return out;
 }
 
-/** Bracket Battles' champion: [drumroll, answer, author, who called it, oracle points]. */
-export function championTimeline(predictors: number): number[] {
+/**
+ * A Bracket Battles result: [faces, bar, author, points] (+ [backers] when somebody backed one of
+ * the two). `voters` is null when nobody voted (a forfeit or a walkover): the empty side shows first.
+ */
+export function bracketResultTimeline(voters: number | null, backed: boolean): number[] {
+  const base = voters === null ? [300, 900, 1500, 2200] : headToHeadTimeline(voters);
+  return backed ? [...base, base[base.length - 1] + 900] : base;
+}
+
+/** Bracket Battles' best answer that lost: ["Robbed!", the answer, its author, the points]. */
+export function robbedTimeline(): number[] {
+  return [200, 1500, 3000, 3700];
+}
+
+/** Bracket Battles' champion: [drumroll, their name, their winning answers (one by one), the crown's points]. */
+export function championTimeline(road: number): number[] {
   const drum = 300;
-  const answer = 2300;
-  const author = answer + 1300;
-  const called = author + 1000;
-  const points = called + 350 + facesTime(predictors);
-  return [drum, answer, author, called, points];
+  const name = 2300;
+  const answers = name + 1500;
+  return [drum, name, answers, answers + road * 450 + 500];
 }
 
 /**

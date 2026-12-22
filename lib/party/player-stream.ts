@@ -122,20 +122,20 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       }
       break;
     case 'bracket-battles':
-      // Entries carry an opaque key, never their author, until a match is decided.
-      if (phase === 'MATCH_RESULT') {
-        out.winner = hd.winner;
-        out.loser = hd.loser;
-        out.winnerAuthor = hd.winnerAuthor;
-        out.loserAuthor = hd.loserAuthor;
-        out.votes = hd.votes;
-        out.isFinal = Boolean(hd.isFinal);
-        out.revealTimeline = hd.revealTimeline;
+      // Who plays whom is public; whose answer is whose only once the match is decided.
+      if (phase === 'BRACKET') {
+        for (const k of ['message', 'stage', 'roundName', 'bracketSize', 'bracket']) out[k] = hd[k];
+      } else if (phase === 'MATCH_RESULT') {
+        for (const k of [
+          'winner', 'loser', 'winnerAuthor', 'loserAuthor', 'votes', 'isFinal', 'matchOver', 'wins', 'players',
+          'decidedBy', 'prompt', 'revealTimeline',
+        ]) {
+          if (hd[k] !== undefined) out[k] = hd[k];
+        }
+      } else if (phase === 'ROBBED') {
+        for (const k of ['prompt', 'answer', 'author', 'points', 'votes', 'totalVotes', 'revealTimeline']) out[k] = hd[k];
       } else if (phase === 'CHAMPION') {
-        out.champion = hd.champion;
-        out.championAuthor = hd.championAuthor;
-        out.predictors = hd.predictors;
-        out.revealTimeline = hd.revealTimeline;
+        for (const k of ['championAuthor', 'road', 'crownPoints', 'topPickers', 'topPicks', 'revealTimeline']) out[k] = hd[k];
       }
       break;
     case 'ready-set-bet':
