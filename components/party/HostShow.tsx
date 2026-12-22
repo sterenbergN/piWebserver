@@ -32,7 +32,7 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'quip-clash': { title: 'Quip Clash', tagline: 'Be funny. Get votes. Crush your friends.', color: 'var(--party-yellow)' },
   'the-faker': { title: 'The Faker', tagline: 'One of you has no idea what’s going on.', color: 'var(--party-red)' },
   'trivia-death': { title: 'Trivia Death', tagline: 'Answer right… or visit the Killing Floor.', color: 'var(--party-purple-lt)' },
-  'bracket-battles': { title: 'Bracket Battles', tagline: 'Your answers fight to the death.', color: 'var(--party-cyan)' },
+  'bracket-battles': { title: 'Bracket Battles', tagline: 'Win your match or go home.', color: 'var(--party-cyan)' },
   'ready-set-bet': { title: 'Ready Set Bet', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
   'spyfall': { title: 'Spyfall', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
   'herd-mentality': { title: 'Herd Mentality', tagline: 'Think like the crowd, or get the Pink Cow.', color: 'var(--party-pink)' },
@@ -217,31 +217,62 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       const answer = Array.isArray(h.choices) && Number.isInteger(h.correctAnswer) ? h.choices[h.correctAnswer] : null;
       return { sfx: 'ding', say: answer ? `The answer was ${answer}.` : '' };
     }
+    case 'bracket-battles:BRACKET': {
+      if (h.stage === 'draw') return { sfx: 'fanfare', say: line(['Here’s the draw! Find your name, and find your rival.', 'The bracket is set! Who have you got?']) };
+      // The winners are known by now: they walk to their new slots, then get called.
+      const next = ((h.bracket || []) as { id: number; p1: string; p2: string }[]).filter((m) => (h.fresh || []).some((id: number) => Math.floor(id / 2) + h.bracketSize / 2 === m.id));
+      const through = next.flatMap((m) => [m.p1, m.p2]).filter(Boolean);
+      const [m] = next;
+      const say = next.length === 1 ? `Your final: ${state.players[m.p1]?.name || 'someone'}, against ${state.players[m.p2]?.name || 'someone'}!`
+        : through.length <= 4 ? `Through to the ${h.roundName || 'next round'}: ${names(state, through)}!` : `On to the ${h.roundName || 'next round'}!`;
+      return { sfx: 'whoosh', later: [{ at: 900, sfx: 'slam', say }] };
+    }
     case 'bracket-battles:PROMPTING':
-      return { card: intro, sfx: 'whoosh', say: 'Answer your prompt. Your answer is about to fight for its life.' };
-    case 'bracket-battles:PREDICTION':
-      return { card: { title: 'The Bracket', subtitle: 'Pick your champion' }, sfx: 'slam', say: 'The bracket is set! Predict the champion on your phones.' };
+      if (h.isFinal) return { card: { title: 'The Final', subtitle: 'Best of three' }, sfx: 'fanfare', say: 'This is the final! Finalists, three prompts. Everyone else, back your winner.' };
+      return { sfx: 'whoosh', say: h.backers?.length ? line(['Writers, write! Everyone else, back your winners.', 'New prompts are on your phones. Not playing? Back a winner.']) : 'Answer your prompt. Beat your rival, or go home.' };
     case 'bracket-battles:MATCHUP': {
       const [a, b] = h.answers || [];
       const versus = a && b ? `${a.answer}… versus… ${b.answer}!` : '';
-      if (h.isFinal) return { card: { title: 'The Final', subtitle: 'Winner takes the crown' }, sfx: 'fanfare', say: `This is the final! ${h.prompt ? `${h.prompt}. ` : ''}${versus}` };
+      if (h.isFinal) {
+        // The final got its title card when the writing began; only one game each earns another.
+        const decider = h.game === 3;
+        return {
+          card: decider ? { title: 'The Decider', subtitle: 'Winner takes the crown' } : undefined, sfx: decider ? 'fanfare' : 'slam',
+          say: `${decider ? 'One game each. This is for the crown! ' : `Game ${h.game || 1}. `}${h.prompt ? `${h.prompt}. ` : ''}${versus}`,
+        };
+      }
       return { sfx: 'slam', say: a && b ? `${h.prompt || ''}. ${versus}` : '' };
     }
     case 'bracket-battles:TIEBREAKER':
       return { sfx: 'buzzer', say: 'It’s a tie! Mash those buttons!' };
     case 'bracket-battles:CHAMPION': {
-      // The view drums, then slams the answer (beat 1), then its author (beat 2).
-      const author = state.players[h.championAuthor]?.name;
+      // The view drums, then slams the champion's name (beat 1).
+      const champion = state.players[h.championAuthor]?.name;
       return {
         sfx: 'drumroll', say: 'And your champion is…',
-        later: [{ at: beatAt(h.revealTimeline, 1), sfx: 'fanfare', say: h.champion?.answer ? `${h.champion.answer}${author ? `, by ${author}` : ''}!` : 'We have a champion!' }],
+        later: [{ at: beatAt(h.revealTimeline, 1), sfx: 'fanfare', say: champion ? `${champion}! Champion of the bracket!` : 'We have a champion!' }],
       };
     }
-    case 'bracket-battles:MATCH_RESULT':
+    case 'bracket-battles:ROBBED': {
+      const author = state.players[h.author]?.name;
       return {
-        sfx: 'whoosh',
-        later: h.winner ? [{ at: beatAt(h.revealTimeline, 2), sfx: 'ding', say: h.isFinal ? `${h.winner.answer} wins the final!` : `${h.winner.answer} goes through!` }] : [],
+        sfx: 'boo', say: 'But first… the best answer that lost.',
+        later: [
+          { at: beatAt(h.revealTimeline, 1), say: h.answer || '' },
+          { at: beatAt(h.revealTimeline, 2), sfx: 'cheer', say: author ? `${author}, you were robbed!` : 'Robbed!' },
+        ],
       };
+    }
+    case 'bracket-battles:MATCH_RESULT': {
+      const who = state.players[h.winnerAuthor]?.name;
+      const answer = h.winner?.answer;
+      const outcome = h.isFinal ? (h.matchOver ? 'wins the final!' : 'takes the game!') : 'goes through!';
+      const say = h.decidedBy === 'forfeit' ? `No answer from ${state.players[h.loserAuthor]?.name || 'their rival'}. ${who || 'Their rival'} ${outcome}`
+        : h.decidedBy === 'empty' ? `Nobody wrote a word! The coin says ${who || 'someone'} ${outcome}`
+        : h.decidedBy === 'walkover' ? `A walkover. ${who || 'Someone'} ${outcome}`
+        : `${answer || ''}! ${who || 'That one'} ${outcome}`;
+      return { sfx: 'whoosh', later: h.winner ? [{ at: beatAt(h.revealTimeline, 2), sfx: 'ding', say }] : [] };
+    }
     case 'ready-set-bet:RACING':
       return { card: intro || { title: h.message || 'Next Race' }, sfx: 'whoosh', say: line(['And they’re off!', 'Place your bets! And they’re off!']) };
     case 'ready-set-bet:RACE_RESULTS':

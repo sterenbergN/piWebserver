@@ -78,29 +78,21 @@ test('quip clash rejects blank answers and votes for non-authors', async () => {
   assert.equal(state.players[owners[0]].score, 500 + 250, 'one vote, and the only voter makes it a clean sweep');
 });
 
-test('bracket battles pairs prompt partners and bars them from voting on their own match', async () => {
+test('bracket battles gives a pair the same prompt and bars them from voting on their own match', async () => {
   await savePrompts(normalizePrompts({ quipClash: ['a'], theFaker: ['x'], bracketBattles: Array.from({ length: 20 }, (_, i) => `prompt ${i}`) }));
   const state = makeState('bracket-battles', 4);
   await bracketBattlesLogic.onStart(state);
-  for (const pid of state.playerOrder) await bracketBattlesLogic.processAction(state, pid, { type: 'SUBMIT_ANSWER', answer: `answer ${pid}` });
-  assert.equal(state.phase, 'PREDICTION');
-
-  // Two players who shared a prompt meet in round one, each answer shown with that prompt.
-  const firstRound = state.gameData.bracket.slice(0, 2);
+  assert.equal(state.phase, 'BRACKET', 'the draw first');
+  await bracketBattlesLogic.processAction(state, 'host', { type: 'START_ROUND' });
   assert.equal(state.gameData.bracketSize, 4, '4 players fill a 4-slot bracket');
-  const authorOf = (e: any) => state.gameData.authors[e.key];
-  for (const m of firstRound) {
-    assert.equal(state.gameData.playerPrompts[authorOf(m.answer1)], m.answer1.prompt);
-    assert.equal(state.gameData.playerPrompts[authorOf(m.answer2)], m.answer2.prompt);
-    assert.equal(m.answer1.prompt, m.answer2.prompt);
-  }
+  for (const m of state.gameData.bracket.slice(0, 2)) assert.equal(state.playerData[m.p1].prompt, state.playerData[m.p2].prompt);
+  for (const pid of state.playerOrder) await bracketBattlesLogic.processAction(state, pid, { type: 'SUBMIT_ANSWER', answer: `answer ${pid}`, index: 0 });
+  assert.equal(state.phase, 'MATCHUP');
 
-  await bracketBattlesLogic.processAction(state, 'host', { type: 'FORCE_MATCHUP' });
   const match = state.gameData.bracket[state.gameData.currentMatchId];
-  const contestant = authorOf(match.answer1);
-  await bracketBattlesLogic.processAction(state, contestant, { type: 'SUBMIT_VOTE', slot: 'a' });
-  assert.equal(state.gameData.votes[contestant], undefined);
-  const voter = state.playerOrder.find((pid) => pid !== contestant && pid !== authorOf(match.answer2))!;
+  await bracketBattlesLogic.processAction(state, match.p1, { type: 'SUBMIT_VOTE', slot: 'a' });
+  assert.equal(state.gameData.votes[match.p1], undefined);
+  const voter = state.playerOrder.find((pid) => pid !== match.p1 && pid !== match.p2)!;
   await bracketBattlesLogic.processAction(state, voter, { type: 'SUBMIT_VOTE', slot: 'not-in-match' });
   assert.equal(state.gameData.votes[voter], undefined);
 });

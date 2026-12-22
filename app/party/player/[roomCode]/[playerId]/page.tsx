@@ -92,7 +92,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
 
   // Vibrate when a new screen asks for input.
   const inputPhases = [
-    'PROMPTING', 'VOTING', 'QUESTION', 'FINAL_ESCAPE', 'PREDICTION', 'MATCHUP',
+    'PROMPTING', 'VOTING', 'QUESTION', 'FINAL_ESCAPE', 'BACKING', 'MATCHUP',
     'TIEBREAKER', 'RACING', 'TASK_DELIVERY', 'DISCUSSION', 'CLUE_GIVING',
     'DIALING', 'BLUFFING', 'TRANSLATE', 'GUESS', 'TRACK_VOTE', 'HEAT_SETUP', 'TOPIC', 'SWITCH', 'VERDICT',
     'CLUE', 'GUESSING', 'SWITCH_VOTE', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE',

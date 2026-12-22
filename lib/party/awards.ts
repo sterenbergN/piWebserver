@@ -42,8 +42,9 @@ const AWARDS: Record<GameType, AwardDef[]> = {
   ],
   'bracket-battles': [
     { stat: 'matchWins', emoji: '⚔️', title: 'Bracket Buster', detail: (n) => plural(n, 'match win'), atLeast: 1 },
-    { stat: 'oracle', emoji: '🔮', title: 'Oracle', detail: () => 'called the champion', atLeast: 1 },
+    { stat: 'oracle', emoji: '🔮', title: 'Oracle', detail: (n) => `called ${plural(n, 'winner')}`, atLeast: 1 },
     { stat: 'votesReceived', emoji: '📣', title: 'Fan Favorite', detail: (n) => plural(n, 'vote'), atLeast: 1 },
+    { stat: 'robbed', emoji: '😱', title: 'Robbed!', detail: () => 'the best answer that lost', atLeast: 1 },
   ],
   'the-faker': [
     { stat: 'escapes', emoji: '🎭', title: 'Master of Disguise', detail: (n) => `escaped ${plural(n, 'time')} as the faker`, atLeast: 1 },
