@@ -1,12 +1,14 @@
 'use client';
 
 import { Suspense, useState, useEffect } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { GameType } from '@/lib/party/types';
 import { AVATARS } from '@/lib/party/avatars';
 import { GAME_INFO } from '@/lib/party/catalog';
 import { HowToPlayModal } from '@/components/party/PhoneExtras';
 import GamePicker, { rememberHostedGame } from '@/components/party/GamePicker';
+import ResultsFor, { playsAsGuest } from '@/components/party/ResultsFor';
 
 function savedHostToken(code: string): string | undefined {
   try { return localStorage.getItem(`host_${code}`) || undefined; } catch { return undefined; }
@@ -109,7 +111,7 @@ function PartyLobby() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // The phone that created a phones-only room keeps its host token: rejoining with it takes VIP back.
-        body: JSON.stringify({ roomCode: roomCode.toUpperCase(), playerName, asAudience, avatar, hostId: savedHostToken(roomCode.toUpperCase()) }),
+        body: JSON.stringify({ roomCode: roomCode.toUpperCase(), playerName, asAudience, avatar, hostId: savedHostToken(roomCode.toUpperCase()), asGuest: playsAsGuest() }),
       });
       const data = await res.json();
       if (!res.ok || data.error) {
@@ -156,7 +158,7 @@ function PartyLobby() {
         const joinRes = await fetch('/api/party/join', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ roomCode: data.roomCode, playerName: playerName.trim(), avatar, hostId: data.hostId }),
+          body: JSON.stringify({ roomCode: data.roomCode, playerName: playerName.trim(), avatar, hostId: data.hostId, asGuest: playsAsGuest() }),
         });
         const joinData = await joinRes.json();
         if (!joinRes.ok || joinData.error) {
@@ -246,6 +248,7 @@ function PartyLobby() {
                   ))}
                 </div>
               </div>
+              <ResultsFor />
               <button type="submit" disabled={loading || !roomCode || !playerName} className="party-btn party-btn-primary" style={{ marginTop: '0.5rem' }}>
                 {loading ? 'Joining...' : 'Join Game 🚀'}
               </button>
@@ -331,6 +334,7 @@ function PartyLobby() {
                       </div>
                     )}
                   </div>
+                  <ResultsFor />
                 </div>
               )}
 
@@ -345,6 +349,7 @@ function PartyLobby() {
             </div>
           )}
         </div>
+        <Link href="/party/hall" className="party-chip" style={{ minHeight: 44, marginTop: '1rem', padding: '0 1.1rem', fontSize: '0.9rem' }}>🏛️ Hall of fame</Link>
       </div>
       {guideGame && (
         <HowToPlayModal

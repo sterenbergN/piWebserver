@@ -1,4 +1,5 @@
 import type { TriviaStudyQuestion } from '../study/games';
+import type { HallResult } from './hall';
 
 export type GameType =
   | 'quip-clash'
@@ -66,6 +67,9 @@ export interface VipNotice {
   at: number;
 }
 
+/** What the final show adds once everyone's points are in: a new season leader or a record (see lib/party/hall.ts). */
+export interface HallBeat { kind: 'lead' | 'run' | 'margin' | 'night'; playerIds: string[]; value: number }
+
 export interface GameState {
   roomCode: string;
   gameType: GameType;
@@ -108,6 +112,17 @@ export interface GameState {
   };
   /** Whose AI access the room's games may use (who created it; see lib/party/clue-ai.ts). Never leaves the server. */
   aiOwner?: { key: string; who: { userId: string | null; isAdmin: boolean } };
+  /**
+   * Who's behind each seat, for the hall of fame: the account signed in on that phone when it joined
+   * (from its session, never from what it says), or `unnamed` for someone who asked to play as a guest.
+   * Seats not in here are guests by name. Account ids never leave the server.
+   */
+  people?: Record<string, { userId?: string; unnamed?: true }>;
+  /**
+   * The game being played, so its result is kept once (see hall.ts). `result` and `seats` wait here from
+   * the save that ends the game until they're in the hall, so a restart in between loses nothing.
+   */
+  play?: { id: string; cut?: true; result?: HallResult; seats?: string[]; done?: true; beat?: HallBeat };
   /** The questions behind `settings.study`. Answers are in here, so it never leaves the server. */
   studyDeck?: TriviaStudyQuestion[];
   /** Prompts, questions and places this room has already had, per list, oldest first (see drawFresh in prompts.ts). Lasts between games, and is seeded from (and saved to) the household's memory, so next week's party doesn't repeat itself either. */

@@ -2066,6 +2066,11 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .tv-wall-head b { color: var(--party-text); font-size: 1.2em; }
 .tv-wall-audience { color: var(--party-cyan); }
 .tv-wall-vip { color: var(--party-yellow); overflow: hidden; text-overflow: ellipsis; }
+/* The hall of fame's line takes what's left of the row. Each item is a row high, so one that doesn't
+   fit wraps out of sight whole; the empty first item lets even the first do that. */
+.tv-wall-hall { flex: 1 1 0; min-width: 0; height: 4vh; display: flex; flex-wrap: wrap; justify-content: flex-end; column-gap: 2vh; overflow: hidden; }
+.tv-wall-hall::before { content: ''; width: 1px; height: 4vh; }
+.tv-wall-hall > span { height: 4vh; line-height: 4vh; color: var(--party-yellow-lt); }
 .tv-wall { flex: 1; min-height: 0; display: grid; gap: 1.6vh; justify-content: center; align-content: center; }
 .tv-seat {
   position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--tile) * 0.05);
@@ -2307,6 +2312,8 @@ body.party-tv .host-stage:has(> .final-show) { padding-bottom: 0.75rem; }
 .final-show-head { text-align: center; }
 .final-show-title { font-family: var(--party-font-display); font-weight: 900; font-size: var(--tv-fs-lg); line-height: 1.1; }
 .final-show-sub { font-size: var(--tv-fs-xs); color: var(--party-text-muted); font-weight: 600; }
+/* Bigger words on tighter lines: no taller than the line it replaces. */
+.final-show-sub.is-hall { font-size: var(--tv-fs-sm); line-height: 1.2; color: var(--party-yellow-lt); font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .final-show-body { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 2vw; height: 50vh; min-height: 0; }
 .final-stage { position: relative; min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 1vh; }
 .final-side { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; }

@@ -15,7 +15,8 @@ import { GameSwitcher } from '../GamePicker';
 import { EmojiText } from '../games/shared';
 import { ordinal } from '@/lib/party/awards';
 import { GAME_INFO } from '@/lib/party/catalog';
-import type { GameType } from '@/lib/party/types';
+import { hallBeatLine } from '@/lib/party/hall';
+import type { GameType, HallBeat } from '@/lib/party/types';
 
 type Player = { id: string; name: string; score: number; avatar?: string; avatarColor: string; left?: boolean };
 type Award = { emoji: string; title: string; detail: string; playerIds: string[] };
@@ -31,9 +32,12 @@ export type FinalShowState = {
   audienceLeaders?: { name: string; score: number }[];
   nextGameVote?: NextVote | null;
   settings?: { phonesOnly?: boolean };
+  hallBeat?: HallBeat | null;
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
+/** How long everyone's points are up before a new season leader or a record is announced. */
+const HALL_BEAT_MS = 1400;
 
 /** The final results on the TV. */
 export function FinalShow({ state, sendAction, onCloseRoom }: {
@@ -79,6 +83,15 @@ export function FinalShow({ state, sendAction, onCloseRoom }: {
   }, [step]);
 
   const board = step >= last;
+  // A new season leader or a record. It's known from the start, so it waits for the points like everything else.
+  const beat = state.hallBeat;
+  const hallLine = beat && beat.playerIds.every((id) => state.players[id]) ? hallBeatLine(beat, state.gameType, nameOf) : '';
+  const [hallShown, setHallShown] = useState(false);
+  useEffect(() => {
+    if (!board || !hallLine || hallShown) return;
+    const id = setTimeout(() => { setHallShown(true); playFinalBeat({ kind: 'hall', line: hallLine }); }, HALL_BEAT_MS);
+    return () => clearTimeout(id);
+  }, [board, hallLine, hallShown]);
   const showAwards = current?.kind === 'award';
   const award = showAwards ? awards[(current as { index: number }).index] : null;
 
@@ -86,7 +99,10 @@ export function FinalShow({ state, sendAction, onCloseRoom }: {
     <div className="final-show phase-enter">
       <div className="final-show-head">
         <div className="final-show-title"><EmojiText text={`🏆 ${gameName} Results`} /></div>
-        {hasSession && <div className="final-show-sub">This game’s points. Session totals carry on to the next game.</div>}
+        {/* One line, with its space held from the start, so the announcement moves nothing. */}
+        {hallShown && hallLine
+          ? <div key="hall" className="final-show-sub is-hall reveal-pop" role="status"><EmojiText text={`🏛️ ${hallLine}`} /></div>
+          : (hasSession || hallLine) && <div className="final-show-sub">{hasSession ? 'This game’s points. Session totals carry on to the next game.' : '\u00a0'}</div>}
       </div>
       <div className="final-show-body">
         <section className="final-stage" aria-live="polite">

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { SIZE, createGame, emptyBoard, maxTile, move, type Direction, type G2048State } from '@/lib/games/g2048';
-import { LeaderboardPanel, ScoreForm, useLeaderboard } from './leaderboard';
+import { GameOverScore, LeaderboardPanel, useScores } from './leaderboard';
 
 const KEYS: Record<string, Direction> = {
   ArrowUp: 'up', w: 'up', W: 'up',
@@ -30,12 +30,12 @@ export default function Game2048() {
   const [history, setHistory] = useState<G2048State[]>([]);
   const [best, setBest] = useState(0);
   const [keepGoing, setKeepGoing] = useState(false);
-  const [nameSubmitted, setNameSubmitted] = useState(false);
   const loadedRef = useRef(false);
   const gameRef = useRef(game);
   gameRef.current = game;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
-  const { leaderboard, qualifies, submit, submitting, error, setError } = useLeaderboard('2048');
+  const scores = useScores('2048', { over: game.over, score: game.score });
+  const { waiting } = scores;
 
   // Seed random tiles on client mount (avoid SSR hydration mismatch) or resume saved game.
   useEffect(() => {
@@ -84,9 +84,7 @@ export default function Game2048() {
     setGame(fresh);
     setHistory([]);
     setKeepGoing(false);
-    setNameSubmitted(false);
-    setError('');
-  }, [setError]);
+  }, []);
 
   const undo = useCallback(() => {
     if (history.length === 0) return;
@@ -97,19 +95,19 @@ export default function Game2048() {
   }, [history]);
 
   const showWin = game.won && !keepGoing && !game.over;
-  const eligible = game.over && !nameSubmitted && qualifies(game.score);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const dir = KEYS[e.key];
       if (dir && !showWin) { e.preventDefault(); play(dir); }
-      else if (e.key === 'u' || (e.key === 'z' && (e.metaKey || e.ctrlKey))) { e.preventDefault(); undo(); }
-      else if (e.key === 'Enter' && game.over && !eligible) { e.preventDefault(); restart(); }
+      // The button is off once the game is over; so are its keys, or one game could go on the board twice.
+      else if (!game.over && (e.key === 'u' || (e.key === 'z' && (e.metaKey || e.ctrlKey)))) { e.preventDefault(); undo(); }
+      else if (e.key === 'Enter' && game.over && !waiting) { e.preventDefault(); restart(); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [play, restart, undo, showWin, game.over, eligible]);
+  }, [play, restart, undo, showWin, game.over, waiting]);
 
   const onTouchStart = (e: React.TouchEvent) => {
     const t = e.touches[0];
@@ -126,16 +124,12 @@ export default function Game2048() {
     play(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
   };
 
-  const handleSubmit = async (name: string) => {
-    if (await submit(name, game.score)) setNameSubmitted(true);
-  };
-
   return (
     <div className="animate-fade-in" style={{ padding: '1rem 0 2rem', display: 'flex', flexDirection: 'column', alignItems: 'center' }}>
       <div style={{ textAlign: 'center', marginBottom: '1.5rem' }}>
         <h1 style={{ marginBottom: '0.5rem' }}>🔢 2048</h1>
         <p style={{ color: 'var(--accent-light)', fontSize: '1.25rem', margin: 0 }}>
-          Score: {game.score} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(best, game.score)} · Top tile: {maxTile(game.board)}</span>
+          Score: {game.score} <span style={{ color: 'var(--muted)', fontSize: '0.95rem' }}>· Best: {Math.max(scores.shownBest(best), game.score)} · Top tile: {maxTile(game.board)}</span>
         </p>
       </div>
 
@@ -171,10 +165,8 @@ export default function Game2048() {
                     <button className="btn btn-primary" onClick={() => setKeepGoing(true)}>Keep going</button>
                     <button className="btn btn-secondary" onClick={restart}>New game</button>
                   </div>
-                ) : eligible ? (
-                  <ScoreForm score={game.score} submitting={submitting} error={error} onSubmit={handleSubmit} onSkip={restart} />
                 ) : (
-                  <button className="btn btn-primary" onClick={restart}>Try again</button>
+                  <GameOverScore scores={scores} score={game.score} again="Try again" onRestart={restart} />
                 )}
               </div>
             )}
@@ -189,7 +181,7 @@ export default function Game2048() {
           </p>
         </div>
 
-        <LeaderboardPanel title="2048 Leaderboard" entries={leaderboard} empty={<>No scores yet.<br />Be the first on the board.</>} />
+        <LeaderboardPanel title="2048 Leaderboard" entries={scores.leaderboard} empty={<>No scores yet.<br />Be the first on the board.</>} />
       </div>
     </div>
   );

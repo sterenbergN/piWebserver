@@ -11,7 +11,8 @@ import { shareResultsCard } from '../resultsCard';
 import { GameSwitcher } from '../GamePicker';
 import { ordinal } from '@/lib/party/awards';
 import { GAME_INFO } from '@/lib/party/catalog';
-import type { GameType } from '@/lib/party/types';
+import { hallBeatLine } from '@/lib/party/hall';
+import type { GameType, HallBeat } from '@/lib/party/types';
 
 type Player = { id: string; name: string; score: number; avatar?: string; avatarColor: string; left?: boolean };
 type Award = { emoji: string; title: string; detail: string; playerIds: string[] };
@@ -26,6 +27,8 @@ export type PhoneFinalState = {
   awards?: Award[] | null;
   nextGameVote?: NextVote | null;
   settings?: { phonesOnly?: boolean };
+  /** Only without a TV, which announces it otherwise. */
+  hallBeat?: HallBeat | null;
 };
 
 const MEDALS = ['🥇', '🥈', '🥉'];
@@ -96,6 +99,13 @@ export function PhoneFinal({ state, meId, isVip, sendAction, sendHostAction, onC
         </div>
       ) : (
         <div className="phone-final-me"><div className="phone-final-headline">You’re in for the next game!</div></div>
+      )}
+
+      {state.hallBeat?.playerIds.every((id) => state.players[id]) && (
+        <div className="phone-final-award reveal-land" role="status">
+          <span className="phone-final-award-emoji" aria-hidden>🏛️</span>
+          <strong>{hallBeatLine(state.hallBeat, state.gameType, nameOf)}</strong>
+        </div>
       )}
 
       {myAwards.map((a) => (
