@@ -118,8 +118,8 @@ export function useHabits() {
     return true;
   }, [today, load]);
 
-  // Linked habits tick themselves off: on days you logged a workout, did that
-  // day's question on the day, wrote in your journal, studied, or answered 3+ Skills questions.
+  // Linked habits tick themselves off. The server does it as each thing is saved
+  // (tickLinkedHabits); this catches up the past week for a link made since, or a tick that was missed.
   const linksKey = data.habits.filter((h) => isActive(h) && h.link).map((h) => `${h.id}:${h.link}`).join(',');
   useEffect(() => {
     if (mode !== 'account' && mode !== 'device') return;
@@ -164,6 +164,26 @@ export function useHabits() {
     if (links.has('skills') && mode === 'account') {
       fetch(`/api/skills?today=${today}`, { cache: 'no-store' }).then((r) => r.json())
         .then((body) => { if (Array.isArray(body.reviewDays)) sync('skills', body.reviewDays); })
+        .catch(() => { /* try again next visit */ });
+    }
+    if (links.has('golf') && mode === 'account') {
+      fetch('/api/golf/rounds', { cache: 'no-store' }).then((r) => r.json())
+        .then((body) => { if (Array.isArray(body.summaries)) sync('golf', body.summaries.map((s: any) => (s?.finishedAt && (s.playerIds ?? s.userIds)?.includes(body.userId) && typeof s.date === 'string' ? localDayOf(s.date) : null))); })
+        .catch(() => { /* try again next visit */ });
+    }
+    if (links.has('reading') && mode === 'account') {
+      fetch('/api/reader?days=1', { cache: 'no-store' }).then((r) => r.json())
+        .then((body) => { if (Array.isArray(body.days)) sync('reading', body.days); })
+        .catch(() => { /* try again next visit */ });
+    }
+    if (links.has('food') && mode === 'account') {
+      fetch(`/api/food/week?end=${today}&days=14`, { cache: 'no-store' }).then((r) => r.json())
+        .then((body) => { if (Array.isArray(body.days)) sync('food', body.days.map((d: any) => (d?.logged ? d.date : null))); })
+        .catch(() => { /* try again next visit */ });
+    }
+    if (links.has('coffee') && mode === 'account') {
+      fetch('/api/coffee', { cache: 'no-store' }).then((r) => r.json())
+        .then((body) => { if (Array.isArray(body.data?.brews)) sync('coffee', body.data.brews.map((b: any) => (typeof b?.at === 'string' ? localDayOf(b.at) : null))); })
         .catch(() => { /* try again next visit */ });
     }
     return () => { cancelled = true; };

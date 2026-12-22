@@ -48,7 +48,7 @@ export function useCoffee() {
     dataRef.current = local;
     setState((s) => ({ ...s, data: local, error: '' }));
     pending.current++;
-    const send = () => fetch('/api/coffee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action }) })
+    const send = () => fetch('/api/coffee', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, tzOffset: new Date().getTimezoneOffset() }) })
       .then(async (res) => {
         const body = await res.json().catch(() => null);
         if (!res.ok || !body?.success) throw new Error(body?.message || 'That didn’t save. Try again.');

@@ -5,6 +5,7 @@ import { FoodInputError } from '@/lib/food/foods';
 import { applyLogAction, dayTotals, isDateKey, isMeal, mealTotals, type LogAction } from '@/lib/food/log';
 import { resolveItem, resolveItems, resolveRecipeLog, type ItemInput } from '@/lib/food/resolve';
 import { updateFoodData } from '@/lib/food/store';
+import { tickLinkedHabits, todayAtOffset } from '@/lib/habits/sync';
 
 // Changes to the signed-in account's food diary: POST { action: { type, … } }.
 // Foods are looked up here (not trusted from the browser) before the file is
@@ -65,6 +66,7 @@ export async function POST(request: Request) {
     });
     const date = 'date' in action && isDateKey(action.date) ? action.date : null;
     const entries = date ? data.days[date] ?? [] : [];
+    if (date && entries.length && ['add', 'quick', 'recipe', 'copy-meal'].includes(action.type)) await tickLinkedHabits(userId, 'food', date, { today: todayAtOffset(body.tzOffset) });
     return NextResponse.json({
       success: true,
       added: result,

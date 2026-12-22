@@ -125,8 +125,8 @@ export function rebase(server: Snapshot, queue: Change[]): Snapshot {
 function request(change: Change): { url: string; init: RequestInit } {
   const json = (method: string, body: unknown) => ({ method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   switch (change.kind) {
-    case 'round': return { url: '/api/golf/rounds', init: json('POST', { round: change.round }) };
-    case 'ops': return { url: `/api/golf/rounds/${change.roundId}`, init: json('PATCH', { ops: change.ops }) };
+    case 'round': return { url: '/api/golf/rounds', init: json('POST', { round: change.round, tzOffset: new Date().getTimezoneOffset() }) };
+    case 'ops': return { url: `/api/golf/rounds/${change.roundId}`, init: json('PATCH', { ops: change.ops, tzOffset: new Date().getTimezoneOffset() }) };
     case 'delete': return { url: `/api/golf/rounds/${change.roundId}`, init: { method: 'DELETE' } };
     case 'course': return { url: '/api/golf/courses', init: json('POST', { course: change.course }) };
     case 'course-hole': return { url: `/api/golf/courses/${change.courseId}`, init: json('PATCH', { hole: change.hole }) };

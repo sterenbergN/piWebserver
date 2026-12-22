@@ -338,6 +338,7 @@ export function summarize(round: Round): RoundSummary {
     holes: round.pars.length,
     scorerId: round.scorerId,
     userIds: [...new Set([round.scorerId, ...round.players.map((p) => p.userId)].filter((id): id is string => !!id))],
+    playerIds: [...new Set(round.players.map((p) => p.userId).filter((id): id is string => !!id))],
     players: round.players.map((p) => p.name),
     finishedAt: round.finishedAt,
     updatedAt: round.updatedAt,

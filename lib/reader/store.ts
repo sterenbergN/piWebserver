@@ -5,9 +5,10 @@ import path from 'path';
 import { Readable } from 'stream';
 import { pipeline } from 'stream/promises';
 import { readJson, updateJson } from '@/lib/json-store';
+import { dayAtOffset, type DateKey } from '@/lib/habits/dates';
 import { cleanEditedChapters } from './audio';
 import {
-  cleanFolderName, cleanProgress, cleanSeriesName, emptyNotes, formatFromName, isId, itemsSince, matchesFormat, MAX_BOOK_BYTES, MAX_FOLDERS, mergeChanges, progressNewer, publicLibraryFile,
+  cleanFolderName, cleanProgress, cleanSeriesName, emptyNotes, formatFromName, isId, itemsSince, matchesFormat, MAX_BOOK_BYTES, MAX_FOLDERS, mergeChanges, progressNewer, publicLibraryFile, readOn,
   titleFromName, type BookMeta, type Folder, type NotesFile, type Progress,
 } from './items';
 
@@ -33,6 +34,8 @@ export const bookFolder = (userId: string) => path.join(process.cwd(), '.data', 
 
 export const libraryFile = (userId: string) => path.join(readerFolder(userId), 'library.json');
 export const progressFile = (userId: string) => path.join(readerFolder(userId), 'progress.json');
+/** The days something was read, which positions alone don't say: each only keeps the latest. */
+export const daysFile = (userId: string) => path.join(readerFolder(userId), 'days.json');
 export const notesFolder = (userId: string) => path.join(readerFolder(userId), 'notes');
 
 const notesFile = (userId: string, bookId: string) => {
@@ -51,6 +54,8 @@ function updateLibrary<R>(userId: string, mutate: (library: ReaderLibrary) => R)
     return mutate(library);
   });
 }
+const MAX_DAYS = 400;
+export const readReadingDays = async (userId: string) => (await readJson<{ days?: DateKey[] }>(daysFile(userId), {})).days ?? [];
 export const readProgressFile = (userId: string) => readJson<ProgressFile>(progressFile(userId), {});
 
 export function bookPath(userId: string, book: Pick<BookMeta, 'id' | 'format'>) {
@@ -431,7 +436,9 @@ export async function removeBook(userId: string, bookId: string) {
 }
 
 /** Keep each book's newest reading position. */
-export async function saveProgress(userId: string, entries: ({ book: unknown } & Parameters<typeof cleanProgress>[0])[], now: number) {
+/** Save reading positions from a device. Answers with the days, where the reader is, that a position moved on. */
+export async function saveProgress(userId: string, entries: ({ book: unknown } & Parameters<typeof cleanProgress>[0])[], now: number, tzOffset?: unknown): Promise<DateKey[]> {
+  const days = new Set<DateKey>();
   const known = new Set((await readLibrary(userId)).books.map((b) => b.id));
   await updateJson<ProgressFile, boolean>(progressFile(userId), {}, (progress) => {
     let changed = false;
@@ -439,11 +446,21 @@ export async function saveProgress(userId: string, entries: ({ book: unknown } &
       const clean = cleanProgress(entry, now);
       if (!clean || !isId(entry.book) || !known.has(entry.book)) continue;
       if (!progressNewer(clean, progress[entry.book])) continue;
+      const day = readOn(progress[entry.book], clean) ? dayAtOffset(clean.at, tzOffset) : null;
+      if (day) days.add(day);
       progress[entry.book] = clean;
       changed = true;
     }
     return changed;
   });
+  if (days.size) {
+    await updateJson<{ days: DateKey[] }, boolean>(daysFile(userId), { days: [] }, (stored) => {
+      const known = Array.isArray(stored.days) ? stored.days : [];
+      stored.days = [...new Set([...known, ...days])].sort().slice(-MAX_DAYS);
+      return stored.days.length !== known.length || [...days].some((d) => !known.includes(d));
+    });
+  }
+  return [...days];
 }
 
 /** Bring one device's changes in, and answer with everything it hasn't seen. */

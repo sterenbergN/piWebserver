@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { clampToday } from '@/lib/daily/store';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { CalendarError, fetchCalendar, isGoogleIcalUrl, readCalendarUrl, readIcsText, removeCalendarUrl, saveCalendarUrl, STALE_MS } from '@/lib/study/calendar';
 import {
   acceptEvent, addDeadline, addSyllabus, addTask, eat, editDeadline, editTask, ignoreEvent, noteClean, parseSyllabusReply, PlanInputError, removeDeadline, removeTask,
@@ -101,6 +102,7 @@ export async function POST(request: Request) {
           else uneat(plan, body.id, today);
           return noteClean(plan, today, due, reviewed);
         });
+        if (body.action === 'eat') await tickLinkedHabits(userId, 'study', today, { today });
         return await answer(userId, today, { cleaned });
       }
       case 'spread': {

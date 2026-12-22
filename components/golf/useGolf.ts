@@ -167,7 +167,7 @@ export function useGolf() {
     const res = await fetch(`/api/golf/rounds/${encodeURIComponent(roundId)}/join`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code, playerId }),
+      body: JSON.stringify({ code, playerId, tzOffset: new Date().getTimezoneOffset() }),
     }).catch(() => null);
     const body = await res?.json().catch(() => ({}));
     if (!res?.ok) throw new Error(body?.message || 'No connection. Try again when you have signal.');

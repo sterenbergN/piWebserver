@@ -3,7 +3,7 @@
 // filling in a missed day later fixes every number that depended on it.
 
 import { addDays, dayOfWeek, daysBetween, eachDay, weekStart, type DateKey } from './dates';
-import { isDone, type Habit, type HabitLog, type HabitsData } from './habits';
+import { isDone, type Habit, type HabitLink, type HabitLog, type HabitsData } from './habits';
 
 /** Streak freezes are earned for every 7 perfect days in a row, holding at most this many. */
 export const MAX_FREEZES = 2;
@@ -252,6 +252,11 @@ export function habitXp(data: HabitsData, today: DateKey) {
   return xp;
 }
 
+const LINK_FROM: Record<HabitLink, string> = {
+  workout: 'workouts', 'daily-question': 'daily questions', journal: 'journal', study: 'study', skills: 'Skills reviews',
+  golf: 'golf rounds', reading: 'the Reader', food: 'your food log', coffee: 'coffee brews',
+};
+
 /** The status line under a habit on a given day: "2 of 3 this week · 🔥 4-day streak". */
 export function habitMeta(habit: Habit, log: HabitLog, day: DateKey, today: DateKey, frozen: Set<DateKey>) {
   const value = Math.max(0, log[day]?.[habit.id] ?? 0);
@@ -261,11 +266,7 @@ export function habitMeta(habit: Habit, log: HabitLog, day: DateKey, today: Date
   if (habit.kind === 'count' || habit.kind === 'duration') parts.push(`${value} / ${habit.target} ${habit.kind === 'duration' ? 'min' : habit.unit}`);
   if (streak.current > 0) parts.push(`🔥 ${streak.current}-${streak.unit} streak`);
   else if (!parts.length && day === today) parts.push('Start a streak today');
-  if (habit.link === 'workout') parts.push('auto from workouts');
-  if (habit.link === 'daily-question') parts.push('auto from daily questions');
-  if (habit.link === 'journal') parts.push('auto from journal');
-  if (habit.link === 'study') parts.push('auto from study');
-  if (habit.link === 'skills') parts.push('auto from Skills reviews');
+  if (habit.link) parts.push(`auto from ${LINK_FROM[habit.link]}`);
   return parts.join(' · ');
 }
 

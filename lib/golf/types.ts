@@ -120,6 +120,8 @@ export type RoundSummary = {
   holes: number;
   scorerId: string | null;
   userIds: string[];
+  /** The accounts that played, without someone who only kept score. Missing on rounds listed before this was kept. */
+  playerIds?: string[];
   players: string[];
   finishedAt: string | null;
   updatedAt: string;

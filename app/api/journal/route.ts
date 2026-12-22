@@ -4,6 +4,7 @@ import path from 'path';
 import { readJson, updateJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { addDays, isDateKey } from '@/lib/habits/dates';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { addTalk, emptyJournal, JournalInputError, listEntries, normalizeJournal, openFollowUps, recentQuestions, removeTalk, saveEntry, searchEntries, summarize, updateTalk, type JournalData, type JournalTalk, type OpenFollowUp } from '@/lib/journal/journal';
 
 // The private journal of the signed-in account, one file per user in
@@ -70,6 +71,7 @@ export async function PUT(request: Request) {
         throw error;
       }
     });
+    if (entry) await tickLinkedHabits(userId, 'journal', body.date, { today });
     return NextResponse.json({ success: true, summary: entry ? summarize(body.date, entry) : null }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Save journal failed');
@@ -103,6 +105,7 @@ export async function POST(request: Request) {
         throw error;
       }
     });
+    await tickLinkedHabits(userId, 'journal', body.date, { today });
     return NextResponse.json({ success: true, ...result }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Keep conversation failed');

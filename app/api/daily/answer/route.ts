@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { getAuthenticatedWorkoutUserId } from '@/lib/security/server-auth';
 import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
 import { isDateKey } from '@/lib/habits/dates';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { gradeQuestion, parseResponses, revealedQuestion } from '@/lib/daily/grade';
 import { XP_RULES, attemptMeta, attemptXp, type Attempt } from '@/lib/daily/progress';
 import { clampToday, findQuestion, updateUserDaily } from '@/lib/daily/store';
@@ -76,6 +77,8 @@ export async function POST(request: Request) {
         parts: graded.parts, correct: graded.correct, total: graded.total,
       });
     }
+    // Only the day's own question, done on its day.
+    if (userId && saved.meta?.core && saved.answeredOn === saved.date) await tickLinkedHabits(userId, 'daily-question', saved.date, { today });
     const result = gradeQuestion(question, saved.responses);
     return NextResponse.json({
       success: true,
