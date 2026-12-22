@@ -33,7 +33,7 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'the-faker': { title: 'The Faker', tagline: 'One of you has no idea what’s going on.', color: 'var(--party-red)' },
   'trivia-death': { title: 'Trivia Death', tagline: 'Answer right… or visit the Killing Floor.', color: 'var(--party-purple-lt)' },
   'bracket-battles': { title: 'Bracket Battles', tagline: 'Your answers fight to the death.', color: 'var(--party-cyan)' },
-  'ready-set-bet': { title: 'Ready Set Bet', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
+  'ready-set-bet': { title: 'Dice Derby', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
   'spyfall': { title: 'Out of Place', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
   'herd-mentality': { title: 'Flock Together', tagline: 'Think like the crowd, or be the Odd Duck.', color: 'var(--party-orange)' },
   'wavelength': { title: 'Mind Meter', tagline: 'One clue. One needle. Everybody pulls.', color: 'var(--party-cyan)' },
@@ -243,9 +243,21 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
         later: h.winner ? [{ at: beatAt(h.revealTimeline, 2), sfx: 'ding', say: h.isFinal ? `${h.winner.answer} wins the final!` : `${h.winner.answer} goes through!` }] : [],
       };
     case 'ready-set-bet:RACING':
-      return { card: intro || { title: h.message || 'Next Race' }, sfx: 'whoosh', say: line(['And they’re off!', 'Place your bets! And they’re off!']) };
-    case 'ready-set-bet:RACE_RESULTS':
-      return { sfx: 'fanfare', say: 'And that’s the race!' };
+      // The race itself is called from the track (hostData.call, spoken by ReadySetBetHost).
+      if (h.stakes > 1) return { card: { title: 'The Last Race', subtitle: 'Double stakes, double payouts' }, sfx: 'slam', say: 'Last race, and it’s for double! Nobody is out of this yet. Place your bets!' };
+      return { card: intro || { title: h.message || 'Next Race', subtitle: 'Place your bets' }, sfx: 'whoosh', say: line(['Place your bets! The gates open in a moment.', 'Nine horses, two dice. Place your bets!']) };
+    case 'ready-set-bet:RACE_RESULTS': {
+      // Chips pay out smallest first; the biggest win is named on the last beat.
+      const top = (h.payoutOrder || []).at(-1);
+      return {
+        sfx: 'slam',
+        say: line(['It’s official! Let’s see who got paid.', 'That’s the race! Now, the money.']),
+        later: [{
+          at: beatAt(h.revealTimeline, -1),
+          say: top ? `${state.players[top]?.name || 'Someone'} wins ${h.results?.[top]?.net ?? ''} dollars!` : 'Nobody made a penny! The house says thank you.',
+        }],
+      };
+    }
     case 'spyfall:DISCUSSION':
       // Back from a failed accusation: the clock picks up where it stopped.
       if (prevPhase === 'ACCUSATION') return { sfx: 'boo', say: line(['Not enough votes. Back to the questions!', 'The accusation fails. Keep asking.']) };
@@ -345,10 +357,10 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       return { card: intro, sfx: 'whoosh', say: 'Two crews, one board. Check your phone to see your team, and who’s giving the clues.' };
     case 'clue-crew:CLUE': {
       const team = TEAMS[h.turnTeam as 0 | 1]?.name || 'Next team';
-      return { card: { title: `${team}’ turn`, subtitle: `${h.giverName || 'The clue-giver'} is thinking…` }, sfx: 'whoosh', say: `${team}, you’re up. ${h.giverName || 'Your clue-giver'}, give us one word.` };
+      return { card: { title: `${team}’ turn`, subtitle: `${h.giverName || 'The clue-giver'} is thinking…` }, sfx: 'whoosh', say: `${team}, you’re up. ${h.giverName || 'Your clue-giver'}, give us one word.${h.turn <= 2 ? ' Everyone else, call the number.' : ''}` };
     }
     case 'clue-crew:GUESSING':
-      return { sfx: 'slam', say: `The clue is ${String(h.clue || '').toLowerCase()}, for ${h.count}. Talk it over, then tap your guesses.` };
+      return { sfx: 'slam', say: `The clue is ${String(h.clue || '').toLowerCase()}, for ${h.count}. Talk it over, then tap your guesses.${h.turn <= 2 ? ` ${TEAMS[h.turnTeam === 0 ? 1 : 0].name}, read them: what will they tap?` : ''}` };
     case 'clue-crew:TURN_RESULT': {
       const r = h.result || {};
       return { sfx: r.correct ? 'ding' : 'buzzer', say: r.correct ? `${r.correct} found. ${r.outcome || ''}` : r.outcome || 'Turn over.' };
@@ -358,6 +370,8 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'debate-duel:TOPIC':
       return { card: intro || { title: `Round ${h.round || ''}`, subtitle: 'Write a hot take' }, sfx: 'whoosh',
         say: h.again ? 'Nobody wrote one! I need your hot takes, people.' : line(['Write a hot take. Something goofy enough to argue about.', 'Hot takes, please! Somebody is going to have to defend them.']) };
+    case 'debate-duel:TOO_FEW':
+      return { sfx: 'boo', say: 'We need three for a debate: two to argue, and somebody to win over. So that’s where we stop. Let’s see the scores.' };
     case 'debate-duel:UP_NEXT': {
       const [pro, con] = (h.debaters || []).map((id: string) => state.players[id]?.name || 'someone');
       const topic = (h.words || []).join(' ');

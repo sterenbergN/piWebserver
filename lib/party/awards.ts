@@ -87,6 +87,7 @@ const AWARDS: Record<GameType, AwardDef[]> = {
   'clue-crew': [
     { stat: 'cracked', emoji: '🔎', title: 'Word Detective', detail: (n) => `found ${plural(n, 'word')} for the team`, atLeast: 1 },
     { stat: 'clueHits', emoji: '🧩', title: 'Master Linker', detail: (n) => `${plural(n, 'word')} found from their clues`, atLeast: 2 },
+    { stat: 'reads', emoji: '🔮', title: 'Read Them Like a Book', detail: (n) => `called the other crew’s next word ${plural(n, 'time')}`, atLeast: 2 },
     { stat: 'beatAi', emoji: '🤖', title: 'Beat the Machine', detail: (n) => `matched the AI's clue ${plural(n, 'time')}`, atLeast: 1 },
     { stat: 'trap', emoji: '💣', title: 'Trap Springer', detail: () => 'found the trap the hard way', atLeast: 1 },
   ],

@@ -1,17 +1,23 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { makeState, markLeft, useTempDataDir } from './party-helpers';
 import type { GameState } from '../lib/party/types';
 
 let dd: typeof import('../lib/party/games/debate-duel');
 let words: typeof import('../lib/party/debate-words');
 let progress: typeof import('../lib/party/progress');
+let views: typeof import('../components/party/DebateDuelViews');
+let stream: typeof import('../lib/party/player-stream');
 
 test.before(async () => {
   await useTempDataDir();
   dd = await import('../lib/party/games/debate-duel');
   words = await import('../lib/party/debate-words');
   progress = await import('../lib/party/progress');
+  views = await import('../components/party/DebateDuelViews');
+  stream = await import('../lib/party/player-stream');
 });
 
 const act = (state: GameState, pid: string, action: Record<string, unknown>) => dd.debateDuelLogic.processAction(state, pid, action);
@@ -193,4 +199,66 @@ test('the room votes between three edits; nobody votes for their own, and the mo
   assert.equal(state.players[author].score, dd.SWITCH_POINTS);
   const chosen = state.hostData.options.find((o: any) => o.chosen);
   assert.equal(chosen.votes, 4);
+});
+
+// ── Three at least ───────────────────────────────────────────────────────────
+
+const phoneOf = (state: GameState, pid: string) => {
+  const pay = stream.buildPlayerPayload(state, pid);
+  return renderToStaticMarkup(createElement(views.DebateDuelPhone, { phase: state.phase, pd: pay.data, hd: pay.publicData, players: state.players as any, meId: pid, secondsLeft: 9, sendAction: async () => true }));
+};
+const tvOf = (state: GameState) => renderToStaticMarkup(createElement(views.DebateDuelHost, { state: state as any, secondsLeft: 9, pct: 50 }));
+
+test('a debate needs three players: two can’t start one, and the catalog says so', async () => {
+  const state = makeState('debate-duel', 2);
+  await dd.debateDuelLogic.onStart(state);
+  assert.equal(state.phase, 'LOBBY');
+  const { GAME_CATALOG } = await import('../lib/party/catalog');
+  assert.equal(GAME_CATALOG.find((g) => g.id === 'debate-duel')?.minPlayers, 3);
+  await started(3);
+});
+
+test('down to two before a debate begins: the game says why it’s stopping, then shows the results', async () => {
+  const writing = makeState('debate-duel', 3);
+  await dd.debateDuelLogic.onStart(writing);
+  await leave(writing, 'p1');
+  const intro = await started(3);
+  await leave(intro, current(intro).debaters[0]);
+  const between = await started(3);
+  await toVerdict(between);
+  await host(between, 'FORCE_TALLY');
+  await leave(between, 'p2');
+  assert.equal(between.phase, 'VERDICT_RESULTS', 'the result on screen stays up');
+  await host(between, 'NEXT_MATCHUP');
+
+  for (const state of [writing, intro, between]) {
+    assert.equal(state.phase, 'TOO_FEW');
+    assert.equal(state.hostData.autoAdvanceAction, 'SHOW_FINAL');
+    assert.ok(state.hostData.autoAdvanceAt > Date.now());
+    assert.match(tvOf(state), /Only two players are left/);
+    for (const pid of state.playerOrder.filter((p) => !state.players[p].left)) assert.match(phoneOf(state, pid), /A debate needs three/);
+    await act(state, 'p0', { type: 'SHOW_FINAL' });
+    assert.equal(state.phase, 'TOO_FEW', 'only the host moves it on');
+    await host(state, 'SHOW_FINAL');
+    assert.equal(state.phase, 'FINAL_RESULTS');
+  }
+});
+
+test('down to two mid-debate: they finish it, told it’s the last; down to one, it stops', async () => {
+  const state = await started(3);
+  await host(state, 'START_PITCH');
+  const [watcher] = watchers(state);
+  await leave(state, watcher);
+  assert.equal(state.phase, 'PITCH');
+  assert.match(tvOf(state), /this is the last debate/);
+  for (const pid of current(state).debaters) assert.match(phoneOf(state, pid), /this is the last debate/);
+  await leave(state, current(state).debaters[1]);
+  assert.equal(state.phase, 'TOO_FEW');
+  assert.match(tvOf(state), /Everyone else has left/);
+});
+
+test('three left at the very last debate go straight to the results as usual', async () => {
+  const state = await started(4);
+  for (let i = 0; i < 2; i++) { await toVerdict(state); await host(state, 'FORCE_TALLY'); if (i) { await leave(state, 'p0'); await leave(state, 'p1'); } await host(state, 'NEXT_MATCHUP'); }
+  assert.equal(state.phase, 'FINAL_RESULTS', 'nothing was cut short, so nothing needs explaining');
 });

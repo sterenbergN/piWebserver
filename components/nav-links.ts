@@ -51,7 +51,7 @@ const ARCADE_GAMES: NavItem[] = [
 
 const PARTY_GAMES: NavItem[] = ([
   ['kart-clash', 'Kart Clash', '🏎️', 'Your phone is the steering wheel'],
-  ['ready-set-bet', 'Ready Set Bet', '🐎', 'Bet live as horses race'],
+  ['ready-set-bet', 'Dice Derby', '🐎', 'Bet live as the dice race the horses home'],
   ['quip-clash', 'Quip Clash', '⚡', 'Silly prompts, vote for the funniest'],
   ['bracket-battles', 'Bracket Battles', '🏆', 'Your wildest answers fight it out'],
   ['debate-duel', 'Debate Duel', '🎤', 'Argue hot takes out loud, then switch a word'],

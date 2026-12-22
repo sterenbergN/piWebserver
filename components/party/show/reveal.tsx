@@ -118,7 +118,7 @@ export function phoneRevealHold(
  * A phone's own score, kept on the old number until the TV's reveal has landed: the header used to
  * jump the moment the results phase began and give the outcome away.
  */
-export function HeldScore({ score, holdMs, revealKey }: { score: number; holdMs: number; revealKey: string }) {
+export function HeldScore({ score, money, holdMs, revealKey }: { score: number; money?: boolean; holdMs: number; revealKey: string }) {
   const [shown, setShown] = useState(score);
   const key = holdMs > 0 ? revealKey : null;
   const began = useRef<{ key: string | null; at: number }>({ key: null, at: 0 });
@@ -128,5 +128,6 @@ export function HeldScore({ score, holdMs, revealKey }: { score: number; holdMs:
     const id = setTimeout(() => setShown(score), Math.max(0, wait));
     return () => clearTimeout(id);
   }, [score, key, holdMs]);
-  return <>{shown}</>;
+  // Race money can go below zero.
+  return <>{money ? `${shown < 0 ? '-' : ''}$${Math.abs(shown)}` : shown}</>;
 }

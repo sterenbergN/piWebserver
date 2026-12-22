@@ -16,9 +16,12 @@ import { CONVERT_POINTS, WINNING_SIDE_POINTS, cleanSwitchWord, isSwitchable, swi
 // Scoring: debaters get points for everyone on their side at the end and for each
 // person who crossed to their side during one of their speeches (a convert);
 // spectators get points for backing the winner. With an odd number of players one
-// player debates twice, and their second debate counts half. If nobody is left to
-// watch (two players), the debaters rate the debate together and share the points,
-// so rating low never helps.
+// player debates twice, and their second debate counts half.
+//
+// It takes three: two to argue and somebody to win over. If people leave until only two
+// are left, the debate they're in is the last one (with nobody to watch, the debaters
+// rate it together and share the points, so rating low never helps); between debates
+// the game stops there, with a screen saying why (TOO_FEW), then the results.
 
 export { CONVERT_POINTS, WINNING_SIDE_POINTS, cleanSwitchWord, isSwitchable, switchWord, toWords };
 
@@ -32,6 +35,9 @@ export const SWITCH_VOTE_SECONDS = 10;
 export const SWITCH_REVEAL_SECONDS = 6;
 export const VERDICT_SECONDS = 15;
 export const RESULTS_SECONDS = 10;
+export const TOO_FEW_SECONDS = 7;
+/** Two to argue and somebody to win over. */
+export const MIN_DEBATERS = 3;
 
 export const VOTE_POINTS = 500;
 /** Everyone (at least two people) ended up on one side. */
@@ -138,6 +144,7 @@ const pollKey = (state: GameState) => `debate-${state.gameData.currentRound}-${s
 const matchup = (state: GameState): Matchup => state.gameData.matchups[state.gameData.current];
 const isSeated = (state: GameState, pid: string) => Boolean(state.players[pid] && !state.players[pid].left);
 const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => isSeated(state, pid));
+const tooFew = (state: GameState) => seatedIds(state).length < MIN_DEBATERS;
 /** Everyone in the room who isn't in the current debate. */
 const spectators = (state: GameState) => seatedIds(state).filter((pid) => !matchup(state).debaters.includes(pid));
 const crowd = (state: GameState): Record<string, Side> => (state.gameData.sides[state.gameData.current] ||= {});
@@ -149,7 +156,7 @@ export function isRepeatDebate(state: GameState, index: number, pid: string): bo
 
 export const debateDuelLogic = {
   onStart: async (state: GameState, isNextRound = false) => {
-    if (state.playerOrder.length < 2) return;
+    if (tooFew(state)) return;
     const targetRounds = state.gameData?.targetRounds || 1;
     const currentRound = isNextRound && state.gameData ? state.gameData.currentRound + 1 : 0;
     state.gameData = {
@@ -312,6 +319,11 @@ export const debateDuelLogic = {
         tally(state);
         break;
 
+      case 'SHOW_FINAL':
+        if (playerId !== state.hostId || state.phase !== 'TOO_FEW') return;
+        finish(state);
+        break;
+
       case 'NEXT_MATCHUP':
         if (playerId !== state.hostId || state.phase !== 'VERDICT_RESULTS') return;
         await nextMatchup(state);
@@ -323,17 +335,21 @@ export const debateDuelLogic = {
   onPlayerLeft: async (state: GameState, playerId: string) => {
     if (state.phase === 'TOPIC') {
       delete state.gameData.topics[playerId];
+      if (tooFew(state)) return stopShort(state);
       if (seatedIds(state).length && allTopicsIn(state)) buildMatchups(state);
       return;
     }
     const matchups: Matchup[] = state.gameData.matchups || [];
-    if (!matchups.length || state.phase === 'FINAL_RESULTS') return;
+    if (!matchups.length || state.phase === 'FINAL_RESULTS' || state.phase === 'TOO_FEW') return;
     const current: number = state.gameData.current;
     // Later debates: someone else steps in, or the debate is dropped.
     for (let i = matchups.length - 1; i > current; i--) {
       if (matchups[i].debaters.includes(playerId)) fixMatchup(state, i);
     }
-    if (state.phase === 'VERDICT_RESULTS') return;
+    if (state.phase === 'VERDICT_RESULTS') return; // nextMatchup sees who's left
+    // Two left: a debate that has begun is played out as the last one; one that hasn't, or a debater alone, stops here.
+    if (seatedIds(state).length < 2 || (tooFew(state) && state.phase === 'UP_NEXT' && state.hostData.stage === 0)) return stopShort(state);
+    state.hostData.lastDebate = tooFew(state);
 
     const m = matchup(state);
     if (!m.debaters.includes(playerId)) {
@@ -455,6 +471,8 @@ function fixMatchup(state: GameState, index: number): boolean {
 
 /** Start the current debate (after fixing anyone who's left), or finish the round. */
 async function startMatchupOrFinish(state: GameState) {
+  const more = state.gameData.current < state.gameData.matchups.length || state.gameData.currentRound < state.gameData.targetRounds - 1;
+  if (more && tooFew(state)) return stopShort(state);
   while (state.gameData.current < state.gameData.matchups.length && !fixMatchup(state, state.gameData.current)) {
     // fixMatchup dropped it; the next one moved into its place.
   }
@@ -465,10 +483,22 @@ async function startMatchupOrFinish(state: GameState) {
   } else if (state.gameData.currentRound < state.gameData.targetRounds - 1) {
     await debateDuelLogic.onStart(state, true);
   } else {
-    state.phase = 'FINAL_RESULTS';
-    state.hostData = { message: 'The debates are over!' };
-    for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
+    finish(state);
   }
+}
+
+function finish(state: GameState) {
+  state.phase = 'FINAL_RESULTS';
+  state.hostData = { message: 'The debates are over!' };
+  for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
+}
+
+/** Too many people have left to go on: say so, then show the results as they stand. */
+function stopShort(state: GameState) {
+  state.phase = 'TOO_FEW';
+  state.audienceVote = null;
+  state.hostData = { left: seatedIds(state).length, autoAdvanceAt: Date.now() + TOO_FEW_SECONDS * 1000, autoAdvanceAction: 'SHOW_FINAL' };
+  for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'TOO_FEW' };
 }
 
 async function nextMatchup(state: GameState) {
@@ -491,6 +521,7 @@ function baseHostData(state: GameState) {
     switch: m.switch ? { ...m.switch, byName: state.players[m.switch.by]?.name || null } : null,
     crowd: { ...crowd(state) },
     halved: m.debaters.map((pid) => isRepeatDebate(state, state.gameData.current, pid)),
+    lastDebate: tooFew(state),
   };
 }
 

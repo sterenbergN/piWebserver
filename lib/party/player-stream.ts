@@ -137,6 +137,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         for (const k of [
           'positions', 'trackLength', 'redLine', 'lastRoll', 'lastRollHorse', 'bonus', 'commentary', 'finishers',
           'bettingClosed', 'odds', 'priceStep', 'stepName', 'nextStepAt', 'raceNumber', 'totalRaces', 'propResult',
+          'rollId', 'stake', 'stakes',
         ]) {
           if (hd[k] !== undefined) out[k] = hd[k];
         }
@@ -207,6 +208,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         'speakerSide', 'speakerId', 'heckles', 'typed', 'winnerSide',
         'mode', 'tally', 'micDrop', 'points', 'debaters', 'crowd', 'voters',
         'house', 'halved', 'choices', 'switchVoteCount', 'options', 'converts', 'crowdBonus',
+        'lastDebate', 'left',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }
@@ -216,7 +218,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       for (const k of [
         'teams', 'givers', 'startTeam', 'turnTeam', 'turn', 'remaining', 'board', 'giverId', 'giverName',
         'clue', 'count', 'guessesLeft', 'picks', 'proposals', 'needed', 'result', 'winner', 'reason', 'history',
-        'guessers', 'versus',
+        'guessers', 'versus', 'reads', 'calls', 'called', 'momentum',
       ]) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }

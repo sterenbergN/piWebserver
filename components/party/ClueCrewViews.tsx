@@ -11,10 +11,10 @@ import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 
 type Player = { id: string; name: string; avatar?: string; avatarColor: string; left?: boolean };
 type PublicCard = { word: string; owner: CardOwner | null; by: Team | null };
-type Pick = { index: number; word: string; owner: CardOwner };
+type Pick = { index: number; word: string; owner: CardOwner; readers?: string[] };
 type AiShown = { pending: true } | { ready: true } | { clue: string; count: number; words: string[] } | null;
 type TurnView = {
-  turn: number; team: Team; giverId: string; giverName: string; clue: string | null; count: number; picks: Pick[]; correct: number; outcome: string; ai: AiShown;
+  turn: number; team: Team; giverId: string; giverName: string; clue: string | null; count: number; picks: Pick[]; correct: number; outcome: string; ai: AiShown; momentum?: boolean;
   vs?: 'human' | 'ai' | null; humanScore?: number; aiScore?: number;
 };
 type Shared = {
@@ -37,6 +37,14 @@ type Shared = {
   versus?: { humans: number; machine: number };
   guessers?: string[];
   turn?: number;
+  /** How many of the waiting crew's reads are in, and whether they can still change. */
+  reads?: { in: number; of: number; open: boolean };
+  /** How many have called the clue's number. */
+  calls?: { in: number; of: number };
+  /** Who called it right (once the clue is out). */
+  called?: string[];
+  /** Extra guesses each crew has for its next turn. */
+  momentum?: [number, number];
 };
 
 const PASS = -1;
@@ -70,7 +78,7 @@ function Face({ p, size = '1em' }: { p?: Player; size?: string }) {
  * The 25 cards. `keyOwners` (clue-givers, and everyone at the end) tints the face-down
  * cards by owner; turned-over cards always show theirs.
  */
-function Board({ cards, keyOwners, proposals, players, onTap, selected, myPick, fresh, compact }: {
+function Board({ cards, keyOwners, proposals, players, onTap, selected, myPick, myRead, fresh, compact }: {
   cards: PublicCard[];
   keyOwners?: (CardOwner | null)[] | null;
   proposals?: Record<string, string[]>;
@@ -78,6 +86,8 @@ function Board({ cards, keyOwners, proposals, players, onTap, selected, myPick, 
   onTap?: (index: number) => void;
   selected?: number | null;
   myPick?: number | null;
+  /** The word this phone's owner thinks the other crew will turn over next. */
+  myRead?: number | null;
   /** The card just turned over: the only one that flips (a redraw mustn't flip them all again). */
   fresh?: number | null;
   compact?: boolean;
@@ -91,12 +101,13 @@ function Board({ cards, keyOwners, proposals, players, onTap, selected, myPick, 
         const pointing = (proposals?.[i] || []).map((pid) => players[pid]).filter(Boolean);
         const tappable = !!onTap && !revealed;
         const cls = ['cc-card', ownerClass(owner), revealed ? 'revealed' : owner !== null ? 'keyed' : '', sizeClass(card.word),
-          selected === i ? 'selected' : '', myPick === i ? 'mine' : '', revealed && fresh === i ? 'fresh' : '', tappable ? 'tappable' : ''].filter(Boolean).join(' ');
+          selected === i ? 'selected' : '', myPick === i ? 'mine' : '', myRead === i && !revealed ? 'read' : '', revealed && fresh === i ? 'fresh' : '', tappable ? 'tappable' : ''].filter(Boolean).join(' ');
         const label = `${card.word}${revealed ? ` (${owner === 'trap' ? 'trap' : owner === 'blank' ? 'blank' : TEAMS[owner as Team].name})` : ''}`;
         return (
-          <button key={i} type="button" className={cls} disabled={!tappable} onClick={tappable ? () => onTap!(i) : undefined} aria-label={label} aria-pressed={myPick === i}>
+          <button key={i} type="button" className={cls} disabled={!tappable} onClick={tappable ? () => onTap!(i) : undefined} aria-label={label} aria-pressed={myPick === i || myRead === i}>
             <span className="cc-word">{card.word}</span>
             {owner === 'trap' && <span className="cc-mark" aria-hidden>💣</span>}
+            {myRead === i && !revealed && <span className="cc-mark" aria-hidden>🔮</span>}
             {pointing.length > 0 && (
               <span className="cc-pointing" aria-label={`${pointing.length} pointing here`}>
                 {pointing.map((p) => <Face key={p.id} p={p} />)}
@@ -109,17 +120,32 @@ function Board({ cards, keyOwners, proposals, players, onTap, selected, myPick, 
   );
 }
 
-function TeamPanel({ team, s, players, active }: { team: Team; s: Shared; players: Record<string, Player>; active: boolean }) {
+/** The waiting crew's side of the TV: how many reads are in, and who saw the last card coming. */
+function ReadsLine({ s, players }: { s: Shared; players: Record<string, Player> }) {
+  if (!s.reads?.of) return null;
+  const last = s.picks?.at(-1);
+  const readers = (last?.readers || []).map((pid) => players[pid]).filter(Boolean);
+  return (
+    <div className="cc-reads">
+      <div>🔮 {s.reads.in} of {s.reads.of} read{s.reads.of === 1 ? '' : 's'} in{s.reads.open ? '' : ' 🔒'}</div>
+      {readers.length > 0 && <div key={last!.index} className="cc-read-hit">{readers.map((p) => <Face key={p.id} p={p} />)} saw {last!.word.toUpperCase()} coming! +50</div>}
+    </div>
+  );
+}
+
+function TeamPanel({ team, s, players, active, phase }: { team: Team; s: Shared; players: Record<string, Player>; active: boolean; phase?: string }) {
   const members = (s.teams?.[team] || []).map((pid) => players[pid]).filter((p) => p && !p.left);
   return (
     <div className={`cc-team-panel${active ? ' active' : ''}`} style={teamStyle(team)}>
       <div className="cc-team-name">{TEAMS[team].emoji} {TEAMS[team].name}</div>
       <div className="cc-team-left"><strong>{s.remaining?.[team] ?? '?'}</strong> to find</div>
+      {(s.momentum?.[team] ?? 0) > 0 && <div className="cc-momentum">🔥 +1 guess next clue</div>}
       <ul>
         {members.map((p) => (
           <li key={p.id}><Face p={p} /> {p.name}{s.givers?.[team] === p.id && <span className="cc-giver-tag">🔑 clues</span>}</li>
         ))}
       </ul>
+      {phase === 'GUESSING' && !active && <ReadsLine s={s} players={players} />}
     </div>
   );
 }
@@ -131,7 +157,8 @@ function AiLine({ ai, compact }: { ai: AiShown; compact?: boolean }) {
   return <div className={`cc-ai${compact ? ' compact' : ''}`}>🤖 The AI has a clue ready. See how you did at the end!</div>;
 }
 
-function TurnSummary({ r, compact }: { r: TurnView; compact?: boolean }) {
+function TurnSummary({ r, players, compact }: { r: TurnView; players: Record<string, Player>; compact?: boolean }) {
+  const readers = [...new Set(r.picks.flatMap((p) => p.readers || []))].map((pid) => players[pid]).filter(Boolean);
   return (
     <div className={`cc-summary${compact ? ' compact' : ''}`} style={teamStyle(r.team)}>
       <div className="cc-summary-head">
@@ -142,6 +169,11 @@ function TurnSummary({ r, compact }: { r: TurnView; compact?: boolean }) {
         {r.picks.map((p) => <span key={p.index} className={`cc-pick ${ownerClass(p.owner)}`}>{p.word}</span>)}
         <span className="cc-outcome">{r.outcome}</span>
       </div>
+      {readers.length > 0 && (
+        <div className="cc-read-by">
+          🔮 {readers.map((p) => <Face key={p.id} p={p} />)} saw it coming.{r.momentum && <strong> 🔥 {TEAMS[r.team === 0 ? 1 : 0].name} get an extra guess!</strong>}
+        </div>
+      )}
       <AiLine ai={r.ai} compact={compact} />
     </div>
   );
@@ -240,10 +272,12 @@ export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
   }
 
   const active = s.turnTeam ?? 0;
+  // With this many the score strip under the stage takes two rows.
+  const seated = (s.teams || []).flat().filter((pid) => players[pid] && !players[pid].left).length;
   if (phase === 'GAME_OVER') {
     // The whole key, and every clue next to the AI's, side by side so it all fits one TV screen.
     return (
-      <div className="cc-stage phase-enter" style={teamStyle(s.winner)}>
+      <div className={`cc-stage cc-over phase-enter${seated > 9 ? ' crowded' : ''}${(s.history || []).filter((r) => r.clue).length > 9 ? ' long' : ''}`} style={teamStyle(s.winner)}>
         <div className="cc-status-text cc-winner">🏆 {s.winner !== null && s.winner !== undefined ? `${TEAMS[s.winner].emoji} ${TEAMS[s.winner].name} win!` : 'Game over'} <span className="cc-outcome">{s.reason}</span></div>
         <div className="cc-over-grid">
           <Board cards={s.board} players={players} />
@@ -254,44 +288,62 @@ export function ClueCrewHost({ state, secondsLeft, pct, sendAction }: {
   }
 
   return (
-    <div className={`cc-stage cc-play phase-enter${phase === 'TURN_RESULT' ? ' result' : ''}`} style={teamStyle(active)}>
-      <TeamPanel team={0} s={s} players={players} active={active === 0} />
+    <div className={`cc-stage cc-play phase-enter${phase === 'TURN_RESULT' ? ' result' : ''}${seated > 9 ? ' crowded' : ''}`} style={teamStyle(active)}>
+      <TeamPanel team={0} s={s} players={players} active={active === 0} phase={phase} />
       <div className="cc-center">
         <div className="cc-status">
           {phase === 'CLUE' && <div className="cc-status-text"><span className="cc-team-chip">{TEAMS[active].emoji} {TEAMS[active].name}</span> {s.giverName} is thinking of a clue…</div>}
+          {phase === 'CLUE' && !!s.calls?.of && <div className="cc-calls">🔢 Everyone else: how many words will it be for? <strong>{s.calls.in} of {s.calls.of}</strong> called</div>}
           {phase === 'GUESSING' && (
             <div className="cc-status-text">
               <span className="cc-team-chip">{TEAMS[active].emoji} {TEAMS[active].name}</span>
               <span className="cc-clue">{s.clue} <span className="cc-clue-count">{s.count}</span></span>
               <span className="cc-guesses">{s.guessesLeft} guess{s.guessesLeft === 1 ? '' : 'es'} left</span>
+              {!s.picks?.length && !!s.called?.length && <span className="cc-called">{s.called.map((pid) => players[pid]).filter(Boolean).map((p) => <Face key={p.id} p={p} />)} called the {s.count}! +25</span>}
             </div>
           )}
-          {phase === 'TURN_RESULT' && s.result && <TurnSummary r={s.result} />}
+          {phase === 'TURN_RESULT' && s.result && <TurnSummary r={s.result} players={players} />}
           {(phase === 'CLUE' || phase === 'GUESSING') && <Timer secondsLeft={secondsLeft} pct={pct} />}
         </div>
         <Board cards={s.board} proposals={phase === 'GUESSING' ? s.proposals : undefined} players={players} fresh={latestPick(phase, s)} />
       </div>
-      <TeamPanel team={1} s={s} players={players} active={active === 1} />
+      <TeamPanel team={1} s={s} players={players} active={active === 1} phase={phase} />
     </div>
   );
 }
 
 // ── Phone ────────────────────────────────────────────────────────────────────
 
-type PhoneData = { phase: string; team: Team | null; isGiver: boolean; sawKey?: boolean; key: CardOwner[] | null; myPick?: number | null; clueError?: string };
+type PhoneData = { phase: string; team: Team | null; isGiver: boolean; sawKey?: boolean; key: CardOwner[] | null; myPick?: number | null; clueError?: string;
+  canRead?: boolean; myRead?: number | null; canCall?: boolean; myCall?: number | null;
+};
 
-function ClueForm({ s, pd, sendAction }: { s: Shared; pd: PhoneData; sendAction: (a: any) => Promise<boolean> }) {
-  const [clue, setClue] = useState('');
-  const [count, setCount] = useState(1);
+/**
+ * The clue a clue-giver is working on. It never leaves their phone until they give it; kept here so
+ * a clue started on the other crew's turn is still in the box when their own begins.
+ */
+const clueNotes = new Map<string, { clue: string; count: number }>();
+
+/** `early`: the other crew is up, so this only gets the clue ready. */
+function ClueForm({ s, pd, meId, early, sendAction }: { s: Shared; pd: PhoneData; meId: string; early?: boolean; sendAction: (a: any) => Promise<boolean> }) {
+  const noteKey = `${meId}:${(s.board || []).map((c) => c.word).join('|')}`;
+  const [clue, setClueText] = useState(() => clueNotes.get(noteKey)?.clue ?? '');
+  const [count, setCountTo] = useState(() => clueNotes.get(noteKey)?.count ?? 1);
   const [sent, setSent] = useState(false);
+  const note = (next: { clue: string; count: number }) => { clueNotes.clear(); clueNotes.set(noteKey, next); };
+  const setClue = (next: string) => { setClueText(next); note({ clue: next, count }); };
+  const setCount = (next: number) => { setCountTo(next); note({ clue, count: next }); };
   const left = pd.team !== null ? s.remaining?.[pd.team] ?? MAX_CLUE_COUNT : MAX_CLUE_COUNT;
   const words = (s.board || []).map((c) => c.word);
   const problem = clue.trim() ? clueProblem(clue, words) : null;
   const max = Math.max(1, Math.min(MAX_CLUE_COUNT, left));
   const submit = async () => {
-    if (!clue.trim() || problem || countProblem(count, left)) return;
+    // A word of theirs may have been turned over since they picked the number.
+    const words = Math.min(count, max);
+    if (early || !clue.trim() || problem || countProblem(words, left)) return;
     setSent(true);
-    if (!(await sendAction({ type: 'SUBMIT_CLUE', clue: clue.trim(), count }))) setSent(false);
+    if (await sendAction({ type: 'SUBMIT_CLUE', clue: clue.trim(), count: words })) clueNotes.delete(noteKey);
+    else setSent(false);
   };
   return (
     <form className="cc-clue-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
@@ -307,16 +359,50 @@ function ClueForm({ s, pd, sendAction }: { s: Shared; pd: PhoneData; sendAction:
           enterKeyHint="send"
         />
         <div className="cc-stepper" role="group" aria-label="How many words">
-          <button type="button" onClick={() => setCount((n) => Math.max(1, n - 1))} aria-label="Fewer">−</button>
+          <button type="button" onClick={() => setCount(Math.max(1, Math.min(count, max) - 1))} aria-label="Fewer">−</button>
           <span aria-live="polite">{Math.min(count, max)}</span>
-          <button type="button" onClick={() => setCount((n) => Math.min(max, n + 1))} aria-label="More">+</button>
+          <button type="button" onClick={() => setCount(Math.min(max, count + 1))} aria-label="More">+</button>
         </div>
       </div>
       {(problem || (!sent && pd.clueError)) && <div className="cc-error" role="alert">{problem || pd.clueError}</div>}
-      <button type="submit" className="party-btn party-btn-primary" disabled={!clue.trim() || !!problem || sent}>
-        {sent ? 'Sending…' : `Give clue: ${clue.trim().toUpperCase() || '…'} ${Math.min(count, max)}`}
-      </button>
+      {early
+        ? <div className="cc-early">{clue.trim() && !problem ? <>✓ <strong>{clue.trim().toUpperCase()} {Math.min(count, max)}</strong> is ready. One tap when it’s your turn.</> : 'Get your next clue ready: it stays on this phone until your turn.'}</div>
+        : (
+          <button type="submit" className="party-btn party-btn-primary" disabled={!clue.trim() || !!problem || sent}>
+            {sent ? 'Sending…' : `Give clue: ${clue.trim().toUpperCase() || '…'} ${Math.min(count, max)}`}
+          </button>
+        )}
     </form>
+  );
+}
+
+/** While the clue-giver thinks, everyone else calls the number it'll come with. */
+function NumberCall({ pd, sendAction }: { pd: PhoneData; sendAction: (a: any) => Promise<boolean> }) {
+  return (
+    <div className="cc-call">
+      <div className="cc-phone-note strong">How many words will the clue be for? <span className="cc-worth">+25</span></div>
+      <div className="cc-call-row" role="group" aria-label="Call the clue’s number">
+        {[1, 2, 3, 4].map((n) => (
+          <button key={n} type="button" aria-pressed={pd.myCall === n} onClick={() => void sendAction({ type: 'SUBMIT_NUMBER_CALL', count: n })}>{n === 4 ? '4+' : n}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The waiting crew's line above the board: what to do, what they've called, and what just came true. */
+function ReadNote({ pd, hd, meId }: { pd: PhoneData; hd: Shared; meId: string }) {
+  const last = hd.picks?.at(-1);
+  const read = pd.myRead ?? null;
+  return (
+    <>
+      {last?.readers?.includes(meId) && <div key={last.index} className="cc-read-hit">🔮 You saw {last.word.toUpperCase()} coming! +50</div>}
+      <div className="cc-phone-note">
+        {read !== null
+          ? <>🔮 You think they’ll tap <strong>{hd.board?.[read]?.word.toUpperCase()}</strong>.{hd.reads?.open ? ' Tap another word to change it.' : ' 🔒 They’re pointing…'}</>
+          : hd.reads?.open ? <>🔮 <strong>Read them:</strong> tap the word they’ll turn over next. <span className="cc-worth">+50</span></> : '🔒 They’re pointing at a card. Your next read opens when it lands.'}
+      </div>
+    </>
   );
 }
 
@@ -385,6 +471,8 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
   }
 
   const over = phase === 'GAME_OVER';
+  /** The other crew is up: their clue-giver can get the next clue ready. */
+  const early = !over && pd.isGiver && active !== myTeam;
   const keyOwners = pd.key;
   return (
     <div className="cc-phone">
@@ -392,7 +480,12 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
       {phase === 'CLUE' && (
         pd.phase === 'CLUE'
           ? <div className="cc-phone-note strong">Your turn: link some of your <span style={{ color: TEAMS[active].color }}>{TEAMS[active].name}</span> words with one word, and say how many. Avoid the others, and never the 💣.</div>
-          : <PhoneWaiting
+          : pd.canCall ? (
+            <>
+              <div className="cc-phone-note">🤔 {hd.giverName || 'The clue-giver'} is thinking of a clue for {active === myTeam ? 'your crew' : `${TEAMS[active].emoji} ${TEAMS[active].name}`}.</div>
+              <NumberCall pd={pd} sendAction={sendAction} />
+            </>
+          ) : early ? null : <PhoneWaiting
               title={`🤔 ${hd.giverName || 'The clue-giver'} is thinking…`}
               detail={active === myTeam ? 'Your clue-giver is linking your words.' : `${TEAMS[active].emoji} ${TEAMS[active].name}’ clue-giver is up.`}
               waitingOn={waitingOn}
@@ -415,8 +508,12 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
               : (hd.needed ?? 1) > 1 ? `Tap a word. It locks in when ${hd.needed} of your ${guessers} guessers agree.` : 'Tap a word to guess it.'}
         </div>
       )}
-      {phase === 'GUESSING' && !guessing && (pd.isGiver && active === myTeam
+      {phase === 'GUESSING' && !hd.picks?.length && hd.called?.includes(meId) && <div className="cc-read-hit">🔢 You called the {hd.count}! +25</div>}
+      {early && <div className="cc-phone-note strong">{TEAMS[active].emoji} {TEAMS[active].name} are up. You’re next!</div>}
+      {early && <ClueForm s={hd} pd={pd} meId={meId} early sendAction={sendAction} />}
+      {phase === 'GUESSING' && !guessing && !early && (pd.isGiver && active === myTeam
         ? <PhoneWaiting title="Clue sent ✓" detail={<>{hd.clue} {hd.count}</>} waitingOn={waitingOn} tip="Your crew is guessing. No hints, poker face!" />
+        : pd.canRead ? <ReadNote pd={pd} hd={hd} meId={meId} />
         : <div className="cc-phone-note">{active === myTeam ? 'Your crew is guessing.' : `${TEAMS[active].emoji} ${TEAMS[active].name} are guessing.`}</div>)}
 
       <Board
@@ -424,9 +521,11 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
         keyOwners={keyOwners}
         proposals={phase === 'GUESSING' && active === myTeam ? hd.proposals : undefined}
         players={players}
-        onTap={guessing ? (i) => (myPick === i ? void pick(i) : setSelected(selected === i ? null : i)) : undefined}
+        onTap={guessing ? (i) => (myPick === i ? void pick(i) : setSelected(selected === i ? null : i))
+          : pd.canRead && hd.reads?.open ? (i) => void sendAction({ type: 'SUBMIT_READ', index: i }) : undefined}
         selected={guessing ? selected : null}
         myPick={guessing ? myPick : null}
+        myRead={pd.canRead ? pd.myRead : null}
         fresh={latestPick(phase, hd)}
         compact
       />
@@ -442,8 +541,8 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
           )}
         </div>
       )}
-      {pd.phase === 'CLUE' && <ClueForm s={hd} pd={pd} sendAction={sendAction} />}
-      {phase === 'TURN_RESULT' && hd.result && <TurnSummary r={hd.result} compact />}
+      {pd.phase === 'CLUE' && <ClueForm s={hd} pd={pd} meId={meId} sendAction={sendAction} />}
+      {phase === 'TURN_RESULT' && hd.result && <TurnSummary r={hd.result} players={players} compact />}
       {over && (
         <>
           <div className="cc-phone-clue" style={teamStyle(hd.winner)}>

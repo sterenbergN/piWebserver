@@ -184,6 +184,26 @@ class PartyAudio {
     }
   }
 
+  /** Dice Derby: the dice land and a horse moves. `progress` (0–1) is how near the leader is to the line: the hooves climb with it. */
+  hoof(progress: number, double = false) {
+    if (!this.prefs.sfx || !this.ready) return;
+    const t = this.ctx!.currentTime + 0.01;
+    const f = 190 * Math.pow(2, Math.min(1, Math.max(0, progress)) * 1.3);
+    this.tone(1500, t, 0.03, 'square', 0.05);
+    for (let i = 0; i < (double ? 6 : 3); i++) {
+      this.tone(f * (i % 3 === 2 ? 1.2 : 1), t + 0.12 + i * 0.085, 0.07, 'triangle', 0.22, undefined, f * 0.6);
+      this.noise(t + 0.12 + i * 0.085, 0.03, 0.05, undefined, 1800);
+    }
+  }
+
+  /** A betting chip landing on the table. */
+  chip() {
+    if (!this.prefs.sfx || !this.ready) return;
+    const t = this.ctx!.currentTime + 0.01;
+    this.tone(2100, t, 0.05, 'triangle', 0.12);
+    this.tone(2800, t + 0.045, 0.06, 'triangle', 0.09);
+  }
+
   /** Loop background music in a mood (null stops it), in the game's own style. */
   music(mood: Mood | null, game: string | null = this.game) {
     if (mood === this.mood && game === this.game) return;

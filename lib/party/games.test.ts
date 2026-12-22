@@ -851,19 +851,26 @@ test('Debate Duel: hot takes, two rounds of speeches around a switch, sides as t
   assert.equal(state.phase, 'FINAL_RESULTS');
 });
 
-test('Debate Duel: two players rate the debate together, and nobody switching keeps the topic', async () => {
+test('Debate Duel: the last two players rate the debate together, and nobody switching keeps the topic', async () => {
   const { debateDuelLogic, SHARED_STAR_POINTS } = await import('./games/debate-duel');
-  const state = makeState('debate-duel', 2);
+  // Three are needed to start; this is what's left when one walks out of a debate that has begun.
+  const state = makeState('debate-duel', 3);
   state.gameData = { targetRounds: 2 };
   await debateDuelLogic.onStart(state);
   await debateDuelLogic.processAction(state, 'p0', { type: 'SUBMIT_TOPIC', text: 'Naps should be mandatory' });
   await debateDuelLogic.processAction(state, 'host', { type: 'FORCE_MATCHUPS' });
-  assert.equal(state.hostData.words.join(' '), 'Naps should be mandatory', 'one take is enough to start');
+  assert.ok(state.gameData.matchups.some((m: any) => m.words.join(' ') === 'Naps should be mandatory'), 'one take is enough to start');
+  const topic = state.hostData.words.join(' ');
+  const watcher = state.playerOrder.find((pid) => !state.hostData.debaters.includes(pid))!;
+  await debateDuelLogic.processAction(state, 'host', { type: 'START_PITCH' });
+  state.players[watcher].left = true;
+  await debateDuelLogic.onPlayerLeft(state, watcher);
+  assert.equal(state.hostData.lastDebate, true, 'the two left play this one out');
 
-  for (const t of ['START_PITCH', 'END_PITCH', 'START_PITCH', 'END_PITCH', 'FORCE_SWITCH']) await debateDuelLogic.processAction(state, 'host', { type: t });
+  for (const t of ['END_PITCH', 'START_PITCH', 'END_PITCH', 'FORCE_SWITCH']) await debateDuelLogic.processAction(state, 'host', { type: t });
   assert.equal(state.phase, 'SWITCH_REVEAL');
   assert.equal(state.hostData.switch, null);
-  assert.equal(state.hostData.words.join(' '), 'Naps should be mandatory');
+  assert.equal(state.hostData.words.join(' '), topic);
 
   for (const t of ['NEXT_SPEECH', 'START_PITCH', 'END_PITCH', 'START_PITCH', 'END_PITCH']) await debateDuelLogic.processAction(state, 'host', { type: t });
   assert.equal(state.phase, 'VERDICT');
@@ -880,14 +887,15 @@ test('Debate Duel: two players rate the debate together, and nobody switching ke
   assert.equal(state.players[con].score, 7 * SHARED_STAR_POINTS);
 
   await debateDuelLogic.processAction(state, 'host', { type: 'NEXT_MATCHUP' });
-  assert.equal(state.phase, 'TOPIC', 'round two starts with fresh hot takes');
-  assert.equal(state.hostData.round, 2);
+  assert.equal(state.phase, 'TOO_FEW', 'no round two for two');
+  await debateDuelLogic.processAction(state, 'host', { type: 'SHOW_FINAL' });
+  assert.equal(state.phase, 'FINAL_RESULTS');
 });
 
 test('Debate Duel: the audience can heckle a speech through the engine', async () => {
   const { roomCode, hostId } = await engine.createRoom('debate-duel');
   const keys: string[] = [];
-  for (const name of ['Alice', 'Bob']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
+  for (const name of ['Alice', 'Bob', 'Cara']) keys.push(((await engine.joinRoom(roomCode, name)) as { playerId: string }).playerId);
   await engine.processAction(roomCode, hostId, { type: 'START_GAME', skipRules: true });
   const fan = (await engine.joinRoom(roomCode, 'Fan', { asAudience: true })) as { playerId: string };
 
@@ -1907,7 +1915,7 @@ test('The Faker rotates fakerId each round across active players', async () => {
   assert.notEqual(f3, f1, 'Round 3 picks an unused active player when available');
 });
 
-test('Ready Set Bet respects bettingClosed on prop bets', async () => {
+test('Dice Derby respects bettingClosed on prop bets', async () => {
   // Prop payouts and the odd/even groups are covered in tests/party-bet.test.ts.
   const { readySetBetLogic } = await import('./games/ready-set-bet');
   const state = makeState('ready-set-bet', 2);

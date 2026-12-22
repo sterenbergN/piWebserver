@@ -8,12 +8,14 @@ import type { GameState } from '../lib/party/types';
 let rsb: typeof import('../lib/party/games/ready-set-bet');
 let playerStream: typeof import('../lib/party/player-stream');
 let views: typeof import('../components/party/games/ReadySetBetViews');
+let audience: typeof import('../lib/party/audience');
 
 test.before(async () => {
   await useTempDataDir();
   rsb = await import('../lib/party/games/ready-set-bet');
   playerStream = await import('../lib/party/player-stream');
   views = await import('../components/party/games/ReadySetBetViews');
+  audience = await import('../lib/party/audience');
 });
 
 // The race's own constants, spelled out so these tests also run against older versions of the game.
@@ -161,6 +163,10 @@ test('the phone shows each bet’s multiplier, your bets, and which paid', async
 
   await finishRace(state);
   pay = phone(state, 'p0');
+  // Your result waits for your chips to pay out on the TV.
+  assert.ok(pay.data.revealMs > 0);
+  assert.match(renderToStaticMarkup(createElement(views.ReadySetBetPhone, { pd: pay.data, hd: pay.publicData, sendAction: async () => true })), /Eyes on the TV/);
+  delete pay.data.revealMs;
   html = renderToStaticMarkup(createElement(views.ReadySetBetPhone, { pd: pay.data, hd: pay.publicData, sendAction: async () => true }));
   const won = state.playerData.p0.betResults[0].won;
   assert.match(html, won ? /class="won"/ : /class="lost"/);
@@ -174,4 +180,161 @@ test('once betting closes the dice roll faster', async () => {
   await tick(state);
   if (state.phase === 'RACING') assert.ok(state.hostData.autoAdvanceAt - before <= rsb.CLOSED_TICK_MS + 50);
   assert.ok(rsb.CLOSED_TICK_MS <= 1000 && rsb.CLOSED_TICK_MS < rsb.TICK_MS);
+});
+
+/** Roll these two dice next (the odds still play out on real chance). */
+async function roll(state: GameState, a: number, b: number) {
+  const real = Math.random;
+  const next = [(a - 0.5) / 6, (b - 0.5) / 6];
+  Math.random = () => next.shift() ?? real();
+  try { await tick(state); } finally { Math.random = real; }
+}
+const act = (state: GameState, pid: string, action: any) => rsb.readySetBetLogic.processAction(state, pid, action);
+const tv = (state: GameState) => renderToStaticMarkup(createElement(views.ReadySetBetHost, { state, secondsLeft: 5 }));
+
+test('a mis-tapped bet can be taken back until the next roll, and not after', async () => {
+  const state = makeState('ready-set-bet', 2);
+  await rsb.readySetBetLogic.onStart(state);
+  await act(state, 'p0', { type: 'PLACE_BET', horse: '7', betType: 'win' });
+  await act(state, 'p0', { type: 'SUBMIT_PROP_BET', choice: true });
+  assert.match(renderToStaticMarkup(createElement(views.ReadySetBetPhone, { pd: phone(state, 'p0').data, hd: phone(state, 'p0').publicData, sendAction: async () => true })), /Undo WIN on Lucky Lasagna/);
+  await act(state, 'p1', { type: 'SUBMIT_UNDO_BET', horse: '7', betType: 'win' });
+  assert.equal(state.playerData.p0.bets.length, 1, 'nobody else can take it back');
+  await act(state, 'p0', { type: 'SUBMIT_UNDO_BET', horse: '7', betType: 'win' });
+  await act(state, 'p0', { type: 'SUBMIT_UNDO_BET', prop: true });
+  assert.deepEqual(state.playerData.p0.bets, []);
+  assert.equal(state.playerData.p0.propBetAnswered, false);
+  assert.deepEqual(state.hostData.laneBets, [], 'and its chip leaves the TV');
+
+  // Once the dice have landed since, it stands: undoing then would be betting with hindsight.
+  await act(state, 'p0', { type: 'PLACE_BET', horse: '7', betType: 'win' });
+  await act(state, 'p0', { type: 'SUBMIT_PROP_BET', choice: false });
+  await roll(state, 2, 2);
+  await act(state, 'p0', { type: 'SUBMIT_UNDO_BET', horse: '7', betType: 'win' });
+  await act(state, 'p0', { type: 'SUBMIT_UNDO_BET', prop: true });
+  assert.equal(state.playerData.p0.bets.length, 1);
+  assert.equal(state.playerData.p0.propBetAnswered, true);
+  assert.doesNotMatch(renderToStaticMarkup(createElement(views.ReadySetBetPhone, { pd: phone(state, 'p0').data, hd: phone(state, 'p0').publicData, sendAction: async () => true })), /Undo/);
+});
+
+test('the last race is for double: twice the stake and twice the payout', async () => {
+  const state = makeState('ready-set-bet', 2);
+  await rsb.readySetBetLogic.onStart(state);
+  assert.equal(state.hostData.stakes, 1);
+  for (let r = 1; r < rsb.TOTAL_RACES; r++) {
+    await finishRace(state);
+    await act(state, 'host', { type: 'NEXT_RACE' });
+  }
+  assert.equal(state.hostData.stakes, 2);
+  assert.match(tv(state), /Double stakes: \$200 a bet/);
+  const listed = state.gameData.odds.horses['7'][0];
+  await act(state, 'p0', { type: 'PLACE_BET', horse: '7', betType: 'win' });
+  await act(state, 'p1', { type: 'PLACE_BET', horse: '2/3', betType: 'win' });
+  assert.equal(state.playerData.p0.bets[0].pays, listed * 2);
+  await finishRace(state, ['2/3']);
+  assert.equal(state.hostData.results.p1.net, -200);
+  await act(state, 'host', { type: 'NEXT_RACE' });
+  assert.equal(state.phase, 'FINAL_RESULTS');
+});
+
+test('the TV shows every bet on its lane, grouped when it’s crowded, with no prices in the data', async () => {
+  const state = makeState('ready-set-bet', 16);
+  await rsb.readySetBetLogic.onStart(state);
+  for (const pid of state.playerOrder) for (const [horse, betType] of [['7', 'win'], ['7', 'place'], ['7', 'show'], ['6', 'win'], ['8', 'win']]) await act(state, pid, { type: 'PLACE_BET', horse, betType });
+  const chips = state.hostData.laneBets;
+  assert.equal(chips.length, 80);
+  assert.deepEqual(Object.keys(chips[0]).sort(), ['h', 'p', 't'], 'who, which horse, what kind: nothing about what it pays');
+  for (const h of HORSES) for (const g of rsb.laneGroups(chips, h)) {
+    assert.equal(g.shown.length + g.more, chips.filter((c: any) => c.h === h && c.t === g.type).length, 'every chip is shown or counted');
+  }
+  const crowded = rsb.laneGroups(chips, '7');
+  assert.ok(crowded.reduce((n, g) => n + g.shown.length, 0) <= 9, 'a lane never shows more chips than it has room for');
+  assert.equal(crowded[0].shown.at(-1)?.p, 'p15', 'the newest chip is always on show');
+  const html = tv(state);
+  assert.match(html, /\+14/);
+  for (const name of ['Slim Chance', 'Lucky Lasagna', 'Hail Mare']) assert.ok(html.includes(name));
+});
+
+test('chips pay out one player at a time, the biggest win last, and each phone waits for its own', async () => {
+  const state = makeState('ready-set-bet', 4);
+  await rsb.readySetBetLogic.onStart(state);
+  state.gameData.bets = {
+    p0: [{ horse: '7', type: 'show', pays: 500, step: 0 }],
+    p1: [{ horse: '7', type: 'show', pays: 90, step: 0 }],
+    p2: [{ horse: '2/3', type: 'win', pays: 900, step: 0 }],
+    p3: [{ horse: '7', type: 'show', pays: 5000, step: 0 }],
+  };
+  state.players.p3.left = true;
+  state.gameData.bettingClosed = true;
+  state.gameData.finishers = ['7', '6'];
+  state.gameData.positions = { ...state.gameData.positions, '7': 15, '6': 15, '8': 14 };
+  await roll(state, 4, 4);
+  assert.equal(state.phase, 'RACE_RESULTS');
+  assert.deepEqual(state.hostData.payoutOrder, ['p1', 'p0'], 'smallest first; not somebody who left');
+  const beats = state.hostData.revealTimeline as number[];
+  assert.equal(state.playerData.p0.revealMs, beats.at(-1));
+  assert.ok(state.playerData.p2.revealMs < state.playerData.p1.revealMs, 'losing chips drop before anyone is paid');
+  assert.ok(state.hostData.timerDuration * 1000 >= beats.at(-1)! + 3000, 'the last win stays up long enough to read');
+  const html = tv(state);
+  assert.match(html, /Lucky Lasagna/);
+  assert.doesNotMatch(html, /reveal-slam/, 'nothing is given away before its beat');
+
+  const phones = makeState('ready-set-bet', 2);
+  phones.settings = { phonesOnly: true };
+  await rsb.readySetBetLogic.onStart(phones);
+  await finishRace(phones);
+  assert.equal(phones.playerData.p0.revealMs, undefined, 'with no TV to wait for, the result shows straight away');
+});
+
+test('the race caller speaks at the big moments only, never within five seconds of the last call', () => {
+  const book = { lastAt: 0, count: 0, pending: null } as import('../lib/party/derby').CallBook;
+  const at = 1_000_000;
+  assert.equal(rsb.nextCall(book, [{ kind: 'off', text: 'off' }], at)?.text, 'off');
+  assert.equal(rsb.nextCall(book, [{ kind: 'lead', text: 'lead' }], at + 2000), null);
+  assert.equal(rsb.nextCall(book, [], at + 6000), null, 'an old lead change isn’t worth saying late');
+  assert.equal(rsb.nextCall(book, [{ kind: 'lead', text: 'lead' }], at + 6000)?.id, 2);
+  assert.equal(rsb.nextCall(book, [{ kind: 'redline', text: 'red' }], at + 7000), null);
+  assert.equal(rsb.nextCall(book, [], at + 11_000)?.text, 'red', 'a big moment waits its turn');
+  assert.equal(rsb.nextCall(book, [{ kind: 'neck', text: 'neck' }], at + 12_000), null);
+  assert.equal(rsb.nextCall(book, [{ kind: 'winner', text: 'won' }], at + 16_000)?.text, 'won', 'the winner beats anything still waiting');
+  assert.equal(rsb.nextCall(book, [], at + 30_000), null);
+});
+
+test('two horses a step from the line: the race holds its breath, then finishes in slow motion', async () => {
+  const state = makeState('ready-set-bet', 3);
+  await rsb.readySetBetLogic.onStart(state);
+  state.gameData.bettingClosed = true;
+  state.gameData.positions = { ...state.gameData.positions, '7': 14, '8': 12 };
+  let before = Date.now();
+  await roll(state, 4, 4);
+  assert.deepEqual(state.hostData.photo, ['7', '8']);
+  assert.ok(state.hostData.autoAdvanceAt - before >= rsb.PHOTO_HOLD_MS);
+  assert.match(tv(state), /Photo finish/);
+  before = Date.now();
+  await roll(state, 1, 3);
+  assert.ok(state.hostData.autoAdvanceAt - before < rsb.PHOTO_HOLD_MS, 'it only holds once');
+  before = Date.now();
+  await roll(state, 3, 4);
+  assert.equal(state.hostData.slow, true);
+  assert.ok(state.hostData.autoAdvanceAt - before >= rsb.PHOTO_CROSS_MS);
+  await roll(state, 1, 4);
+  assert.ok(!state.hostData.slow && !state.hostData.photo, 'then it’s back to full speed for second and third');
+});
+
+// The poll used to stay open until third place was in, so the audience could back a horse that had already won.
+test('the audience’s pick closes with the betting, and still counts', async () => {
+  const state = makeState('ready-set-bet', 2);
+  await rsb.readySetBetLogic.onStart(state);
+  state.audience = { A1: { name: 'Zed', score: 0 }, A2: { name: 'Yan', score: 0 } } as any;
+  assert.ok(audience.recordAudienceVote(state, 'A1', '7'));
+  state.gameData.positions['7'] = rsb.RED_LINE - 1;
+  await roll(state, 3, 4);
+  assert.equal(state.gameData.bettingClosed, true);
+  assert.equal(audience.recordAudienceVote(state, 'A2', '7'), false, 'too late: the red line has been crossed');
+  state.gameData.finishers = ['7', '6'];
+  state.gameData.positions['8'] = 14;
+  await roll(state, 4, 4);
+  assert.equal(state.phase, 'RACE_RESULTS');
+  assert.equal(state.audience!.A1.score, 1, 'the early pick was scored');
+  assert.equal(state.audience!.A2.score, 0);
 });

@@ -22,11 +22,21 @@ import {
 // up to its number (a bonus guess that lands on an older clue's word doesn't count);
 // the AI's clue scores the team's words it meant (the words it named, all checked
 // as the team's own). The humans take the turn when they score at least as many.
+//
+// Nobody only watches. While a clue is on its way, everyone who hasn't seen the key calls the
+// number it will come with. While one team guesses, the other team's guessers privately "read"
+// them: tap the word they'll turn over. A read stands until it comes true or the turn ends, and
+// can't be set or changed while a guesser is pointing at a card (the TV shows where they point).
+// Reads and calls are worth a little to the player who made them; a team that reads the other
+// well gets one extra guess on its next turn, never more. Nobody who has seen the key can do
+// either, and the TV shows only how many are in until the card (or the clue) lands.
 
 const TEAMS_TIME = 30;
 /** After the host moves someone, the board waits at least this long before starting on its own. */
 const TEAMS_SETTLE_TIME = 20;
 const CLUE_TIME = 90;
+/** From the second turn on: both clue-givers have had the other team's turn to think ahead. */
+const LATER_CLUE_TIME = 75;
 const GUESS_TIME = 150;
 const RESULT_TIME = 12;
 const GAME_OVER_TIME = 25;
@@ -35,6 +45,12 @@ const GAME_OVER_TIME = 25;
 export const CORRECT_POINTS = 100;
 /** To every member of the winning team. */
 export const WIN_POINTS = 500;
+/** To one player, for calling the word the other team turned over next. */
+export const READ_POINTS = 50;
+/** To one player, for calling the number the clue came with. */
+export const CALL_POINTS = 25;
+/** The highest number you can call: it stands for this many or more. */
+export const TOP_CALL = 4;
 /** A pick that means "we'll stop here". */
 export const PASS = -1;
 /** The room remembers who has given clues, so the job goes round from game to game. */
@@ -48,8 +64,13 @@ interface ClueTurn {
   giverId: string;
   clue: string | null;
   count: number;
-  picks: { index: number; word: string; owner: CardOwner }[];
+  /** `readers`: who on the other team called it. */
+  picks: { index: number; word: string; owner: CardOwner; readers?: string[] }[];
   correct: number;
+  /** Who called the clue's number. */
+  called?: string[];
+  /** The other team read this turn well enough to earn an extra guess. */
+  momentum?: boolean;
   outcome: string;
   ai: AiState;
 }
@@ -64,6 +85,12 @@ interface Data {
   guessesLeft: number;
   /** Guesser id -> the card they're pointing at (PASS to stop). */
   votes: Record<string, number>;
+  /** The waiting team's guesser id -> the card they think comes next. Secret until it lands. */
+  reads?: Record<string, number>;
+  /** Player id -> the number they think the clue will come with. Secret until the clue. */
+  calls?: Record<string, number>;
+  /** Extra guesses each team has earned for its next turn (0 or 1). */
+  momentum?: [number, number];
   history: ClueTurn[];
   winner: Team | null;
   reason: string;
@@ -103,6 +130,11 @@ const guessersOf = (state: GameState, team: Team) => {
 };
 /** Who guesses this turn. */
 const activeGuessers = (state: GameState) => guessersOf(state, data(state).turnTeam);
+
+/** Who can read the guessing team: the other team's guessers, so nobody who has seen the key. */
+const readersOf = (state: GameState) => guessersOf(state, other(data(state).turnTeam));
+/** Who can call the clue's number: everybody who hasn't seen the key. */
+const callersOf = (state: GameState) => [...guessersOf(state, 0), ...guessersOf(state, 1)];
 
 /**
  * Make sure a team's clue-giver is still in the game. Only a giver who has left is replaced
@@ -179,6 +211,9 @@ export const clueCrewLogic = {
       turn: 0,
       guessesLeft: 0,
       votes: {},
+      reads: {},
+      calls: {},
+      momentum: [0, 0],
       history: [],
       winner: null,
       reason: '',
@@ -234,6 +269,16 @@ export const clueCrewLogic = {
         acceptClue(state, cleanClue(action.clue), Number(action.count));
         break;
       }
+      // Everyone else calls the number while they wait. Calling it again takes it back.
+      case 'SUBMIT_NUMBER_CALL': {
+        const n = Number(action.count);
+        if (state.phase !== 'CLUE' || !callersOf(state).includes(playerId) || !Number.isInteger(n) || n < 1 || n > TOP_CALL) return;
+        const calls = (d.calls ||= {});
+        if (calls[playerId] === n) delete calls[playerId];
+        else calls[playerId] = n;
+        showClue(state, keepTimer(state));
+        break;
+      }
       case 'CLUE_TIMEOUT': {
         if (state.phase !== 'CLUE') return;
         d.history.push(newTurn(state, null, 0));
@@ -250,6 +295,17 @@ export const clueCrewLogic = {
         if (d.votes[playerId] === index) delete d.votes[playerId];
         else d.votes[playerId] = index;
         lockIfAgreed(state);
+        break;
+      }
+      // The waiting team reads them. Not while anyone is pointing: the TV shows where, so it would be a free point.
+      case 'SUBMIT_READ': {
+        if (state.phase !== 'GUESSING' || Object.keys(d.votes).length || !readersOf(state).includes(playerId)) return;
+        const index = Number(action.index);
+        if (!Number.isInteger(index) || !d.board[index] || d.board[index].revealed) return;
+        const reads = (d.reads ||= {});
+        if (reads[playerId] === index) delete reads[playerId];
+        else reads[playerId] = index;
+        showGuessing(state, keepTimer(state));
         break;
       }
       case 'END_GUESSING': {
@@ -283,6 +339,8 @@ export const clueCrewLogic = {
     const team = teamOf(state, playerId);
     if (team === null) return;
     delete d.votes[playerId];
+    delete d.reads?.[playerId];
+    delete d.calls?.[playerId];
     if (state.phase === 'TEAMS') {
       // Nobody has seen the key yet: keep two people a side, and give a team that lost its giver another.
       if (seated(state, d.teams[team]).length < 2) {
@@ -298,8 +356,12 @@ export const clueCrewLogic = {
     }
     if (!['CLUE', 'GUESSING', 'TURN_RESULT'].includes(state.phase)) return;
     if (!seated(state, d.teams[team]).length) return gameOver(state, other(team), `${teamLabel(team)} left the game`);
-    if (team !== d.turnTeam) return; // the next startTurn sorts out their giver
-    if (state.phase === 'CLUE' && d.givers[team] === playerId) return startTurn(state);
+    if (state.phase === 'CLUE') return d.givers[d.turnTeam] === playerId ? startTurn(state) : showClue(state, keepTimer(state));
+    if (team !== d.turnTeam) {
+      // The next startTurn sorts out their giver; the count of reads is one shorter now.
+      if (state.phase === 'GUESSING') showGuessing(state, keepTimer(state));
+      return;
+    }
     if (state.phase === 'GUESSING') {
       if (!activeGuessers(state).length) return endTurn(state, 'Nobody left to guess');
       lockIfAgreed(state);
@@ -342,6 +404,7 @@ function common(state: GameState) {
     startTeam: d.startTeam,
     turnTeam: d.turnTeam,
     turn: d.turn,
+    momentum: d.momentum ?? [0, 0],
     remaining: remaining(state),
     board: publicBoard(state, state.phase === 'GAME_OVER'),
   };
@@ -376,6 +439,7 @@ function turnView(state: GameState, rec: ClueTurn, all = false) {
     picks: rec.picks,
     correct: rec.correct,
     outcome: rec.outcome,
+    momentum: Boolean(rec.momentum),
     ai: aiView(rec, all),
     ...(all ? { vs: versus(rec), humanScore: humanScore(rec), aiScore: aiScore(rec) } : {}),
   };
@@ -409,10 +473,21 @@ function startTurn(state: GameState) {
     return endTurn(state, `${teamLabel(team)} have nobody left to guess`);
   }
   d.guessesLeft = 0;
+  d.reads = {};
+  d.calls = {};
+  showClue(state, timer(d.turn > 1 ? LATER_CLUE_TIME : CLUE_TIME, 'CLUE_TIMEOUT'));
+}
+
+function showClue(state: GameState, t: Timer) {
+  const d = data(state);
+  const team = d.turnTeam;
   state.phase = 'CLUE';
+  const callers = callersOf(state);
   const giverId = d.givers[team];
-  state.hostData = { ...common(state), giverId, giverName: nameOf(state, giverId), message: `${teamLabel(team)}: ${nameOf(state, giverId)} is thinking of a clue`, ...timer(CLUE_TIME, 'CLUE_TIMEOUT') };
-  for (const pid of state.playerOrder) state.playerData[pid] = phoneData(state, pid, pid === giverId ? 'CLUE' : 'WATCH');
+  state.hostData = { ...common(state), giverId, giverName: nameOf(state, giverId), message: `${teamLabel(team)}: ${nameOf(state, giverId)} is thinking of a clue`, calls: { in: callers.filter((pid) => d.calls?.[pid] !== undefined).length, of: callers.length }, ...t };
+  for (const pid of state.playerOrder) {
+    state.playerData[pid] = phoneData(state, pid, pid === giverId ? 'CLUE' : 'WATCH', { canCall: callers.includes(pid), myCall: d.calls?.[pid] ?? null });
+  }
 }
 
 function newTurn(state: GameState, clue: string | null, count: number): ClueTurn {
@@ -424,8 +499,13 @@ function acceptClue(state: GameState, clue: string, count: number) {
   const d = data(state);
   const rec = newTurn(state, clue, count);
   d.history.push(rec);
-  d.guessesLeft = count + 1;
+  // The extra guess a team earned by reading the other one well, spent on this clue.
+  d.guessesLeft = count + 1 + (d.momentum?.[d.turnTeam] ?? 0);
+  rec.called = callersOf(state).filter((pid) => d.calls?.[pid] === Math.min(count, TOP_CALL));
+  for (const pid of rec.called) state.players[pid].score += CALL_POINTS;
+  if (d.momentum) d.momentum[d.turnTeam] = 0;
   d.votes = {};
+  d.reads = {};
   if (!activeGuessers(state).length) return endTurn(state, 'Nobody left to guess');
   if (state.aiOwner) {
     rec.ai = { status: 'pending' };
@@ -461,8 +541,12 @@ function showGuessing(state: GameState, t: Timer) {
     if (v !== undefined) (proposals[v] ||= []).push(pid);
   }
   const rec = currentTurn(state)!;
+  const readers = readersOf(state);
   state.hostData = {
     ...common(state),
+    // How many reads are in, never what they are; `open` while nobody is pointing.
+    reads: { in: readers.filter((pid) => d.reads?.[pid] !== undefined).length, of: readers.length, open: !Object.keys(d.votes).length },
+    called: rec.called ?? [],
     giverId: rec.giverId,
     giverName: nameOf(state, rec.giverId),
     clue: rec.clue,
@@ -476,7 +560,7 @@ function showGuessing(state: GameState, t: Timer) {
     ...t,
   };
   for (const pid of state.playerOrder) {
-    state.playerData[pid] = phoneData(state, pid, guessers.includes(pid) ? 'GUESSING' : 'WATCH', { myPick: d.votes[pid] ?? null });
+    state.playerData[pid] = phoneData(state, pid, guessers.includes(pid) ? 'GUESSING' : 'WATCH', { myPick: d.votes[pid] ?? null, canRead: readers.includes(pid), myRead: d.reads?.[pid] ?? null });
   }
 }
 
@@ -507,7 +591,14 @@ function reveal(state: GameState, index: number, voters: string[]) {
   const rec = currentTurn(state)!;
   card.revealed = true;
   card.by = team;
-  rec.picks.push({ index, word: card.word, owner: card.owner });
+  // Whoever saw it coming.
+  const readers = readersOf(state).filter((pid) => d.reads?.[pid] === index);
+  for (const pid of readers) {
+    delete d.reads![pid];
+    state.players[pid].score += READ_POINTS;
+    bumpStat(state, 'reads', pid);
+  }
+  rec.picks.push({ index, word: card.word, owner: card.owner, readers });
   const left = remaining(state);
 
   if (card.owner === team) {
@@ -533,7 +624,13 @@ function reveal(state: GameState, index: number, voters: string[]) {
 
 function endTurn(state: GameState, outcome: string) {
   const rec = currentTurn(state);
-  if (rec) rec.outcome = outcome;
+  if (rec) {
+    rec.outcome = outcome;
+    // As many right reads as they have readers (two at least): they've got the measure of the other team.
+    const right = rec.picks.reduce((n, p) => n + (p.readers?.length ?? 0), 0);
+    rec.momentum = right >= Math.max(2, readersOf(state).length);
+    if (rec.momentum) (data(state).momentum ||= [0, 0])[other(rec.team)] = 1;
+  }
   showTurnResult(state, timer(RESULT_TIME, 'NEXT_TURN'));
 }
 
