@@ -145,7 +145,7 @@ function ScoreForm({ score, submitting, error, onSubmit, onSkip }: {
       onSubmit={(e) => { e.preventDefault(); if (!submitting && name.trim()) onSubmit(name.trim()); }}
       style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem', width: '85%', maxWidth: 280, background: 'rgba(0,0,0,0.5)', padding: '1.1rem', borderRadius: 12 }}
     >
-      <p style={{ color: 'var(--accent-light)', textAlign: 'center', fontWeight: 700, margin: 0 }}>New high score! {score.toLocaleString()}</p>
+      <p style={{ color: 'var(--accent-light)', textAlign: 'center', fontWeight: 700, margin: 0 }}>You made the top 10! {score.toLocaleString()}</p>
       <label style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', color: '#ddd', fontSize: '0.8rem' }}>
         Name on the leaderboard, as a guest
         <input name="playername" placeholder="Your name" required maxLength={20} autoFocus disabled={submitting}

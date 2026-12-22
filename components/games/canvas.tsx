@@ -97,9 +97,10 @@ export function useBest(game: GameId, score: number) {
 }
 
 /** A see-through layer over the board for start, pause and game-over screens. */
+/** A dark veil over a game. It's dark in either theme, so what's on it takes the dark theme's colours. */
 export function Overlay({ children, dim = 0.8, passThrough = false }: { children: React.ReactNode; dim?: number; passThrough?: boolean }) {
   return (
-    <div style={{
+    <div data-theme="dark" style={{
       position: 'absolute', inset: 0, background: `rgba(0,0,0,${dim})`, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
       gap: '0.75rem', padding: '1rem', textAlign: 'center', color: '#fff', zIndex: 5, pointerEvents: passThrough ? 'none' : 'auto', backdropFilter: dim > 0.5 ? 'blur(4px)' : undefined,
     }}>

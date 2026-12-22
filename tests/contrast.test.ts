@@ -42,3 +42,21 @@ test('no text uses the fill colours', () => {
   const bad = ['app', 'components'].flatMap(files).flatMap((file) => [...read(file).matchAll(/(?<![-\w])color:\s*(?:var|'var)\(--(accent|danger|success|warning)\)/g)].map((m) => `${file}: --${m[1]}`));
   assert.deepEqual(bad, [], 'use --accent-light, --danger-text, --success-text or --warning-text');
 });
+
+// A finished game goes under a black veil in either theme. In the light one its words were dark blue and dark red on black.
+test('the dark veils over the arcade games use the dark theme\'s colours', () => {
+  const dir = 'components/games';
+  const veils = fs.readdirSync(path.join(process.cwd(), dir)).filter((f) => f.endsWith('.tsx')).flatMap((f) =>
+    [...read(`${dir}/${f}`).matchAll(/<div([^>]*?)style=\{\{\s*position: 'absolute', inset: 0,[^>]*?rgba\(0,\s?0,\s?0/g)].map((m) => ({ f, dark: m[1].includes('data-theme="dark"') })));
+  assert.ok(veils.length >= 4, `found ${veils.length}`);
+  assert.deepEqual(veils.filter((v) => !v.dark).map((v) => v.f), []);
+});
+
+// The same slip in a study game that stays night in either theme: "Right" was dark green on night blue.
+test('the Night Shift sets every text colour itself, and they read on its night sky', () => {
+  const stage = tokens('app/study/theme.css', '.ns-stage {');
+  for (const text of TEXT) for (const on of ['background', 'surface-glass', 'input-bg', 'surface-hover']) {
+    assert.ok(stage[text], `--${text} is set`);
+    assert.ok(contrast(stage[text], stage[on]) >= 4.5, `--${text} on --${on}`);
+  }
+});

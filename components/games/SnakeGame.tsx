@@ -164,7 +164,7 @@ export default function SnakeGame() {
             </div>
 
             {status === 'over' && (
-               <div style={{
+               <div data-theme="dark" style={{
                   position: 'absolute', inset: 0,
                   background: 'rgba(0,0,0,0.85)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
                   backdropFilter: 'blur(6px)', zIndex: 10, padding: '1rem'
@@ -177,7 +177,7 @@ export default function SnakeGame() {
             )}
 
             {(status === 'ready' || (status === 'playing' && paused)) && (
-               <div style={{
+               <div data-theme="dark" style={{
                   position: 'absolute', inset: 0,
                   background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', pointerEvents: 'none'
                }}>

@@ -394,7 +394,7 @@
 .pr-stats dd { font-family: var(--sd-serif); font-size: 1.3rem; font-weight: 500; font-variant-numeric: lining-nums tabular-nums; }
 
 /* The Night Shift stays night whatever the theme, in the same honey and ink. */
-.ns-stage { --accent: #e6b25a; --accent-rgb: 230, 178, 90; --accent-light: #efc47c; --primary-bg: #e9b85f; --primary-bg-hover: #f3c97c; --primary-fg: #241906; --foreground: #f2efe8; --muted: #a9aebb; --surface-border: #2f3545; --surface-hover: #262b3a; --input-bg: #141823; --surface-glass: #1b202d; --background: #11141b; --success: #8fcaa3; --success-rgb: 143, 202, 163; --danger: #f0897e; --danger-rgb: 240, 137, 126; --warning: #eda765; background: radial-gradient(120% 70% at 50% 0%, #232a3d 0%, #11141b 70%); }
+.ns-stage { --accent: #e6b25a; --accent-rgb: 230, 178, 90; --accent-light: #efc47c; --primary-bg: #e9b85f; --primary-bg-hover: #f3c97c; --primary-fg: #241906; --danger-text: #f0897e; --success-text: #8fcaa3; --warning-text: #eda765; --foreground: #f2efe8; --muted: #a9aebb; --surface-border: #2f3545; --surface-hover: #262b3a; --input-bg: #141823; --surface-glass: #1b202d; --background: #11141b; --success: #8fcaa3; --success-rgb: 143, 202, 163; --danger: #f0897e; --danger-rgb: 240, 137, 126; --warning: #eda765; background: radial-gradient(120% 70% at 50% 0%, #232a3d 0%, #11141b 70%); }
 .ns-stage .sd-stem, .ns-stage .sd-stem.dq-md p { color: var(--foreground); }
 
 /* ─── Phones ───────────────────────────────────────────────────────────────── */

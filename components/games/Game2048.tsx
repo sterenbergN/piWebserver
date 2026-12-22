@@ -157,7 +157,7 @@ export default function Game2048() {
             })}
 
             {(showWin || game.over) && (
-              <div style={{ position: 'absolute', inset: 0, borderRadius: 14, background: showWin ? 'rgba(237, 194, 46, 0.55)' : 'rgba(0,0,0,0.8)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', padding: '1rem', backdropFilter: 'blur(3px)' }}>
+              <div data-theme="dark" style={{ position: 'absolute', inset: 0, borderRadius: 14, background: showWin ? 'rgba(237, 194, 46, 0.55)' : 'rgba(0,0,0,0.8)', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '0.75rem', padding: '1rem', backdropFilter: 'blur(3px)' }}>
                 <h2 style={{ color: '#fff', margin: 0, fontSize: 'clamp(1.6rem, 7vw, 2.4rem)', textAlign: 'center' }}>{showWin ? 'You made 2048! 🎉' : 'No moves left'}</h2>
                 <p style={{ color: '#fff', margin: 0 }}>Score {game.score}</p>
                 {showWin ? (
