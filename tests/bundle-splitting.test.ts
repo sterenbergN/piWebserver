@@ -5,7 +5,10 @@ import path from 'node:path';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Chart } from '../components/charts/Chart';
-import { loadCharts } from '../components/charts/load';
+import { charts } from '../components/charts/load';
+import { lazyModule } from '../components/lazy-module';
+import { GameLoading, gameScreens, QuipClashPhone } from '../components/party/gameViews';
+import { GAME_CATALOG } from '../lib/party/catalog';
 import { CASES, caseCards, caseNeighbours, CONTROLLER_CONTENT, PROCESS_CONTENT } from '../lib/loop-lab/content';
 
 const root = path.join(__dirname, '..');
@@ -32,9 +35,11 @@ test('a chart holds its height until the library is in, then draws', async () =>
   const chart = React.createElement(Chart, props);
   assert.match(renderToStaticMarkup(chart), /height:180px/);
   assert.equal(drawn, 0);
-  const parts = await loadCharts();
+  const parts = await charts.load();
+  assert.ok(parts);
   for (const name of ['Bar', 'ComposedChart', 'ResponsiveContainer', 'ScatterChart', 'ZAxis'] as const) assert.ok(parts[name], name);
-  assert.equal(await loadCharts(), parts);
+  assert.equal(await charts.load(), parts);
+  assert.equal(charts.peek(), parts);
 });
 
 test('Loop Lab’s texts stay on the server: its components take only types from them', () => {
@@ -55,4 +60,34 @@ test('what the Loop Lab pages hand over is plain data, and the lists match the c
   assert.deepEqual(caseNeighbours(CASES[0].id), { prev: undefined, next: { id: CASES[1].id, title: CASES[1].title } });
   assert.equal(caseNeighbours(CASES[CASES.length - 1].id).next, undefined);
   assert.ok(JSON.stringify(cards).length < 20_000);
+});
+
+test('code that can’t load is reported to whoever is waiting, not thrown at the page', async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const broken = lazyModule(() => Promise.reject(new Error('chunk 404')));
+    let told = 0;
+    broken.subscribe(() => { told++; });
+    assert.equal(broken.peek(), null);
+    assert.equal(await broken.load(), null);
+    assert.equal(broken.peek(), 'failed');
+    assert.equal(told, 1);
+  } finally { console.warn = warn; }
+});
+
+test('party pages load only the picked game’s screens', async () => {
+  for (const page of ['app/party/host/[roomCode]/page.tsx', 'app/party/player/[roomCode]/[playerId]/page.tsx', 'components/party/TvLobby.tsx', 'components/party/PhoneController.tsx', 'components/party/HostShow.tsx']) {
+    assert.doesNotMatch(read(page), /from '[^']*(?:\w+Views|KartClash\w+|kartScene)'(?<!gameViews')/, page);
+  }
+  // Every game in the catalogue has both, or its screen would stay blank.
+  for (const { id } of GAME_CATALOG) for (const screen of ['tv', 'phone'] as const) assert.ok(gameScreens(id, screen), `${id} ${screen}`);
+  assert.deepEqual(all.filter((f) => /from 'three/.test(read(f))), ['components/party/kart/kartScene.ts']);
+});
+
+test('a phone whose game isn’t in yet says so, except where a shared screen is up', async () => {
+  const loading = (phase: string) => renderToStaticMarkup(React.createElement(GameLoading, { game: 'quip-clash', name: 'Quip Clash', phase, screen: 'phone' }));
+  for (const phase of ['LOBBY', 'RULES', 'FINAL_RESULTS']) assert.equal(loading(phase), '');
+  assert.match(loading('ROUND_RESULTS'), /Setting up Quip Clash/);
+  assert.equal(renderToStaticMarkup(React.createElement(QuipClashPhone, { state: { phase: 'LOBBY', players: {} }, pd: {}, hd: {}, sendAction: async () => true })), '');
 });

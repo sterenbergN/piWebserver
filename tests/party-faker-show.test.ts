@@ -68,7 +68,8 @@ test('the results last as long as the reveal plus the shared reading time, and n
     const hd = state.hostData;
     assert.equal(hd.timerDuration, Math.ceil((end + timelines.REVEAL_READ_MS) / 1000), `${n} players`);
     assert.ok(hd.timerDuration * 1000 >= end + 4000 && hd.timerDuration * 1000 <= end + 5500, 'the ending stays up 4-5.5 s: at 2.5 s it left before the room had read it');
-    assert.equal(hd.autoAdvanceAt, hd.timerStart + hd.timerDuration * 1000);
+    // Two clock reads, so a busy PC can put a few milliseconds between them.
+    assert.ok(Math.abs(hd.autoAdvanceAt - (hd.timerStart + hd.timerDuration * 1000)) < 250);
     assert.equal(hd.revealMs, timeline[beats.verdict], 'phones wait for caught/escaped');
     assert.equal(playerStream.buildPlayerPayload(state, 'p0').publicData.revealMs, hd.revealMs);
   }

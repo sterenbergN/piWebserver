@@ -6,7 +6,7 @@
 // open it on the course with none. Map tiles aren't part of it: those stay in the
 // browser's normal cache for the courses you've looked at.
 
-import { loadCharts } from '@/components/charts/load';
+import { charts } from '@/components/charts/load';
 
 function loadedCode() {
   const entries = performance.getEntriesByType('resource').map((entry) => entry.name);
@@ -26,6 +26,6 @@ export async function prepareOffline() {
   void navigator.storage?.persist?.().catch(() => false);
   const registration = await navigator.serviceWorker.ready;
   await import('leaflet').catch(() => null);
-  await loadCharts().catch(() => null); // the Stats screen's chart
+  await charts.load(); // the Stats screen's chart
   registration.active?.postMessage({ type: 'golf-offline', code: loadedCode(), assets: [] });
 }

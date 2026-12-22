@@ -6,23 +6,14 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { ReactionLayer, useImmersive } from '@/components/party/HostShow';
 import { ReactionBar, PhoneSessionControls, HowToPlayModal, useTurnBuzz } from '@/components/party/PhoneExtras';
 import { PhoneControlBar, PhoneLobby } from '@/components/party/PhoneController';
-import { DebateDuelPhone } from '@/components/party/DebateDuelViews';
-import { ClueCrewPhone } from '@/components/party/ClueCrewViews';
-import { QuipClashPhone } from '@/components/party/games/QuipClashViews';
-import { FakerPhone } from '@/components/party/games/FakerViews';
-import { TriviaDeathPhone } from '@/components/party/games/TriviaDeathViews';
-import { BracketBattlesPhone } from '@/components/party/games/BracketBattlesViews';
-import { ReadySetBetPhone } from '@/components/party/games/ReadySetBetViews';
-import { SpyfallPhone } from '@/components/party/games/SpyfallViews';
-import { HerdMentalityPhone } from '@/components/party/games/HerdMentalityViews';
-import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
+import {
+  DebateDuelPhone, ClueCrewPhone, QuipClashPhone, FakerPhone, TriviaDeathPhone, BracketBattlesPhone, ReadySetBetPhone,
+  SpyfallPhone, HerdMentalityPhone, WavelengthPhone, BluffClashPhone, EmojiTelephonePhone, KartClashPhoneController, GameLoading,
+} from '@/components/party/gameViews';
 import { HeldScore, phoneRevealHold } from '@/components/party/show/reveal';
 import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
 import { HasTv } from '@/components/party/show/hasTv';
 import { publishLiveDials } from '@/components/party/games/liveMeter';
-import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
-import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
-import KartClashPhoneController from '@/components/party/KartClashPhoneController';
 import { GameSwitcher } from '@/components/party/GamePicker';
 import { GAME_CATALOG, GAME_INFO } from '@/lib/party/catalog';
 import { PhoneFinal } from '@/components/party/show/PhoneFinal';
@@ -295,6 +286,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       <div className="player-body party-content">
         {/* ===== LOBBY ===== */}
         <PhoneLobby state={state} roomCode={roomCode} secondsLeft={secondsLeft} pct={pct} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} onShowRules={() => setShowRulesModal(true)} />
+
+        <GameLoading screen="phone" game={state.gameType} name={GAME_NAMES[state.gameType]} phase={state.phase} />
 
         {/* ===== QUIP CLASH ===== */}
         {state.gameType === 'quip-clash' && afterTv(<QuipClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />)}
