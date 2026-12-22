@@ -1,8 +1,9 @@
 'use client';
 
-import { useState, useEffect, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import CpuBreakdown from '@/components/stats/CpuBreakdown';
+import { useVisiblePoll } from '@/components/useVisiblePoll';
 import type { CpuDetail } from '@/lib/cpu-detail';
 
 interface SystemStats {
@@ -87,28 +88,44 @@ export default function StatsPage() {
   const [stats, setStats] = useState<SystemStats | null>(null);
   const [history, setHistory] = useState<StatHistory[]>([]);
   const [loading, setLoading] = useState(true);
-  const [historyExpanded, setHistoryExpanded] = useState(false);
+  /** When the numbers showing were read, and whether the latest try to refresh them failed. */
+  const [updatedAt, setUpdatedAt] = useState('');
+  const [stale, setStale] = useState(false);
 
-  useEffect(() => {
-    const fetchStats = () => fetch('/api/stats').then(res => res.json())
-      .then(d => { if (d?.success) setStats(d.data); }).catch(() => {}).finally(() => setLoading(false));
-    // The history only gains a point a minute, so don't re-download it every 10 s.
-    const fetchHistory = () => fetch('/api/stats-history').then(res => res.json())
+  useVisiblePoll(() => {
+    // Given up on after a few seconds: with the Pi unreachable it would otherwise hang and say nothing.
+    fetch('/api/stats', { signal: AbortSignal.timeout(9_000) }).then(res => res.json())
+      .then(d => {
+        if (!d?.success) throw new Error('No stats');
+        setStats(d.data);
+        setUpdatedAt(new Date().toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit', second: '2-digit' }));
+        setStale(false);
+      })
+      .catch(() => setStale(true))
+      .finally(() => setLoading(false));
+  }, 10_000);
+  // The history only gains a point a minute, so don't re-download it every 10 s.
+  useVisiblePoll(() => {
+    fetch('/api/stats-history').then(res => res.json())
       .then(d => { if (d?.success) setHistory(d.history); }).catch(() => {});
-    fetchStats();
-    fetchHistory();
-    const live = setInterval(fetchStats, 10_000);
-    const slow = setInterval(fetchHistory, 60_000);
-    return () => { clearInterval(live); clearInterval(slow); };
-  }, []);
+  }, 60_000);
 
   return (
     <div className="animate-fade-in" style={{ padding: '2rem 0' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '2rem', flexWrap: 'wrap', gap: '1rem' }}>
         <h1>System Node</h1>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: 0.6, fontSize: '0.875rem' }}>
-          <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--success)', display: 'inline-block', animation: 'fadeIn 1s infinite alternate' }} />
-          Auto-refresh every 10s
+        <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', opacity: stale && stats ? 1 : 0.6, fontSize: '0.875rem' }}>
+          {stale && stats ? (
+            <>
+              <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--danger)', display: 'inline-block' }} />
+              Couldn’t refresh. Last updated {updatedAt}
+            </>
+          ) : (
+            <>
+              <span aria-hidden style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--success)', display: 'inline-block', animation: 'fadeIn 1s infinite alternate' }} />
+              Auto-refresh every 10s
+            </>
+          )}
         </div>
       </div>
 

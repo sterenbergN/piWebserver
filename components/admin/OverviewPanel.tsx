@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import ProgressBar from '@/components/ProgressBar';
 import CpuBreakdown from '@/components/stats/CpuBreakdown';
+import { useVisiblePoll } from '@/components/useVisiblePoll';
 import StoragePanel from './StoragePanel';
 import type { CpuDetail } from '@/lib/cpu-detail';
 
@@ -19,9 +20,6 @@ export default function OverviewPanel() {
   const [visitsError, setVisitsError] = useState(false);
 
   useEffect(() => {
-    const fetchStats = () => fetch('/api/stats').then(r => r.json())
-      .then(d => { if (d?.success) { setStats(d.data); setStatsState('ok'); } else setStatsState('error'); })
-      .catch(() => setStatsState(s => (s === 'ok' ? s : 'error')));
     // The visit log can be large; load it once rather than with every stats refresh.
     fetch('/api/analytics')
       .then(async (r) => {
@@ -34,10 +32,13 @@ export default function OverviewPanel() {
         setVisitsError(true);
         setVisits([]);
       });
-    fetchStats();
-    const interval = setInterval(fetchStats, 10_000);
-    return () => clearInterval(interval);
   }, []);
+
+  useVisiblePoll(() => {
+    fetch('/api/stats', { signal: AbortSignal.timeout(9_000) }).then(r => r.json())
+      .then(d => { if (d?.success) { setStats(d.data); setStatsState('ok'); } else setStatsState('error'); })
+      .catch(() => setStatsState('error'));
+  }, 10_000);
 
   const summary = useMemo(() => {
     if (!visits) return null;
@@ -90,7 +91,7 @@ export default function OverviewPanel() {
         <div className="adm-card-head">
           <div>
             <h2 id="vitals-title">🖥️ Raspberry Pi</h2>
-            <p>{stats?.platform ? `${stats.platform} · ` : ''}updates every 10 seconds</p>
+            <p>{stats?.platform ? `${stats.platform} · ` : ''}{statsState === 'error' && stats ? 'couldn’t refresh, so these are the last numbers it gave' : 'updates every 10 seconds'}</p>
           </div>
         </div>
         {statsState === 'loading' && !stats ? <ProgressBar label="Reading the Pi's vitals…" />
