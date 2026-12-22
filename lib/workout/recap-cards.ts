@@ -56,7 +56,7 @@ function roundRect(ctx: CanvasRenderingContext2D, x: number, y: number, w: numbe
   ctx.closePath();
 }
 
-function background(ctx: CanvasRenderingContext2D, theme: (typeof THEMES)[keyof typeof THEMES], seed: number) {
+function background(ctx: CanvasRenderingContext2D, theme: { from: string; to: string }, seed: number) {
   const bg = ctx.createLinearGradient(0, 0, W * 0.4, H);
   bg.addColorStop(0, theme.from);
   bg.addColorStop(1, theme.to);
@@ -82,7 +82,7 @@ function kicker(ctx: CanvasRenderingContext2D, text: string, color: string, y = 
   ctx.fillText(text.toUpperCase(), PAD, y);
 }
 
-function footer(ctx: CanvasRenderingContext2D, index: number, count: number) {
+function footer(ctx: CanvasRenderingContext2D, index: number, count: number, words = 'noahstuf.com · workout recap') {
   // Story-style progress bars along the top.
   const gap = 10;
   const barW = (W - PAD * 2 - gap * (count - 1)) / count;
@@ -94,7 +94,7 @@ function footer(ctx: CanvasRenderingContext2D, index: number, count: number) {
   ctx.textAlign = 'center';
   ctx.fillStyle = 'rgba(255,255,255,0.55)';
   ctx.font = font(600, 30);
-  ctx.fillText('noahstuf.com · workout recap', W / 2, H - 90);
+  ctx.fillText(words, W / 2, H - 90);
 }
 
 function statBox(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, label: string, value: string, accent: string) {
@@ -319,6 +319,9 @@ function drawSlide(ctx: CanvasRenderingContext2D, slide: RecapSlide, index: numb
     }
   }
 }
+
+// The site-wide recap (lib/recap/draw.ts) draws its cards with these too.
+export { W as CARD_W, H as CARD_H, PAD as CARD_PAD, background, fitText, font, footer as storyFooter, hero, kicker, wrap };
 
 /** One PNG per slide. */
 export async function renderRecap(slides: RecapSlide[]): Promise<Blob[]> {
