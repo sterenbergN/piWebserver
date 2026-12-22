@@ -300,7 +300,8 @@ test('every phase has a TV screen and a phone for everyone, leavers and full roo
       assert.ok(phone(s, 'p0').length > 100);
       s.settings = {};
       if (i === 1) { markLeft(s, `p${n - 1}`); await E.emojiTelephoneLogic.onPlayerLeft(s, `p${n - 1}`); }
-      if (['CHAIN_DRAW', 'CHAIN_READ'].includes(s.phase)) { await write(s, undefined, s.playerOrder.slice(0, 2)); assert.match(phone(s, 'p0'), /sent ✓/); }
+      // Some never write. Enough do that every chain gets two of them, or it's never played back (two in twelve missed about 1 run in 6).
+      if (['CHAIN_DRAW', 'CHAIN_READ'].includes(s.phase)) { await write(s, undefined, s.playerOrder.slice(0, Math.max(2, n - 4))); assert.match(phone(s, 'p0'), /sent ✓/); }
       await auto(s);
     }
     for (const p of ['CHAIN_DRAW', 'CHAIN_READ', 'CHAIN_PLAY', 'CHAIN_VOTE', 'CHAIN_RESULT', ...(n > 6 ? ['CHAIN_QUICK'] : [])]) assert.ok(seen.has(p), p);

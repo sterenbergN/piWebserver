@@ -27,6 +27,7 @@ import { TimerAlerts, TimerPills } from './shared';
 import { useKitchen } from './useKitchen';
 import { useRecipeTimers } from './useRecipeTimers';
 import './recipes.css';
+import RcSheet from './RcSheet';
 
 // Loads when the Coffee tab is opened.
 const CoffeeApp = lazyView(() => import('@/components/coffee/CoffeeApp'), (m) => m.default, <p className="rc-empty" role="status">Opening Coffee…</p>);
@@ -665,70 +666,62 @@ function PostCookSheet({
   };
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div
-        className="rc-sheet rc-postcook-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label={`Rate and note ${recipe.title}`}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="rc-sheet-head">
-          <div>
-            <p className="rc-meta">{justLogged ? 'Cook logged' : 'Rate & cook notes'}</p>
-            <h2>{recipe.title}</h2>
-          </div>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
+    <RcSheet label={`Rate and note ${recipe.title}`} className="rc-postcook-sheet" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <div>
+          <p className="rc-meta">{justLogged ? 'Cook logged' : 'Rate & cook notes'}</p>
+          <h2>{recipe.title}</h2>
+        </div>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+      </div>
+
+      <div className="rc-postcook-body">
+        <RatingPicker value={rating} onChange={setRating} disabled={saving} />
+
+        <div className="rc-field">
+          <label htmlFor="rc-postcook-note">
+            How did it turn out? <span className="rc-meta">(cook log note)</span>
+          </label>
+          <TweakChips
+            chips={POST_COOK_CHIPS}
+            disabled={saving}
+            onPick={(chip) => setCookNote((prev) => appendTweakNote(prev, chip))}
+          />
+          <textarea
+            id="rc-postcook-note"
+            className="rc-input"
+            rows={2}
+            placeholder="How was the flavor, timing, or texture this time?"
+            value={cookNote}
+            onChange={(e) => setCookNote(e.target.value)}
+          />
         </div>
 
-        <div className="rc-postcook-body">
-          <RatingPicker value={rating} onChange={setRating} disabled={saving} />
-
-          <div className="rc-field">
-            <label htmlFor="rc-postcook-note">
-              How did it turn out? <span className="rc-meta">(cook log note)</span>
-            </label>
-            <TweakChips
-              chips={POST_COOK_CHIPS}
-              disabled={saving}
-              onPick={(chip) => setCookNote((prev) => appendTweakNote(prev, chip))}
-            />
-            <textarea
-              id="rc-postcook-note"
-              className="rc-input"
-              rows={2}
-              placeholder="How was the flavor, timing, or texture this time?"
-              value={cookNote}
-              onChange={(e) => setCookNote(e.target.value)}
-            />
-          </div>
-
-          <div className="rc-field">
-            <label htmlFor="rc-postcook-pinned">
-              Pinned recipe notes <span className="rc-meta">(always shown on recipe)</span>
-            </label>
-            <textarea
-              id="rc-postcook-pinned"
-              className="rc-input"
-              rows={3}
-              placeholder="Permanent tweaks, substitutions, or temperature notes…"
-              value={pinnedNotes}
-              onChange={(e) => setPinnedNotes(e.target.value)}
-            />
-          </div>
-        </div>
-
-        <div className="rc-sheet-actions">
-          <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>
-            {justLogged ? 'Skip' : 'Done'}
-          </button>
-          <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave}>
-            {saving ? 'Saving…' : 'Save'}
-          </button>
+        <div className="rc-field">
+          <label htmlFor="rc-postcook-pinned">
+            Pinned recipe notes <span className="rc-meta">(always shown on recipe)</span>
+          </label>
+          <textarea
+            id="rc-postcook-pinned"
+            className="rc-input"
+            rows={3}
+            placeholder="Permanent tweaks, substitutions, or temperature notes…"
+            value={pinnedNotes}
+            onChange={(e) => setPinnedNotes(e.target.value)}
+          />
         </div>
       </div>
-    </div>
+
+      <div className="rc-sheet-actions">
+        <button type="button" className="btn btn-secondary" disabled={saving} onClick={onClose}>
+          {justLogged ? 'Skip' : 'Done'}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={saving} onClick={handleSave}>
+          {saving ? 'Saving…' : 'Save'}
+        </button>
+      </div>
+    </RcSheet>
   );
 }

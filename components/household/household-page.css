@@ -2,7 +2,7 @@
 .hp h1 { margin: 0 0 0.35rem; font-size: 1.6rem; }
 .hp-lead { color: var(--muted); line-height: 1.5; margin: 0 0 1.25rem; }
 .hp h2 { font-size: 1.15rem; margin: 1.6rem 0 0.7rem; }
-.hp-error { color: var(--danger); margin: 0 0 1rem; }
+.hp-error { color: var(--danger-text); margin: 0 0 1rem; }
 .hp-cards { display: grid; gap: 0.75rem; }
 .hp-card { padding: 1rem; border-radius: 16px; border: 1px solid var(--surface-border); background: var(--surface-glass); }
 .hp-card h3 { margin: 0 0 0.3rem; font-size: 1rem; }

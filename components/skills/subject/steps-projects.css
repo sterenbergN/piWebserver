@@ -352,7 +352,7 @@
 .sk-status-pill.is-done {
   border-color: rgba(var(--success-rgb), 0.55);
   background: rgba(var(--success-rgb), 0.16);
-  color: var(--success);
+  color: var(--success-text);
 }
 .sk-status-pill.is-dropped {
   color: var(--muted);
@@ -401,7 +401,7 @@
   gap: 0.45rem;
   font-weight: 700;
   font-size: 0.88rem;
-  color: var(--danger);
+  color: var(--danger-text);
   font-variant-numeric: tabular-nums;
 }
 .sk-rec-dot {

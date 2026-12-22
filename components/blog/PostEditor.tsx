@@ -6,6 +6,8 @@ import { createPortal } from 'react-dom';
 import { mediaPath, mediaSrc } from '@/lib/media-url';
 import type { PostDraft } from '@/lib/blog/drafts';
 import { PROJECT_CATEGORIES, type Project, type Resume } from '@/lib/resume';
+import { useSitePopup } from '@/components/SitePopup';
+import Modal from '@/components/ui/Modal';
 import MarkdownWriter from './MarkdownWriter';
 import type { CadProject } from '@/lib/site-content';
 
@@ -125,6 +127,7 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
   const [resumeStatus, setResumeStatus] = useState<{ state: 'loading' | 'idle' | 'working' | 'linked' | 'error'; category: string; message?: string }>({ state: 'loading', category: 'Other' });
   const [copiedKind, setCopiedKind] = useState<'url' | 'json' | null>(null);
   const [mounted, setMounted] = useState(false);
+  const { confirm, popup } = useSitePopup();
   const saveChain = useRef<Promise<unknown>>(Promise.resolve());
   const pendingDraftId = useRef(openDraft?.id || '');
   /** Set once we're navigating away on purpose: no more saves, no "leave site?" prompt. */
@@ -190,15 +193,6 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
     const t = setTimeout(saveDraft, 1500);
     return () => clearTimeout(t);
   }, [unsaved, worthSaving, uploads, restorable, status, publishedWizard, saveDraft]);
-
-  useEffect(() => {
-    if (!publishedWizard) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setPublishedWizard(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [publishedWizard]);
 
   // Warn before leaving with changes that haven't reached the server yet.
   useEffect(() => {
@@ -458,7 +452,7 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
   };
 
   const removeDraft = async (d: PostDraft) => {
-    if (!window.confirm(`Delete the draft “${d.title || 'Untitled'}”? This can't be undone.`)) return;
+    if (!(await confirm({ title: `Delete the draft “${d.title || 'Untitled'}”?`, message: 'This can’t be undone.', confirmLabel: 'Delete', danger: true }))) return;
     const r = await fetch(`/api/blog/drafts?id=${encodeURIComponent(d.id)}`, { method: 'DELETE' }).then((x) => x.json()).catch(() => null);
     if (!r?.success) { setError('Could not delete that draft.'); return; }
     setDrafts((all) => all.filter((x) => x.id !== d.id));
@@ -482,6 +476,7 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
 
   return (
     <div className="pe animate-fade-in">
+      {popup}
       <div className="pe-top">
         <Link href={slug ? `/blog/${slug}` : '/blog'} className="btn btn-secondary">← {slug ? 'Post' : 'Posts'}</Link>
         <button className={`btn btn-secondary pe-drafts-btn${showDrafts ? ' is-on' : ''}`} onClick={() => setShowDrafts((s) => !s)} aria-expanded={showDrafts}>
@@ -562,17 +557,10 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
         onSave={() => { if (worthSaving && uploads === 0) saveDraft(); }} />
 
       {publishedWizard && mounted && createPortal(
-        <div
-          className="pe-wizard-backdrop"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="pe-wizard-title"
-          onClick={(e) => { if (e.target === e.currentTarget) setPublishedWizard(null); }}
-        >
-          <div className="glass-panel animate-fade-in pe-wizard-card">
+        <Modal label="Post published" onClose={() => setPublishedWizard(null)} backdrop={{ className: 'pe-wizard-backdrop' }} panel={{ className: 'glass-panel animate-fade-in pe-wizard-card' }}>
             <div className="pe-wizard-head">
               <div>
-                <h2 id="pe-wizard-title">🎉 Post Published — Connect Across Your Site</h2>
+                <h2>🎉 Post Published — Connect Across Your Site</h2>
                 <p className="pe-muted">
                   <strong>{publishedWizard.title}</strong> is live at <code>/blog/{publishedWizard.slug}</code>.
                 </p>
@@ -694,8 +682,7 @@ export default function PostEditor({ initial, categories, drafts: initialDrafts,
                 View Post →
               </Link>
             </div>
-          </div>
-        </div>,
+        </Modal>,
         document.body
       )}
     </div>

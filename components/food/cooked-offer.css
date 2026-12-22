@@ -14,7 +14,7 @@
   text-align: left;
 }
 .food-offer > span { flex: 1 1 11rem; min-width: 0; }
-.food-offer .is-error { color: var(--danger); }
+.food-offer .is-error { color: var(--danger-text); }
 .food-offer button {
   min-height: 40px;
   min-width: 40px;

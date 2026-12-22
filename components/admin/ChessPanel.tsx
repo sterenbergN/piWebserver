@@ -132,7 +132,7 @@ export default function ChessPanel() {
                     {(() => { const m = mostUsed(p); return m ? ` · most used: ${m.from}s, ${Math.round(m.share * 100)}% gone` : ''; })()}
                   </div>
                 </div>
-                <span style={{ color: low ? 'var(--danger)' : 'var(--muted)', fontSize: '0.85rem', textAlign: 'right' }}>
+                <span style={{ color: low ? 'var(--danger-text)' : 'var(--muted)', fontSize: '0.85rem', textAlign: 'right' }}>
                   {p.leftNear.toLocaleString()} left near their level{low ? ' · low' : ''}
                 </span>
               </div>

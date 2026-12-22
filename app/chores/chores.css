@@ -5,13 +5,13 @@
 .ch-group { margin-bottom: 1.25rem; }
 .ch-group-title { display: flex; align-items: center; gap: 0.45rem; font-size: 1rem; margin: 0 0 0.55rem !important; }
 .ch-group-title span { font-size: 0.78rem; font-weight: 700; color: var(--muted); padding: 0.05rem 0.5rem; border-radius: 999px; background: var(--input-bg); }
-.ch-group.is-overdue .ch-group-title { color: var(--danger); }
+.ch-group.is-overdue .ch-group-title { color: var(--danger-text); }
 .ch-group.is-later .hb-list, .ch-group.is-anytime .hb-list { opacity: 0.9; }
 
 .ch-card.is-overdue { background: color-mix(in srgb, var(--danger) 7%, var(--surface-glass)); }
 .ch-name { background: none; border: none; padding: 0; color: var(--foreground); font: inherit; font-size: 1rem; font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere; }
 .ch-name:hover { text-decoration: underline; }
-.ch-due.is-overdue { color: var(--danger); font-weight: 600; }
+.ch-due.is-overdue { color: var(--danger-text); font-weight: 600; }
 .ch-due.is-today { color: var(--accent-light); font-weight: 600; }
 .ch-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem 0.75rem; }
 .ch-notes { white-space: pre-line; overflow-wrap: anywhere; }
@@ -26,7 +26,7 @@
 .ch-date-row input { flex: 1; min-width: 0; }
 .hb-sheet textarea { width: 100%; resize: vertical; font: inherit; }
 .ch-editor-extra { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 1.25rem; }
-.ch-danger { color: var(--danger); }
+.ch-danger { color: var(--danger-text); }
 .ch-danger:hover { border-color: var(--danger); }
 
 .ch-finished { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
@@ -41,7 +41,7 @@
 .ch-activity li.is-skipped { color: var(--muted); }
 .ch-activity-day { flex: 0 0 6.5rem; color: var(--muted); font-size: 0.8rem; }
 .ch-activity-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.ch-activity-xp { font-weight: 800; font-size: 0.82rem; color: var(--success); }
+.ch-activity-xp { font-weight: 800; font-size: 0.82rem; color: var(--success-text); }
 
 @media (max-width: 520px) {
   .ch-activity-day { flex-basis: 4.8rem; }

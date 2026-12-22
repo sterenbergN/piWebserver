@@ -18,7 +18,7 @@ export function lazyView<M extends object, P extends object>(load: () => Promise
       return (
         <p role="status" style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--muted)' }}>
           This part didn’t load. The connection may have dropped, or the site was just updated.{' '}
-          <button type="button" onClick={() => window.location.reload()} style={{ minHeight: 40, padding: '0 0.5rem', background: 'none', border: 0, color: 'var(--accent)', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>Reload the page</button>
+          <button type="button" onClick={() => window.location.reload()} style={{ minHeight: 40, padding: '0 0.5rem', background: 'none', border: 0, color: 'var(--accent-light)', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>Reload the page</button>
         </p>
       );
     }

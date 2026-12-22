@@ -9,6 +9,8 @@ import {
   type Bean, type Equipment, type EquipmentKind, type GrindScale, type MethodId,
   roastText,
 } from '@/lib/coffee/model';
+import { useSitePopup } from '@/components/SitePopup';
+import { useToast } from '@/components/ui/toast';
 import { PhotoPicker } from './BrewSheet';
 import { Field, Sheet } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
@@ -164,20 +166,27 @@ function BeanSheet({ api, bean, onClose }: { api: CoffeeApi; bean: Bean; onClose
   const [tasting, setTasting] = useState((bean.tastingNotes ?? []).join(', '));
   const exists = api.data.beans.some((x) => x.id === bean.id);
   const used = api.data.brews.some((x) => x.beanId === bean.id);
+  const { confirm, popup } = useSitePopup();
+  const toast = useToast();
   const save = async () => { if (await api.dispatch({ type: 'save-bean', bean: b })) onClose(); };
+  const remove = async () => {
+    // Beans no brew used are deleted, and their photo goes from the server, so those with one ask first.
+    if (!used && bean.photo && !(await confirm({ title: `Delete ${bean.name}?`, message: 'Their photo goes too.', confirmLabel: 'Delete', danger: true }))) return;
+    if (!(await api.dispatch({ type: 'remove-bean', id: bean.id }))) return;
+    if (!used && !bean.photo) toast.show(`Deleted ${bean.name}.`, { action: { label: 'Undo', run: () => void api.dispatch({ type: 'save-bean', bean }) } });
+    onClose();
+  };
   return (
     <Sheet title={exists ? 'Beans' : 'New beans'} onClose={onClose} footer={(
       <div className="cf-foot-row">
         {exists && (
-          <button type="button" className="cf-link cf-danger" onClick={async () => {
-            if (!used && !window.confirm(`Delete ${bean.name}?`)) return;
-            if (await api.dispatch({ type: 'remove-bean', id: bean.id })) onClose();
-          }}>{used ? 'Mark finished' : 'Delete'}</button>
+          <button type="button" className="cf-link cf-danger" onClick={() => void remove()}>{used ? 'Mark finished' : 'Delete'}</button>
         )}
         {exists && bean.finished && <button type="button" className="cf-link" onClick={async () => { if (await api.dispatch({ type: 'save-bean', bean: { ...b, finished: false } })) onClose(); }}>Open again</button>}
         <span className="cf-grow" />
         <button type="button" className="btn btn-secondary" onClick={onClose}>Cancel</button>
         <button type="button" className="btn btn-primary" disabled={!b.name.trim()} onClick={save}>Save</button>
+        {popup}
       </div>
     )}>
       <div className="cf-grid">
@@ -248,15 +257,18 @@ function GearSheet({ api, item, onClose }: { api: CoffeeApi; item: Equipment; on
     const max = Number(next.max.replace(',', '.')) || 0;
     setE({ ...e, cups: min || max ? { min: min || max, max: max || min } : undefined });
   };
+  const toast = useToast();
   const save = async () => { if (await api.dispatch({ type: 'save-equipment', item: e })) onClose(); };
+  const remove = async () => {
+    if (!(await api.dispatch({ type: 'remove-equipment', id: item.id }))) return;
+    if (!used) toast.show(`Deleted ${item.name}.`, { action: { label: 'Undo', run: () => void api.dispatch({ type: 'save-equipment', item }) } });
+    onClose();
+  };
   return (
     <Sheet title={exists ? e.name || 'Equipment' : 'New equipment'} onClose={onClose} footer={(
       <div className="cf-foot-row">
         {exists && !item.retired && (
-          <button type="button" className="cf-link cf-danger" onClick={async () => {
-            if (!used && !window.confirm(`Delete ${item.name}?`)) return;
-            if (await api.dispatch({ type: 'remove-equipment', id: item.id })) onClose();
-          }}>{used ? 'Put away' : 'Delete'}</button>
+          <button type="button" className="cf-link cf-danger" onClick={() => void remove()}>{used ? 'Put away' : 'Delete'}</button>
         )}
         {item.retired && <button type="button" className="cf-link" onClick={async () => { if (await api.dispatch({ type: 'save-equipment', item: { ...e, retired: false } })) onClose(); }}>Bring back</button>}
         <span className="cf-grow" />
@@ -353,6 +365,7 @@ function fieldSummary(m: MethodInfo): string {
 /** One method: a built-in one's name, icon, fields and settings, or one's own from scratch (NW4PTxTI). */
 function MethodSheet({ api, config, onClose }: { api: CoffeeApi; config: MethodConfig; onClose: () => void }) {
   const { data } = api;
+  const toast = useToast();
   const own = isOwnMethodId(config.id);
   const builtin = own ? undefined : METHODS.find((m) => m.id === config.id);
   const exists = data.methods.some((m) => m.id === config.id);
@@ -390,8 +403,9 @@ function MethodSheet({ api, config, onClose }: { api: CoffeeApi; config: MethodC
     if (ok) onClose();
   };
   const remove = async () => {
-    if (own && !uses && !window.confirm(`Delete ${label || 'this method'}?`)) return;
-    if (await api.dispatch({ type: 'remove-method', id: config.id })) onClose();
+    if (!(await api.dispatch({ type: 'remove-method', id: config.id }))) return;
+    if (own && !uses) toast.show(`Deleted ${config.label || 'the method'}.`, { action: { label: 'Undo', run: () => void api.dispatch({ type: 'save-method', method: config }) } });
+    onClose();
   };
   return (
     <Sheet title={own ? (exists ? 'Your method' : 'New method') : `${start.label} method`} onClose={onClose} footer={(

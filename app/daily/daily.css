@@ -138,14 +138,14 @@ p.dq-hint { margin: 0.4rem 0 0.8rem; }
 .dq-part-label { margin-bottom: 0.5rem; }
 .dq-key { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin-top: 0.6rem; font-size: 0.95rem; }
 .dq-mark { font-weight: 900; }
-.is-right .dq-mark { color: var(--success); }
-.is-wrong .dq-mark { color: var(--danger); }
+.is-right .dq-mark { color: var(--success-text); }
+.is-wrong .dq-mark { color: var(--danger-text); }
 .dq-mistake { margin-top: 0.5rem; padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(var(--danger-rgb), 0.1); font-size: 0.9rem; }
 
 /* Answer inputs */
 .dq-numeric { display: flex; flex-direction: column; gap: 0.3rem; max-width: 320px; }
 .dq-numeric-row { display: flex; align-items: center; gap: 0.5rem; }
-.dq-numeric input { font-size: 1.1rem; }
+.dq-numeric input { --field-size: 1.1rem; font-size: var(--field-size); }
 .dq-value-preview { font-size: 0.85rem; color: var(--accent-light); font-variant-numeric: tabular-nums; }
 .dq-value-preview.is-bad { color: var(--muted); }
 .dq-numeric input[aria-invalid="true"] { border-color: var(--danger); }

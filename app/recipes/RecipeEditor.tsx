@@ -29,6 +29,7 @@ import type { ImportedRecipe } from '@/lib/recipes/import';
 import { TimerPills } from './shared';
 import type { Kitchen } from './useKitchen';
 import type { RecipeTimers } from './useRecipeTimers';
+import RcSheet from './RcSheet';
 
 export type EditorDraft = {
   id?: string;
@@ -848,30 +849,28 @@ export default function RecipeEditor({
       )}
 
       {linking && (
-        <div className="rc-sheet-backdrop" onClick={() => setLinking(false)}>
-          <div className="rc-sheet" role="dialog" aria-modal="true" aria-label="Choose a recipe to use" onClick={(e) => e.stopPropagation()}>
-            <div className="rc-sheet-head">
-              <h2>Use a recipe as a part</h2>
-              <button type="button" className="rc-icon-btn" onClick={() => setLinking(false)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <input type="search" className="rc-input" placeholder="Search your recipes" aria-label="Search your recipes" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
-            <ul className="rc-picker">
-              {linkable.map((recipe) => (
-                <li key={recipe.id}>
-                  <button type="button" onClick={() => addLink(recipe)}>
-                    <span className="rc-row-title">{recipe.title}</span>
-                    <span className="rc-meta">
-                      {CATEGORY_LABELS[recipe.category]?.label} · serves {recipe.servings}
-                    </span>
-                  </button>
-                </li>
-              ))}
-              {linkable.length === 0 && <li className="rc-empty">No recipes to use here.</li>}
-            </ul>
+        <RcSheet label="Choose a recipe to use" onClose={() => setLinking(false)}>
+          <div className="rc-sheet-head">
+            <h2>Use a recipe as a part</h2>
+            <button type="button" className="rc-icon-btn" onClick={() => setLinking(false)} aria-label="Close">
+              ×
+            </button>
           </div>
-        </div>
+          <input type="search" className="rc-input" placeholder="Search your recipes" aria-label="Search your recipes" value={linkQuery} onChange={(e) => setLinkQuery(e.target.value)} />
+          <ul className="rc-picker">
+            {linkable.map((recipe) => (
+              <li key={recipe.id}>
+                <button type="button" onClick={() => addLink(recipe)}>
+                  <span className="rc-row-title">{recipe.title}</span>
+                  <span className="rc-meta">
+                    {CATEGORY_LABELS[recipe.category]?.label} · serves {recipe.servings}
+                  </span>
+                </button>
+              </li>
+            ))}
+            {linkable.length === 0 && <li className="rc-empty">No recipes to use here.</li>}
+          </ul>
+        </RcSheet>
       )}
 
       {showAiEdit && (
@@ -1013,162 +1012,160 @@ function EditorAiSheet({
   };
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet rc-ai-sheet" role="dialog" aria-modal="true" aria-label="Edit draft with AI" onClick={(e) => e.stopPropagation()}>
-        <div className="rc-sheet-head">
-          <h2>{preview ? 'Apply AI changes' : 'Edit draft with AI'}</h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
+    <RcSheet label="Edit draft with AI" className="rc-ai-sheet" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>{preview ? 'Apply AI changes' : 'Edit draft with AI'}</h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+      </div>
 
-        <div className="rc-ai-body">
-          {error && <p className="rc-sheet-error" role="alert">{error}</p>}
+      <div className="rc-ai-body">
+        {error && <p className="rc-sheet-error" role="alert">{error}</p>}
 
-          {preview ? (
-            <>
-              <p className="rc-row-title">{preview.recipe.title}</p>
-              {preview.summary.length > 0 && (
-                <>
-                  <h3 className="rc-ai-head">What changed</h3>
-                  <ul className="rc-ai-summary-list">
-                    {preview.summary.map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {preview.notes.length > 0 && (
-                <ul className="rc-ai-notes">
-                  {preview.notes.map((note, i) => (
-                    <li key={i}>{note}</li>
+        {preview ? (
+          <>
+            <p className="rc-row-title">{preview.recipe.title}</p>
+            {preview.summary.length > 0 && (
+              <>
+                <h3 className="rc-ai-head">What changed</h3>
+                <ul className="rc-ai-summary-list">
+                  {preview.summary.map((line, i) => (
+                    <li key={i}>{line}</li>
                   ))}
                 </ul>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="rc-field">
-                Quick presets
-                <div className="rc-ai-presets">
-                  {AI_EDIT_PRESETS.map((preset) => (
-                    <button key={preset.id} type="button" className="rc-chip" onClick={() => applyPreset(preset.prompt)}>
-                      {preset.label}
-                    </button>
-                  ))}
-                </div>
+              </>
+            )}
+            {preview.notes.length > 0 && (
+              <ul className="rc-ai-notes">
+                {preview.notes.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="rc-field">
+              Quick presets
+              <div className="rc-ai-presets">
+                {AI_EDIT_PRESETS.map((preset) => (
+                  <button key={preset.id} type="button" className="rc-chip" onClick={() => applyPreset(preset.prompt)}>
+                    {preset.label}
+                  </button>
+                ))}
               </div>
+            </div>
 
-              <label className="rc-field">
-                How should the AI change this draft?
-                <textarea
-                  className="rc-input"
-                  rows={2}
-                  placeholder="Boost protein, adapt for an air fryer, or fold in my cook notes"
-                  value={ask}
-                  onChange={(e) => setAsk(e.target.value)}
-                />
-              </label>
+            <label className="rc-field">
+              How should the AI change this draft?
+              <textarea
+                className="rc-input"
+                rows={2}
+                placeholder="Boost protein, adapt for an air fryer, or fold in my cook notes"
+                value={ask}
+                onChange={(e) => setAsk(e.target.value)}
+              />
+            </label>
 
-              <label className="rc-toggle">
-                <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
-                <span>
-                  Fold in cook notes &amp; log
-                  <small>Includes your draft notes and past cook feedback</small>
-                </span>
-              </label>
+            <label className="rc-toggle">
+              <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
+              <span>
+                Fold in cook notes &amp; log
+                <small>Includes your draft notes and past cook feedback</small>
+              </span>
+            </label>
 
-              {kitchen && (
-                <>
-                  <label className="rc-toggle">
-                    <input type="checkbox" checked={useEquipment} onChange={(e) => setUseEquipment(e.target.checked)} />
-                    <span>
-                      Use only my kitchen gear
-                      <small>
-                        {kitchen.state.equipment.length
-                          ? `${kitchen.state.equipment.length} tools selected`
-                          : 'No kitchen gear selected yet'}
-                      </small>
-                    </span>
-                  </label>
-                  <label className="rc-toggle">
-                    <input type="checkbox" checked={usePantry} onChange={(e) => setUsePantry(e.target.checked)} />
-                    <span>
-                      Tell it what’s in my pantry
-                      <small>{kitchen.state.have.length ? `${kitchen.state.have.length} items marked` : 'Nothing marked yet'}</small>
-                    </span>
-                  </label>
-                </>
-              )}
+            {kitchen && (
+              <>
+                <label className="rc-toggle">
+                  <input type="checkbox" checked={useEquipment} onChange={(e) => setUseEquipment(e.target.checked)} />
+                  <span>
+                    Use only my kitchen gear
+                    <small>
+                      {kitchen.state.equipment.length
+                        ? `${kitchen.state.equipment.length} tools selected`
+                        : 'No kitchen gear selected yet'}
+                    </small>
+                  </span>
+                </label>
+                <label className="rc-toggle">
+                  <input type="checkbox" checked={usePantry} onChange={(e) => setUsePantry(e.target.checked)} />
+                  <span>
+                    Tell it what’s in my pantry
+                    <small>{kitchen.state.have.length ? `${kitchen.state.have.length} items marked` : 'Nothing marked yet'}</small>
+                  </span>
+                </label>
+              </>
+            )}
 
-              <section className={`rc-ai-step${copied === 'copied' ? ' is-done' : ''}`}>
-                <h3>
-                  <span className="rc-ai-num">{copied === 'copied' ? '✓' : 1}</span> Copy this into your AI
-                </h3>
-                <div className="rc-ai-actions">
-                  <button type="button" className={`btn ${copied === 'copied' ? 'btn-secondary' : 'btn-primary'}`} onClick={copy}>
-                    {copied === 'copied' ? 'Copied' : 'Copy prompt'}
-                  </button>
-                  <button type="button" className="rc-text-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
-                    {showPrompt ? 'Hide the prompt' : 'Read the prompt'}
-                  </button>
-                </div>
-                {copied === 'failed' && <p className="rc-sheet-error">Couldn’t reach the clipboard. It’s selected below, so copy it from there.</p>}
-                {showPrompt && <textarea ref={promptBox} className="rc-input rc-ai-prompt" readOnly rows={7} value={prompt} aria-label="The prompt to copy" />}
-              </section>
+            <section className={`rc-ai-step${copied === 'copied' ? ' is-done' : ''}`}>
+              <h3>
+                <span className="rc-ai-num">{copied === 'copied' ? '✓' : 1}</span> Copy this into your AI
+              </h3>
+              <div className="rc-ai-actions">
+                <button type="button" className={`btn ${copied === 'copied' ? 'btn-secondary' : 'btn-primary'}`} onClick={copy}>
+                  {copied === 'copied' ? 'Copied' : 'Copy prompt'}
+                </button>
+                <button type="button" className="rc-text-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
+                  {showPrompt ? 'Hide the prompt' : 'Read the prompt'}
+                </button>
+              </div>
+              {copied === 'failed' && <p className="rc-sheet-error">Couldn’t reach the clipboard. It’s selected below, so copy it from there.</p>}
+              {showPrompt && <textarea ref={promptBox} className="rc-input rc-ai-prompt" readOnly rows={7} value={prompt} aria-label="The prompt to copy" />}
+            </section>
 
-              <section className="rc-ai-step">
-                <h3>
-                  <span className="rc-ai-num">2</span> Paste what it wrote
-                </h3>
-                <GenerateReply
-                  task="recipes"
-                  prompt={prompt}
-                  check={replyProblem}
-                  onReply={(text) => {
-                    setReplyText(text);
-                    setError('');
-                    if (!replyProblem(text)) read(text);
-                  }}
-                />
-                <textarea
-                  className="rc-input"
-                  rows={replyText ? 6 : 3}
-                  placeholder="Paste the whole reply here"
-                  aria-label="The AI’s reply"
-                  value={replyText}
-                  onChange={(e) => {
-                    setReplyText(e.target.value);
-                    setError('');
-                  }}
-                />
-              </section>
-            </>
-          )}
-        </div>
-
-        <div className="rc-sheet-actions">
-          {preview ? (
-            <>
-              <button type="button" className="btn btn-secondary" onClick={() => setPreview(null)}>
-                Back
-              </button>
-              <button type="button" className="btn btn-primary" onClick={() => onApply(preview.recipe)}>
-                Apply to editor
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-primary" disabled={!replyText.trim()} onClick={() => read()}>
-                Read the reply
-              </button>
-            </>
-          )}
-        </div>
+            <section className="rc-ai-step">
+              <h3>
+                <span className="rc-ai-num">2</span> Paste what it wrote
+              </h3>
+              <GenerateReply
+                task="recipes"
+                prompt={prompt}
+                check={replyProblem}
+                onReply={(text) => {
+                  setReplyText(text);
+                  setError('');
+                  if (!replyProblem(text)) read(text);
+                }}
+              />
+              <textarea
+                className="rc-input"
+                rows={replyText ? 6 : 3}
+                placeholder="Paste the whole reply here"
+                aria-label="The AI’s reply"
+                value={replyText}
+                onChange={(e) => {
+                  setReplyText(e.target.value);
+                  setError('');
+                }}
+              />
+            </section>
+          </>
+        )}
       </div>
-    </div>
+
+      <div className="rc-sheet-actions">
+        {preview ? (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={() => setPreview(null)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" onClick={() => onApply(preview.recipe)}>
+              Apply to editor
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={!replyText.trim()} onClick={() => read()}>
+              Read the reply
+            </button>
+          </>
+        )}
+      </div>
+    </RcSheet>
   );
 }

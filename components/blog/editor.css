@@ -19,7 +19,7 @@
   padding: 0.75rem 1rem; margin-bottom: 1rem; border-radius: 12px; font-size: 0.9rem;
 }
 .pe-banner { border: 1px solid rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.08); }
-.pe-error { border: 1px solid rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); color: var(--danger); }
+.pe-error { border: 1px solid rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); color: var(--danger-text); }
 
 .pe-drafts-btn { display: inline-flex; align-items: center; gap: 0.4rem; }
 .pe-drafts-btn.is-on { border-color: var(--accent); }
@@ -37,17 +37,17 @@
   border: none; background: none; color: var(--foreground); font: inherit; text-align: left; cursor: pointer;
 }
 .pe-draft-open:disabled { cursor: default; }
-.pe-draft-open:not(:disabled):hover .pe-draft-title { color: var(--accent); }
+.pe-draft-open:not(:disabled):hover .pe-draft-title { color: var(--accent-light); }
 .pe-draft-title { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pe-draft-meta { font-size: 0.78rem; color: var(--muted); }
 .pe-draft-del {
   flex-shrink: 0; width: 44px; border: none; border-left: 1px solid var(--surface-border); border-radius: 0 10px 10px 0;
   background: none; color: var(--muted); font: inherit; cursor: pointer;
 }
-.pe-draft-del:hover { color: var(--danger); background: rgba(var(--danger-rgb), 0.08); }
+.pe-draft-del:hover { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.08); }
 
 .pe-meta { display: flex; flex-direction: column; gap: 0.6rem; margin-bottom: 1rem; }
-.pe-title { font-size: 1.5rem !important; font-weight: 700; }
+.pe-title { --field-size: 1.5rem; font-size: var(--field-size) !important; font-weight: 700; }
 .pe-row { display: flex; gap: 0.6rem; }
 .pe-row > input { flex: 1; min-width: 0; }
 .pe-category { flex: 1 1 220px; min-width: 0; display: flex; gap: 0.4rem; }
@@ -211,7 +211,7 @@ textarea.pe-text.is-dropping { outline: 2px dashed var(--accent); outline-offset
   color: var(--muted);
 }
 .pe-wizard-msg.is-ok { color: var(--success-light); font-weight: 500; }
-.pe-wizard-msg.is-error { color: var(--danger); }
+.pe-wizard-msg.is-error { color: var(--danger-text); }
 
 .pe-wizard-foot {
   display: flex;

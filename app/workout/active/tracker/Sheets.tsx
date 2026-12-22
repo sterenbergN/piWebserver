@@ -54,7 +54,7 @@ export function WorkoutMenu({ onClose, onPause, onFinish, onDelete, keepAwake, o
           {partner.active ? (<>
             <p className="workout-hint" style={{ margin: '0 0 0.5rem' }}>You each log your own sets and see each other&apos;s progress live.</p>
             {partner.code && (
-              <div style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '0.25rem', color: 'var(--accent)', margin: '0.25rem 0 0.5rem' }}>{partner.code}</div>
+              <div style={{ fontSize: '1.6rem', fontWeight: 800, letterSpacing: '0.25rem', color: 'var(--accent-light)', margin: '0.25rem 0 0.5rem' }}>{partner.code}</div>
             )}
             <div className="workout-grid-2">
               <button className="workout-button" onClick={shareInvite} disabled={!partner.inviteLink}>{copied ? '✅ Link copied' : '📤 Invite'}</button>
@@ -107,7 +107,7 @@ export function WorkoutListSheet({ plan, activeIndex, logs, targetSets, partnerO
                 </span>
                 {done >= target && <span aria-hidden>✓</span>}
               </button>
-              <button type="button" className="workout-icon-btn" style={{ alignSelf: 'center', color: 'var(--danger)' }} aria-label={`Remove ${lift.name}`} disabled={plan.lifts.length <= 1} onClick={() => onRemove(i)}>✕</button>
+              <button type="button" className="workout-icon-btn" style={{ alignSelf: 'center', color: 'var(--danger-text)' }} aria-label={`Remove ${lift.name}`} disabled={plan.lifts.length <= 1} onClick={() => onRemove(i)}>✕</button>
             </div>
           );
         })}

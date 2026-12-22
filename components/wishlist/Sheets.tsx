@@ -1,21 +1,21 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import GenerateReply from '@/components/ai/GenerateReply';
+import { useSitePopup } from '@/components/SitePopup';
+import { useSheet } from '@/components/ui/useSheet';
 import { buildIdeasPrompt, IdeasReplyError, parseSuggestions, shoppingSearchUrl, type Suggestion } from '@/lib/wishlist/ai';
 import { PRIORITIES, PRIORITY_LABELS, type ItemFields, type ItemView, type ListFields, type ListKind, type OwnerList } from '@/lib/wishlist/model';
 import { Thumb } from './GiverList';
 import './wishlist.css';
 
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const overlay = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useSheet({ overlay, panel, onClose });
   return (
-    <div className="wl-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div className="wl-sheet" role="dialog" aria-modal="true" aria-label={title}>
+    <div ref={overlay} className="wl-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div ref={panel} tabIndex={-1} className="wl-sheet" role="dialog" aria-modal="true" aria-label={title}>
         <div className="wl-sheet-head">
           <h2>{title}</h2>
           <button type="button" className="wl-x" onClick={onClose} aria-label="Close">×</button>
@@ -158,6 +158,10 @@ export function ItemSheet({ item, lists, listId, me, canGotIt, importImage, onSa
 
 export function ShareSheet({ list, onAct, onClose }: { list: OwnerList; onAct: (op: 'create' | 'revoke' | 'regenerate') => Promise<boolean>; onClose: () => void }) {
   const [copied, setCopied] = useState('');
+  const { confirm, popup } = useSitePopup();
+  const newLink = async () => {
+    if (await confirm({ title: 'Make a new link?', message: 'The old link stops working. People who have it will need the new one.', confirmLabel: 'New link' })) void onAct('regenerate');
+  };
   const link = list.shareToken && typeof window !== 'undefined' ? `${window.location.origin}/wishlist/s/${list.shareToken}` : '';
   const copy = async () => {
     try { await navigator.clipboard.writeText(link); setCopied('Copied.'); } catch { setCopied('Select the link and copy it.'); }
@@ -172,7 +176,7 @@ export function ShareSheet({ list, onAct, onClose }: { list: OwnerList; onAct: (
             </label>
             <div className="wl-row">
               <button type="button" className="btn btn-primary" onClick={copy}>Copy link</button>
-              <button type="button" className="btn btn-secondary" onClick={() => { if (confirm('The old link stops working. People who have it will need the new one.')) void onAct('regenerate'); }}>New link</button>
+              <button type="button" className="btn btn-secondary" onClick={() => void newLink()}>New link</button>
               <button type="button" className="btn btn-secondary wl-danger" onClick={() => void onAct('revoke')}>Stop sharing</button>
             </div>
             {copied && <p className="wl-hint" role="status">{copied}</p>}
@@ -189,6 +193,7 @@ export function ShareSheet({ list, onAct, onClose }: { list: OwnerList; onAct: (
           <li>Items marked “I got this myself” are hidden from them.</li>
           <li>Whoever shares in your household can also see this list in the app.</li>
         </ul>
+        {popup}
       </div>
     </Sheet>
   );

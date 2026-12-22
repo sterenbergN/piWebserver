@@ -30,11 +30,11 @@
 .rp-table td small { color: var(--muted); }
 .rp-table td:first-child { display: flex; flex-direction: column; gap: 0.1rem; }
 .rp-track-tag { font-size: 0.72rem; color: var(--dq-track) !important; }
-.rp-table tr.is-weakness td:first-child strong { color: var(--danger); }
-.rp-table tr.is-strength td:first-child strong { color: var(--success); }
+.rp-table tr.is-weakness td:first-child strong { color: var(--danger-text); }
+.rp-table tr.is-strength td:first-child strong { color: var(--success-text); }
 .rp-label { white-space: nowrap; font-size: 0.8rem; font-weight: 600; padding: 0.1rem 0.5rem; border-radius: 999px; background: var(--input-bg); border: 1px solid var(--surface-border); }
-.rp-label.is-strength { background: rgba(var(--success-rgb), 0.18); border-color: rgba(var(--success-rgb), 0.45); color: var(--success); }
-.rp-label.is-weakness { background: rgba(var(--danger-rgb), 0.16); border-color: rgba(var(--danger-rgb), 0.45); color: var(--danger); }
+.rp-label.is-strength { background: rgba(var(--success-rgb), 0.18); border-color: rgba(var(--success-rgb), 0.45); color: var(--success-text); }
+.rp-label.is-weakness { background: rgba(var(--danger-rgb), 0.16); border-color: rgba(var(--danger-rgb), 0.45); color: var(--danger-text); }
 .rp-practice { margin-left: 0.5rem; font-size: 0.8rem; }
 
 .rp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 0 1rem; }
@@ -48,7 +48,7 @@
 .rp-slips { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.88rem; }
 .rp-slips li { display: flex; gap: 0.6rem; align-items: baseline; }
 .rp-slips small { color: var(--muted); }
-.rp-count { flex-shrink: 0; font-weight: 800; color: var(--danger); min-width: 2rem; }
+.rp-count { flex-shrink: 0; font-weight: 800; color: var(--danger-text); min-width: 2rem; }
 
 .rp-weeks { display: grid; grid-template-columns: repeat(12, 1fr); gap: 0.3rem; align-items: end; height: 120px; }
 .rp-weeks > div { display: flex; flex-direction: column; justify-content: flex-end; align-items: center; height: 100%; gap: 0.25rem; min-width: 0; }

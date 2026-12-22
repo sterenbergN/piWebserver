@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { BASIC_KITCHEN_EQUIPMENT, COMMON_KITCHEN_EQUIPMENT } from '@/lib/recipes/kitchen';
 import { canonicalEquipment } from '@/lib/recipes/recipes';
 import type { Kitchen } from './useKitchen';
+import RcSheet from './RcSheet';
 
 /** Reusable editor for choosing which cookware and appliances your kitchen has. */
 export function KitchenEquipmentEditor({
@@ -125,30 +126,22 @@ export default function KitchenEquipmentSheet({
   onFlash?: (message: string) => void;
 }) {
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div
-        className="rc-sheet rc-equip-sheet"
-        role="dialog"
-        aria-modal="true"
-        aria-label="Your kitchen equipment"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="rc-sheet-head">
-          <h2>Your kitchen equipment</h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-        <p className="rc-meta">
-          Filters recipes by what you own and tells AI meal &amp; recipe suggestions which tools to use. Leave empty to show all recipes.
-        </p>
-        <KitchenEquipmentEditor kitchen={kitchen} onFlash={onFlash} />
-        <div className="rc-sheet-actions" style={{ gridTemplateColumns: '1fr' }}>
-          <button type="button" className="btn btn-primary" onClick={onClose}>
-            Done
-          </button>
-        </div>
+    <RcSheet label="Your kitchen equipment" className="rc-equip-sheet" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>Your kitchen equipment</h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
       </div>
-    </div>
+      <p className="rc-meta">
+        Filters recipes by what you own and tells AI meal &amp; recipe suggestions which tools to use. Leave empty to show all recipes.
+      </p>
+      <KitchenEquipmentEditor kitchen={kitchen} onFlash={onFlash} />
+      <div className="rc-sheet-actions" style={{ gridTemplateColumns: '1fr' }}>
+        <button type="button" className="btn btn-primary" onClick={onClose}>
+          Done
+        </button>
+      </div>
+    </RcSheet>
   );
 }

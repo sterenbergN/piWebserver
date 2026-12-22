@@ -19,7 +19,7 @@ export function Chart({ height = '100%', children }: { height?: number | '100%';
       {parts === 'failed' && (
         <span role="status" style={{ color: 'var(--muted)', fontSize: '0.85rem' }}>
           The chart didn’t load.{' '}
-          <button type="button" onClick={() => window.location.reload()} style={{ minHeight: 40, padding: '0 0.5rem', background: 'none', border: 0, color: 'var(--accent)', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>Reload the page</button>
+          <button type="button" onClick={() => window.location.reload()} style={{ minHeight: 40, padding: '0 0.5rem', background: 'none', border: 0, color: 'var(--accent-light)', font: 'inherit', cursor: 'pointer', textDecoration: 'underline' }}>Reload the page</button>
         </span>
       )}
     </div>

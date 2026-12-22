@@ -60,7 +60,7 @@
 .hb-day-head { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; margin-bottom: 0.6rem; }
 .hb-day-head h2 { font-size: 1.3rem; }
 .hb-day-count { color: var(--muted); font-size: 0.9rem; font-weight: 600; }
-.hb-day-count.is-perfect { color: var(--success); }
+.hb-day-count.is-perfect { color: var(--success-text); }
 .hb-day-count.is-perfect::before { content: '✨ '; }
 
 /* Habit cards */
@@ -101,7 +101,7 @@
 .hb-hold.is-done.is-holding { background: var(--input-bg); transition: transform 0.15s ease, background 0.55s linear; }
 .hb-hold.is-done.is-holding .hb-ring-fill { stroke-dashoffset: 100; transition: stroke-dashoffset 0.55s linear; }
 .hb-hold-symbol { position: relative; font-size: 1.5rem; font-weight: 800; line-height: 1; }
-.hb-card.is-slipped .hb-hold-symbol { color: var(--danger); }
+.hb-card.is-slipped .hb-hold-symbol { color: var(--danger-text); }
 .hb-hold:focus-visible, .hb-ring-btn:focus-visible, .hb-step:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 3px; }
 .hb-hold:disabled, .hb-ring-btn:disabled, .hb-step:disabled { opacity: 0.45; cursor: default; }
 
@@ -173,7 +173,7 @@
 .hb-emoji-row { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
 .hb-emoji-pick { width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); font-size: 1.2rem; cursor: pointer; }
 .hb-emoji-pick[aria-checked="true"] { border-color: var(--accent-light); box-shadow: inset 0 0 0 1px var(--accent-light); }
-.hb .hb-emoji-input, .hb-sheet .hb-emoji-input { width: 4.5rem; height: 40px; padding: 0 0.5rem; text-align: center; font-size: 1.2rem; }
+.hb .hb-emoji-input, .hb-sheet .hb-emoji-input { width: 4.5rem; height: 40px; padding: 0 0.5rem; text-align: center; --field-size: 1.2rem; font-size: var(--field-size); }
 .hb-swatches { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .hb-swatch { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--background); box-shadow: 0 0 0 1px var(--surface-border); cursor: pointer; }
 .hb-swatch[aria-checked="true"] { box-shadow: 0 0 0 2px var(--foreground); }

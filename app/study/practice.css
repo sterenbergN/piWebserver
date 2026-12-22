@@ -41,7 +41,7 @@
 .pr-answers li { display: flex; gap: 0.55rem; padding: 0.5rem 0.65rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); min-width: 0; overflow-wrap: anywhere; }
 .pr-answers li > span:first-child { flex: none; width: 1.2rem; font-weight: 700; color: var(--muted); }
 .pr-answers li.is-right { border-color: var(--success); background: rgba(var(--success-rgb), 0.16); font-weight: 700; }
-.pr-answers li.is-right > span:first-child { color: var(--success); }
+.pr-answers li.is-right > span:first-child { color: var(--success-text); }
 .pr-why summary { cursor: pointer; font-weight: 600; font-size: 0.9rem; }
 .pr-marks { position: sticky; bottom: 0.5rem; z-index: 2; display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.6rem; }
 .pr-marks .btn { min-height: 3.2rem; font-size: 1.05rem; font-weight: 700; }

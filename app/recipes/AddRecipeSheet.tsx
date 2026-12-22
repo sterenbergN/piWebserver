@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { recipeFromText, type ImportedRecipe } from '@/lib/recipes/import';
+import RcSheet from './RcSheet';
 
 /** The ways to get a recipe in: a link, pasted text, or from scratch. */
 export default function AddRecipeSheet({
@@ -57,70 +58,68 @@ export default function AddRecipeSheet({
   };
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet" role="dialog" aria-modal="true" aria-label="Add a recipe" onClick={(e) => e.stopPropagation()}>
-        <div className="rc-sheet-head">
-          <h2>Add a recipe</h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-
-        <div className="rc-seg rc-seg-wide" role="group" aria-label="How to add it">
-          <button type="button" className={mode === 'link' ? 'is-active' : ''} aria-pressed={mode === 'link'} onClick={() => setMode('link')}>
-            From a link
-          </button>
-          <button type="button" className={mode === 'text' ? 'is-active' : ''} aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
-            Paste the text
-          </button>
-        </div>
-
-        {error && <p className="rc-sheet-error" role="alert">{error}</p>}
-
-        {mode === 'link' ? (
-          <form className="rc-import-form" onSubmit={importLink}>
-            <input
-              className="rc-input"
-              // Plain text, not type="url": the browser would refuse a link without https://, which is added on send.
-              type="text"
-              inputMode="url"
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              autoFocus
-              placeholder="https://…/a-recipe-you-like"
-              aria-label="Link to a recipe"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-            />
-            <p className="rc-meta">We’ll read the ingredients, steps, timers and photo. You check it over before it’s saved, and it stays private to signed-in people unless you change that.</p>
-            <button type="submit" className="btn btn-primary" disabled={busy || !url.trim()}>
-              {busy ? 'Reading the page…' : 'Import'}
-            </button>
-          </form>
-        ) : (
-          <form className="rc-import-form" onSubmit={importText}>
-            <textarea
-              className="rc-input"
-              rows={9}
-              aria-label="Recipe text"
-              placeholder={'Honey-garlic chicken\n\nIngredients\n2 lb chicken thighs\n1/3 cup honey\n\nDirections\n1. Sear the chicken for 8 minutes.\n2. Add the honey and simmer for 5 minutes.'}
-              value={text}
-              onChange={(e) => setText(e.target.value)}
-            />
-            <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
-              Read it
-            </button>
-          </form>
-        )}
-
-        <button type="button" className="rc-text-btn rc-write-own" onClick={onAi}>
-          Have your AI write one
-        </button>
-        <button type="button" className="rc-text-btn rc-write-own" onClick={onBlank}>
-          Or write one from scratch
+    <RcSheet label="Add a recipe" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>Add a recipe</h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
         </button>
       </div>
-    </div>
+
+      <div className="rc-seg rc-seg-wide" role="group" aria-label="How to add it">
+        <button type="button" className={mode === 'link' ? 'is-active' : ''} aria-pressed={mode === 'link'} onClick={() => setMode('link')}>
+          From a link
+        </button>
+        <button type="button" className={mode === 'text' ? 'is-active' : ''} aria-pressed={mode === 'text'} onClick={() => setMode('text')}>
+          Paste the text
+        </button>
+      </div>
+
+      {error && <p className="rc-sheet-error" role="alert">{error}</p>}
+
+      {mode === 'link' ? (
+        <form className="rc-import-form" onSubmit={importLink}>
+          <input
+            className="rc-input"
+            // Plain text, not type="url": the browser would refuse a link without https://, which is added on send.
+            type="text"
+            inputMode="url"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoFocus
+            placeholder="https://…/a-recipe-you-like"
+            aria-label="Link to a recipe"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+          />
+          <p className="rc-meta">We’ll read the ingredients, steps, timers and photo. You check it over before it’s saved, and it stays private to signed-in people unless you change that.</p>
+          <button type="submit" className="btn btn-primary" disabled={busy || !url.trim()}>
+            {busy ? 'Reading the page…' : 'Import'}
+          </button>
+        </form>
+      ) : (
+        <form className="rc-import-form" onSubmit={importText}>
+          <textarea
+            className="rc-input"
+            rows={9}
+            aria-label="Recipe text"
+            placeholder={'Honey-garlic chicken\n\nIngredients\n2 lb chicken thighs\n1/3 cup honey\n\nDirections\n1. Sear the chicken for 8 minutes.\n2. Add the honey and simmer for 5 minutes.'}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+          <button type="submit" className="btn btn-primary" disabled={!text.trim()}>
+            Read it
+          </button>
+        </form>
+      )}
+
+      <button type="button" className="rc-text-btn rc-write-own" onClick={onAi}>
+        Have your AI write one
+      </button>
+      <button type="button" className="rc-text-btn rc-write-own" onClick={onBlank}>
+        Or write one from scratch
+      </button>
+    </RcSheet>
   );
 }

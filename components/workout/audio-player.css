@@ -32,7 +32,7 @@ body.wap-on .tracker-toast { bottom: calc(1.25rem + var(--wap-h) + var(--dock-h,
 .wap-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.25; }
 .wap-text strong { font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .wap-text small { font-size: 0.7rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.wap-text small.is-problem { color: var(--danger); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.wap-text small.is-problem { color: var(--danger-text); white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 
 .wap-controls { display: flex; align-items: center; gap: 0.15rem; flex: 0 0 auto; }
 .wap-skip, .wap-play, .wap-close {
@@ -52,7 +52,7 @@ body.wap-on .tracker-toast { bottom: calc(1.25rem + var(--wap-h) + var(--dock-h,
 .wap-cover { align-self: center; width: min(46vw, 180px); aspect-ratio: 1; object-fit: cover; border-radius: 14px; box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3); }
 .wap-chapter { margin: 0; text-align: center; font-weight: 600; color: var(--accent-light, var(--accent)); }
 .wap-chapter small { margin-left: 0.4rem; color: var(--muted); font-weight: 400; }
-.wap-problem { margin: 0; color: var(--danger); font-size: 0.85rem; text-align: center; }
+.wap-problem { margin: 0; color: var(--danger-text); font-size: 0.85rem; text-align: center; }
 .wap-scrub { width: 100%; accent-color: var(--accent); }
 .wap-times { display: flex; justify-content: space-between; font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; margin-top: -0.4rem; }
 .wap-controls.is-big { justify-content: center; gap: 0.5rem; }

@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useSitePopup } from '@/components/SitePopup';
+import Tabs, { TabPanel } from '@/components/ui/Tabs';
 import { buildPrompt, displayName, otherTickets, parseReport, type ParsedReport } from '@/lib/tickets/prompt';
 import type { LinkRelation, TicketEvent } from '@/lib/tickets/history';
 import type { Ticket, TicketStatus } from '@/lib/tickets/tickets';
@@ -80,6 +82,7 @@ export default function TicketsPanel() {
   const [filter, setFilter] = useState<Filter>('open');
   const pickedFilter = useRef(false);
   const [kind, setKind] = useState('all');
+  const { confirm, popup } = useSitePopup();
   const [view, setView] = useState<View>('list');
   /** From the site map: only the tickets about one part of the site. */
   const [area, setArea] = useState<{ id: string; label: string } | null>(null);
@@ -156,7 +159,7 @@ export default function TicketsPanel() {
   }
 
   async function remove(t: Ticket) {
-    if (!window.confirm('Delete this ticket and its image? This cannot be undone.')) return;
+    if (!(await confirm({ title: 'Delete this ticket?', message: 'Its image and history go too. This can’t be undone.', confirmLabel: 'Delete', danger: true }))) return;
     const res = await fetch(`/api/admin/tickets/${t.id}`, { method: 'DELETE' });
     if (!res.ok) { setNotice({ kind: 'error', text: 'Could not delete that' }); return; }
     setTickets((list) => list.filter((x) => x.id !== t.id));
@@ -206,6 +209,7 @@ export default function TicketsPanel() {
 
   return (
     <div className="tkp">
+      {popup}
       {notice && <div className={`adm-notice is-${notice.kind}`} role="status" onClick={() => setNotice(null)}>{notice.text}</div>}
 
       <section className="adm-card">
@@ -217,12 +221,9 @@ export default function TicketsPanel() {
           <button type="button" className="tkp-btn" onClick={() => void load()}>Refresh</button>
         </div>
 
-        <div className="tkp-views" role="tablist" aria-label="View">
-          {VIEWS.map((v) => (
-            <button key={v.id} type="button" role="tab" aria-selected={view === v.id} className={view === v.id ? 'is-on' : ''} onClick={() => setView(v.id)}>{v.label}</button>
-          ))}
-        </div>
+        <Tabs id="tickets" className="tkp-views" label="View" tabs={VIEWS} value={view} onChange={setView} />
 
+        <TabPanel id="tickets" tab={view}>
         {view === 'insights' && <InsightsView tickets={tickets} />}
         {view === 'map' && <MapView tickets={tickets} places={places} onArea={(id, label) => { setArea({ id, label }); setFilter('all'); setView('list'); }} />}
         {view === 'graph' && <GraphView tickets={tickets} places={places} onOpen={openTicket} />}
@@ -235,16 +236,16 @@ export default function TicketsPanel() {
         {area && (
           <div className="tkp-area"><span>Only <strong>{area.label}</strong></span><button type="button" className="tkp-btn" onClick={() => setArea(null)}>Show all</button></div>
         )}
-        <div className="tkp-filters" role="tablist" aria-label="Status">
+        <div className="tkp-filters" role="group" aria-label="Status">
           {([...STATUSES, { id: 'all', label: 'All' }] as { id: Filter; label: string }[]).map((f) => (
-            <button key={f.id} type="button" role="tab" aria-selected={filter === f.id} className={filter === f.id ? 'is-on' : ''} onClick={() => setFilter(f.id)}>
+            <button key={f.id} type="button" aria-pressed={filter === f.id} className={filter === f.id ? 'is-on' : ''} onClick={() => setFilter(f.id)}>
               {f.label} <span>{counts[f.id] ?? 0}</span>
             </button>
           ))}
         </div>
-        <div className="tkp-filters is-kinds" role="tablist" aria-label="Kind">
+        <div className="tkp-filters is-kinds" role="group" aria-label="Kind">
           {KIND_FILTERS.map((f) => (
-            <button key={f.id} type="button" role="tab" aria-selected={kind === f.id} className={kind === f.id ? 'is-on' : ''} onClick={() => setKind(f.id)}>{f.label}</button>
+            <button key={f.id} type="button" aria-pressed={kind === f.id} className={kind === f.id ? 'is-on' : ''} onClick={() => setKind(f.id)}>{f.label}</button>
           ))}
         </div>
 
@@ -275,6 +276,7 @@ export default function TicketsPanel() {
           ))}
         </div>
         </>}
+        </TabPanel>
       </section>
 
       <ReportCard tickets={tickets} onApplied={(changed, text) => { merge(changed); setNotice({ kind: 'success', text }); }} onError={(text) => setNotice({ kind: 'error', text })} />

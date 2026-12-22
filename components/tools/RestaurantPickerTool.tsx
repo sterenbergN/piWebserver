@@ -158,7 +158,7 @@ export default function RestaurantPickerTool() {
           <button className="btn btn-secondary" disabled={busy || !place.trim()} onClick={() => search(true)}>Search</button>
         </div>
         {status === 'searching' && <p className="tl-muted" role="status" style={{ margin: '0.6rem 0 0', fontSize: '0.85rem' }}>The map servers can be slow at busy times; this can take up to half a minute.</p>}
-        {error && <p role="alert" style={{ color: 'var(--danger)', margin: '0.75rem 0 0', fontSize: '0.9rem' }}>{error}</p>}
+        {error && <p role="alert" style={{ color: 'var(--danger-text)', margin: '0.75rem 0 0', fontSize: '0.9rem' }}>{error}</p>}
       </section>
 
       {status === 'done' && results.length > 1 && (

@@ -31,8 +31,8 @@
 .golf-inline select { font: inherit; }
 
 .golf-chip { align-self: center; padding: 0.2rem 0.6rem; border-radius: 999px; border: 1px solid var(--surface-border); font-size: 0.78rem; color: var(--muted); white-space: nowrap; }
-.golf-chip.is-ok { color: var(--success); border-color: rgba(var(--success-rgb), 0.5); }
-.golf-chip.is-warn { color: var(--warning); border-color: var(--warning); }
+.golf-chip.is-ok { color: var(--success-text); border-color: rgba(var(--success-rgb), 0.5); }
+.golf-chip.is-warn { color: var(--warning-text); border-color: var(--warning); }
 
 /* Buttons and inputs: big enough for a thumb outdoors. */
 .golf-btn { display: inline-flex; align-items: center; justify-content: center; gap: 0.4rem; min-height: 44px; padding: 0.55rem 1rem; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--card-bg); color: var(--foreground); font: inherit; font-weight: 600; cursor: pointer; text-align: center; }
@@ -41,7 +41,7 @@
 .golf-btn.is-primary { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-fg); }
 .golf-btn.is-primary:hover:not(:disabled) { background: var(--primary-bg-hover); }
 .golf-btn.is-quiet { background: none; border-color: transparent; color: var(--accent-light); }
-.golf-btn.is-danger { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.5); background: none; }
+.golf-btn.is-danger { color: var(--danger-text); border-color: rgba(var(--danger-rgb), 0.5); background: none; }
 .golf-btn.is-small { min-height: 36px; padding: 0.35rem 0.75rem; font-size: 0.88rem; }
 .golf-btn.is-wide { width: 100%; }
 .golf-btn[aria-pressed="true"] { border-color: var(--accent-light); box-shadow: inset 0 0 0 1px var(--accent-light); }
@@ -49,7 +49,7 @@
 .golf-icon-btn:hover { background: var(--surface-hover); color: var(--foreground); }
 .golf-input { width: 100%; min-height: 44px; padding: 0.5rem 0.75rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; }
 .golf-input.is-small { min-height: 38px; width: auto; max-width: 100%; }
-.golf-input.is-title { font-size: 1.3rem; font-weight: 700; }
+.golf-input.is-title { --field-size: 1.3rem; font-size: var(--field-size); font-weight: 700; }
 .golf-input.is-cell { min-height: 34px; width: 3.6rem; padding: 0.25rem 0.4rem; text-align: center; }
 .golf-field { display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.85rem; color: var(--muted); }
 .golf-field > .golf-input, .golf-field > .golf-seg, .golf-field > .golf-row-actions { color: var(--foreground); font-size: 1rem; }
@@ -120,9 +120,9 @@
 .golf-player-name small { color: var(--muted); font-size: 0.82rem; }
 .golf-player-score { display: flex; align-items: center; gap: 0.5rem; }
 .golf-badge { padding: 0.1rem 0.45rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; text-transform: capitalize; border: 1px solid var(--surface-border); color: var(--muted); }
-.golf-badge.is-ace, .golf-badge.is-albatross, .golf-badge.is-eagle, .golf-badge.is-birdie { color: var(--success); border-color: rgba(var(--success-rgb), 0.6); }
-.golf-badge.is-bogey { color: var(--warning); border-color: var(--warning); }
-.golf-badge.is-double, .golf-badge.is-worse { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.6); }
+.golf-badge.is-ace, .golf-badge.is-albatross, .golf-badge.is-eagle, .golf-badge.is-birdie { color: var(--success-text); border-color: rgba(var(--success-rgb), 0.6); }
+.golf-badge.is-bogey { color: var(--warning-text); border-color: var(--warning); }
+.golf-badge.is-double, .golf-badge.is-worse { color: var(--danger-text); border-color: rgba(var(--danger-rgb), 0.6); }
 .golf-details { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.65rem; padding-top: 0.65rem; border-top: 1px dashed var(--surface-border); }
 .golf-detail { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; font-size: 0.9rem; color: var(--muted); }
 .golf-detail .golf-seg { flex: 1 1 16rem; }
@@ -154,8 +154,8 @@
 .golf-totals li.is-me { box-shadow: inset 0 0 0 1px var(--accent-light); }
 .golf-totals strong { font-size: 1.2rem; }
 .golf-totals small { grid-column: 1 / -1; color: var(--muted); font-size: 0.8rem; }
-.is-under { color: var(--success); }
-.is-over { color: var(--warning); }
+.is-under { color: var(--success-text); }
+.is-over { color: var(--warning-text); }
 .is-even { color: var(--foreground); }
 
 .golf-hole-map { display: flex; flex-direction: column; gap: 0.6rem; }

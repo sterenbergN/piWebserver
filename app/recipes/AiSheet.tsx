@@ -22,6 +22,7 @@ import { currentWeek, DAY_NAMES, dayInfo, newKitchenId, weekLabel } from '@/lib/
 import { buildSchedule, extractIngredients, resolveRecipes, type Recipe } from '@/lib/recipes/recipes';
 import { formatMinutes } from './shared';
 import type { Kitchen } from './useKitchen';
+import RcSheet from './RcSheet';
 
 const monthDay = (key: DateKey) => new Date(`${key}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
@@ -392,411 +393,409 @@ export default function AiSheet({
   const dayName = (day: number | null) => (day === null ? 'Meal prep' : dayInfo(weekStart(startDate), day).name);
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet rc-ai-sheet" role="dialog" aria-modal="true" aria-label="Use your AI" onClick={(e) => e.stopPropagation()}>
-        <div className="rc-sheet-head">
-          <h2>
-            {reply || editResult
-              ? 'Check it over'
-              : mode === 'week'
-                ? 'Plan a week with your AI'
-                : mode === 'edit'
-                  ? 'Edit a recipe with your AI'
-                  : 'Write recipes with your AI'}
-          </h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
+    <RcSheet label="Use your AI" className="rc-ai-sheet" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>
+          {reply || editResult
+            ? 'Check it over'
+            : mode === 'week'
+              ? 'Plan a week with your AI'
+              : mode === 'edit'
+                ? 'Edit a recipe with your AI'
+                : 'Write recipes with your AI'}
+        </h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
+      </div>
 
-        <div className="rc-ai-body">
-          {error && <p className="rc-sheet-error" role="alert">{error}</p>}
+      <div className="rc-ai-body">
+        {error && <p className="rc-sheet-error" role="alert">{error}</p>}
 
-          {editResult && selectedRecipe ? (
-            <>
-              <div className="rc-ai-week">
-                <h3 className="rc-ai-head">Updated recipe</h3>
-                <button type="button" className="rc-link-small" onClick={() => setEditResult(null)}>
-                  ‹ Edit prompt or reply
-                </button>
-              </div>
-              <p className="rc-row-title">{editResult.recipe.title}</p>
-              {editPreview && (
-                <p className="rc-meta">
-                  {categoryLabel(editResult.recipe)} · {formatMinutes(editPreview.minutes)} · {editPreview.ingredients} ingredients · serves {editResult.recipe.servings}
-                </p>
-              )}
-              {editResult.summary.length > 0 && (
-                <>
-                  <h3 className="rc-ai-head">What changed</h3>
-                  <ul className="rc-ai-summary-list">
-                    {editResult.summary.map((line, i) => (
-                      <li key={i}>{line}</li>
-                    ))}
-                  </ul>
-                </>
-              )}
-              {editResult.notes.length > 0 && (
-                <ul className="rc-ai-notes">
-                  {editResult.notes.map((note, i) => (
-                    <li key={i}>{note}</li>
+        {editResult && selectedRecipe ? (
+          <>
+            <div className="rc-ai-week">
+              <h3 className="rc-ai-head">Updated recipe</h3>
+              <button type="button" className="rc-link-small" onClick={() => setEditResult(null)}>
+                ‹ Edit prompt or reply
+              </button>
+            </div>
+            <p className="rc-row-title">{editResult.recipe.title}</p>
+            {editPreview && (
+              <p className="rc-meta">
+                {categoryLabel(editResult.recipe)} · {formatMinutes(editPreview.minutes)} · {editPreview.ingredients} ingredients · serves {editResult.recipe.servings}
+              </p>
+            )}
+            {editResult.summary.length > 0 && (
+              <>
+                <h3 className="rc-ai-head">What changed</h3>
+                <ul className="rc-ai-summary-list">
+                  {editResult.summary.map((line, i) => (
+                    <li key={i}>{line}</li>
                   ))}
                 </ul>
-              )}
-              {!canOverwrite && (
-                <p className="rc-meta">
-                  This is a built-in or read-only recipe, so save your changes as a new variation or open it in the editor.
-                </p>
-              )}
-            </>
-          ) : reply ? (
-            <>
-              {reply.notes.length > 0 && (
-                <ul className="rc-ai-notes">
-                  {reply.notes.map((note, i) => (
-                    <li key={i}>{note}</li>
-                  ))}
-                </ul>
-              )}
-              {previews.length > 0 && (
-                <>
-                  <h3 className="rc-ai-head">New recipes</h3>
-                  <ul className="rc-ai-list">
-                    {previews.map(({ recipe, ingredients, minutes }) => {
-                      const off = skipped.includes(recipe.id);
-                      return (
-                        <li key={recipe.id}>
-                          <label className="rc-toggle">
-                            <input type="checkbox" checked={!off} onChange={() => setSkipped((prev) => (off ? prev.filter((id) => id !== recipe.id) : [...prev, recipe.id]))} />
-                            <span>
-                              {recipe.title}
-                              <small>
-                                {categoryLabel(recipe)} · {formatMinutes(minutes)} · {ingredients} ingredients · serves {recipe.servings}
-                              </small>
-                            </span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                  <p className="rc-meta">They’re saved as private, so only people signed in can see them. AI recipes can be wrong about times and temperatures, so read each one before you cook it.</p>
-                </>
-              )}
-              {reply.plan.length > 0 && (
-                <>
-                  <div className="rc-ai-week">
-                    <h3 className="rc-ai-head">{rangeLabel}</h3>
-                    <div className="rc-chips rc-chips-wrap" role="group" aria-label="Target dates">
-                      {startDate !== today && (
-                        <button type="button" className="rc-link-small" onClick={() => changeStartDate(today)}>
-                          Use next 7 days
-                        </button>
-                      )}
-                      {startDate !== thisWeek && (
-                        <button type="button" className="rc-link-small" onClick={() => changeStartDate(thisWeek)}>
-                          Use this week
-                        </button>
-                      )}
-                      {startDate !== nextWeek && (
-                        <button type="button" className="rc-link-small" onClick={() => changeStartDate(nextWeek)}>
-                          Use next week
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                  <ul className="rc-ai-plan">
-                    {reply.plan.filter((p) => !skipped.includes(p.recipeId)).map((p, i) => (
-                      <li key={i}>
-                        <strong>{p.date ? `${DAY_NAMES[p.day!]} ${monthDay(p.date)}` : dayName(p.day)}</strong> {p.title} <small>· {p.servings}</small>
+              </>
+            )}
+            {editResult.notes.length > 0 && (
+              <ul className="rc-ai-notes">
+                {editResult.notes.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+            )}
+            {!canOverwrite && (
+              <p className="rc-meta">
+                This is a built-in or read-only recipe, so save your changes as a new variation or open it in the editor.
+              </p>
+            )}
+          </>
+        ) : reply ? (
+          <>
+            {reply.notes.length > 0 && (
+              <ul className="rc-ai-notes">
+                {reply.notes.map((note, i) => (
+                  <li key={i}>{note}</li>
+                ))}
+              </ul>
+            )}
+            {previews.length > 0 && (
+              <>
+                <h3 className="rc-ai-head">New recipes</h3>
+                <ul className="rc-ai-list">
+                  {previews.map(({ recipe, ingredients, minutes }) => {
+                    const off = skipped.includes(recipe.id);
+                    return (
+                      <li key={recipe.id}>
+                        <label className="rc-toggle">
+                          <input type="checkbox" checked={!off} onChange={() => setSkipped((prev) => (off ? prev.filter((id) => id !== recipe.id) : [...prev, recipe.id]))} />
+                          <span>
+                            {recipe.title}
+                            <small>
+                              {categoryLabel(recipe)} · {formatMinutes(minutes)} · {ingredients} ingredients · serves {recipe.servings}
+                            </small>
+                          </span>
+                        </label>
                       </li>
-                    ))}
-                  </ul>
-                </>
-              )}
-            </>
-          ) : (
-            <>
-              <div className="rc-seg rc-seg-wide" role="group" aria-label="What to ask for">
-                <button type="button" className={mode === 'recipes' ? 'is-active' : ''} aria-pressed={mode === 'recipes'} onClick={() => switchMode('recipes')}>
-                  Recipes
-                </button>
-                {recipes.length > 0 && (
-                  <button type="button" className={mode === 'edit' ? 'is-active' : ''} aria-pressed={mode === 'edit'} onClick={() => switchMode('edit')}>
-                    Edit recipe
-                  </button>
-                )}
-                <button type="button" className={mode === 'week' ? 'is-active' : ''} aria-pressed={mode === 'week'} onClick={() => switchMode('week')}>
-                  A week’s meals
-                </button>
-              </div>
-
-              {restored && draftMode && (
-                <p className="rc-meta rc-ai-restored">
-                  Picked up where you left off.{' '}
-                  <button type="button" className="rc-link-small" onClick={startOver}>
-                    Start over
-                  </button>
-                </p>
-              )}
-
-              {mode === 'edit' && (
-                <>
-                  <label className="rc-field">
-                    Recipe to edit
-                    <select
-                      className="rc-input"
-                      value={selectedRecipe?.id ?? ''}
-                      onChange={(e) => {
-                        const next = recipes.find((r) => r.id === e.target.value);
-                        setSelectedEditId(e.target.value);
-                        if (next) setServings(next.servings);
-                        setCopied('idle');
-                      }}
-                    >
-                      {recipes.map((r) => (
-                        <option key={r.id} value={r.id}>
-                          {r.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <div className="rc-field">
-                    Quick presets
-                    <div className="rc-ai-presets">
-                      {AI_EDIT_PRESETS.map((preset) => (
-                        <button key={preset.id} type="button" className="rc-chip" onClick={() => applyPreset(preset.prompt)}>
-                          {preset.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                </>
-              )}
-
-              <label className="rc-field">
-                {mode === 'edit' ? 'How should the AI change it?' : 'What are you after?'}
-                <textarea
-                  className="rc-input"
-                  rows={2}
-                  placeholder={
-                    mode === 'week'
-                      ? 'High protein, no mushrooms, quick on Tuesday and Thursday'
-                      : mode === 'edit'
-                        ? 'Apply my cook notes, swap butter for olive oil, and boost protein'
-                        : 'A Greek beef bowl with homemade tzatziki'
-                  }
-                  value={ask}
-                  onChange={(e) => setAsk(e.target.value)}
-                />
-              </label>
-
-              {mode === 'week' && (
-                <div className="rc-field">
-                  <div className="rc-ai-week">
-                    <h3 className="rc-ai-head">{rangeLabel}</h3>
-                    <input
-                      type="date"
-                      className="rc-input"
-                      aria-label="Start date"
-                      value={startDate}
-                      onChange={(e) => changeStartDate(e.target.value)}
-                      style={{ width: 'auto', height: '32px', padding: '0.2rem 0.5rem', fontSize: '0.85rem' }}
-                    />
-                  </div>
-                  <div className="rc-chips rc-chips-wrap" role="group" aria-label="Date range">
-                    <button
-                      type="button"
-                      className={`rc-chip${startDate === today ? ' is-active' : ''}`}
-                      aria-pressed={startDate === today}
-                      onClick={() => changeStartDate(today)}
-                    >
-                      Next 7 days
-                    </button>
-                    <button
-                      type="button"
-                      className={`rc-chip${startDate === thisWeek ? ' is-active' : ''}`}
-                      aria-pressed={startDate === thisWeek}
-                      onClick={() => changeStartDate(thisWeek)}
-                    >
-                      This week
-                    </button>
-                    <button
-                      type="button"
-                      className={`rc-chip${startDate === nextWeek ? ' is-active' : ''}`}
-                      aria-pressed={startDate === nextWeek}
-                      onClick={() => changeStartDate(nextWeek)}
-                    >
-                      Next week
-                    </button>
+                    );
+                  })}
+                </ul>
+                <p className="rc-meta">They’re saved as private, so only people signed in can see them. AI recipes can be wrong about times and temperatures, so read each one before you cook it.</p>
+              </>
+            )}
+            {reply.plan.length > 0 && (
+              <>
+                <div className="rc-ai-week">
+                  <h3 className="rc-ai-head">{rangeLabel}</h3>
+                  <div className="rc-chips rc-chips-wrap" role="group" aria-label="Target dates">
+                    {startDate !== today && (
+                      <button type="button" className="rc-link-small" onClick={() => changeStartDate(today)}>
+                        Use next 7 days
+                      </button>
+                    )}
+                    {startDate !== thisWeek && (
+                      <button type="button" className="rc-link-small" onClick={() => changeStartDate(thisWeek)}>
+                        Use this week
+                      </button>
+                    )}
+                    {startDate !== nextWeek && (
+                      <button type="button" className="rc-link-small" onClick={() => changeStartDate(nextWeek)}>
+                        Use next week
+                      </button>
+                    )}
                   </div>
                 </div>
+                <ul className="rc-ai-plan">
+                  {reply.plan.filter((p) => !skipped.includes(p.recipeId)).map((p, i) => (
+                    <li key={i}>
+                      <strong>{p.date ? `${DAY_NAMES[p.day!]} ${monthDay(p.date)}` : dayName(p.day)}</strong> {p.title} <small>· {p.servings}</small>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="rc-seg rc-seg-wide" role="group" aria-label="What to ask for">
+              <button type="button" className={mode === 'recipes' ? 'is-active' : ''} aria-pressed={mode === 'recipes'} onClick={() => switchMode('recipes')}>
+                Recipes
+              </button>
+              {recipes.length > 0 && (
+                <button type="button" className={mode === 'edit' ? 'is-active' : ''} aria-pressed={mode === 'edit'} onClick={() => switchMode('edit')}>
+                  Edit recipe
+                </button>
               )}
+              <button type="button" className={mode === 'week' ? 'is-active' : ''} aria-pressed={mode === 'week'} onClick={() => switchMode('week')}>
+                A week’s meals
+              </button>
+            </div>
 
-              <div className="rc-ai-steppers">
-                {mode === 'recipes' && (
-                  <Stepper label="How many recipes" unit={['recipe', 'recipes']} value={count} min={1} max={10} onChange={setCount} />
-                )}
-                {mode === 'week' && (
-                  <>
-                    <Stepper label="How many meals" unit={['meal', 'meals']} value={meals} min={1} max={21} onChange={setMeals} />
-                    <Stepper label="How many of them are meal prep" unit={['meal prep', 'meal prep']} value={prep} min={0} max={Math.min(5, meals)} onChange={setPrep} />
-                  </>
-                )}
-                <Stepper label="Servings" unit={['serving', 'servings']} value={servings} min={1} max={48} onChange={setServings} />
+            {restored && draftMode && (
+              <p className="rc-meta rc-ai-restored">
+                Picked up where you left off.{' '}
+                <button type="button" className="rc-link-small" onClick={startOver}>
+                  Start over
+                </button>
+              </p>
+            )}
+
+            {mode === 'edit' && (
+              <>
+                <label className="rc-field">
+                  Recipe to edit
+                  <select
+                    className="rc-input"
+                    value={selectedRecipe?.id ?? ''}
+                    onChange={(e) => {
+                      const next = recipes.find((r) => r.id === e.target.value);
+                      setSelectedEditId(e.target.value);
+                      if (next) setServings(next.servings);
+                      setCopied('idle');
+                    }}
+                  >
+                    {recipes.map((r) => (
+                      <option key={r.id} value={r.id}>
+                        {r.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <div className="rc-field">
+                  Quick presets
+                  <div className="rc-ai-presets">
+                    {AI_EDIT_PRESETS.map((preset) => (
+                      <button key={preset.id} type="button" className="rc-chip" onClick={() => applyPreset(preset.prompt)}>
+                        {preset.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
+
+            <label className="rc-field">
+              {mode === 'edit' ? 'How should the AI change it?' : 'What are you after?'}
+              <textarea
+                className="rc-input"
+                rows={2}
+                placeholder={
+                  mode === 'week'
+                    ? 'High protein, no mushrooms, quick on Tuesday and Thursday'
+                    : mode === 'edit'
+                      ? 'Apply my cook notes, swap butter for olive oil, and boost protein'
+                      : 'A Greek beef bowl with homemade tzatziki'
+                }
+                value={ask}
+                onChange={(e) => setAsk(e.target.value)}
+              />
+            </label>
+
+            {mode === 'week' && (
+              <div className="rc-field">
+                <div className="rc-ai-week">
+                  <h3 className="rc-ai-head">{rangeLabel}</h3>
+                  <input
+                    type="date"
+                    className="rc-input"
+                    aria-label="Start date"
+                    value={startDate}
+                    onChange={(e) => changeStartDate(e.target.value)}
+                    style={{ width: 'auto', height: '32px', padding: '0.2rem 0.5rem', fontSize: '0.85rem' }}
+                  />
+                </div>
+                <div className="rc-chips rc-chips-wrap" role="group" aria-label="Date range">
+                  <button
+                    type="button"
+                    className={`rc-chip${startDate === today ? ' is-active' : ''}`}
+                    aria-pressed={startDate === today}
+                    onClick={() => changeStartDate(today)}
+                  >
+                    Next 7 days
+                  </button>
+                  <button
+                    type="button"
+                    className={`rc-chip${startDate === thisWeek ? ' is-active' : ''}`}
+                    aria-pressed={startDate === thisWeek}
+                    onClick={() => changeStartDate(thisWeek)}
+                  >
+                    This week
+                  </button>
+                  <button
+                    type="button"
+                    className={`rc-chip${startDate === nextWeek ? ' is-active' : ''}`}
+                    aria-pressed={startDate === nextWeek}
+                    onClick={() => changeStartDate(nextWeek)}
+                  >
+                    Next week
+                  </button>
+                </div>
               </div>
+            )}
 
-              {mode === 'edit' && (
+            <div className="rc-ai-steppers">
+              {mode === 'recipes' && (
+                <Stepper label="How many recipes" unit={['recipe', 'recipes']} value={count} min={1} max={10} onChange={setCount} />
+              )}
+              {mode === 'week' && (
                 <>
-                  <label className="rc-toggle">
-                    <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
-                    <span>
-                      Fold in cook notes &amp; log
-                      <small>
-                        {selectedRecipe?.notes?.trim() || selectedRecipe?.cookLog?.some((e) => e.note?.trim())
-                          ? 'Sends your pinned notes and past cook feedback'
-                          : 'No notes on this recipe yet'}
-                      </small>
-                    </span>
-                  </label>
-                  <label className="rc-toggle">
-                    <input type="checkbox" checked={useEquipment} onChange={(e) => setUseEquipment(e.target.checked)} />
-                    <span>
-                      Use only my kitchen gear
-                      <small>
-                        {kitchen.state.equipment.length
-                          ? `${kitchen.state.equipment.length} ${kitchen.state.equipment.length === 1 ? 'tool' : 'tools'} selected`
-                          : 'No kitchen gear selected yet'}
-                      </small>
-                    </span>
-                  </label>
+                  <Stepper label="How many meals" unit={['meal', 'meals']} value={meals} min={1} max={21} onChange={setMeals} />
+                  <Stepper label="How many of them are meal prep" unit={['meal prep', 'meal prep']} value={prep} min={0} max={Math.min(5, meals)} onChange={setPrep} />
                 </>
               )}
+              <Stepper label="Servings" unit={['serving', 'servings']} value={servings} min={1} max={48} onChange={setServings} />
+            </div>
 
-              <label className="rc-toggle">
-                <input type="checkbox" checked={usePantry} onChange={(e) => setUsePantry(e.target.checked)} />
-                <span>
-                  Tell it what’s in my pantry
-                  <small>
-                    {kitchen.state.have.length
-                      ? `${kitchen.state.have.length} ${kitchen.state.have.length === 1 ? 'thing' : 'things'}, so it can use ${kitchen.state.have.length === 1 ? 'it' : 'them'} up`
-                      : 'Nothing marked yet'}
-                  </small>
-                </span>
-              </label>
-
-              {mode !== 'edit' && (
+            {mode === 'edit' && (
+              <>
                 <label className="rc-toggle">
-                  <input type="checkbox" checked={useMine} onChange={(e) => setUseMine(e.target.checked)} />
+                  <input type="checkbox" checked={includeNotes} onChange={(e) => setIncludeNotes(e.target.checked)} />
                   <span>
-                    Tell it the recipes I have
-                    <small>{mode === 'week' ? 'So it mixes them in instead of rewriting them' : 'So it doesn’t write them again'}</small>
-                  </span>
-                </label>
-              )}
-
-              {mode === 'week' && (
-                <label className="rc-toggle">
-                  <input type="checkbox" checked={avoidRecent} onChange={(e) => setAvoidRecent(e.target.checked)} />
-                  <span>
-                    No repeats from the last 2 weeks
+                    Fold in cook notes &amp; log
                     <small>
-                      {recent.length
-                        ? `${recent.length} ${recent.length === 1 ? 'meal' : 'meals'} before ${monthDay(startDate)}, so it plans something else`
-                        : 'Nothing planned or cooked in the 2 weeks before'}
+                      {selectedRecipe?.notes?.trim() || selectedRecipe?.cookLog?.some((e) => e.note?.trim())
+                        ? 'Sends your pinned notes and past cook feedback'
+                        : 'No notes on this recipe yet'}
                     </small>
                   </span>
                 </label>
-              )}
+                <label className="rc-toggle">
+                  <input type="checkbox" checked={useEquipment} onChange={(e) => setUseEquipment(e.target.checked)} />
+                  <span>
+                    Use only my kitchen gear
+                    <small>
+                      {kitchen.state.equipment.length
+                        ? `${kitchen.state.equipment.length} ${kitchen.state.equipment.length === 1 ? 'tool' : 'tools'} selected`
+                        : 'No kitchen gear selected yet'}
+                    </small>
+                  </span>
+                </label>
+              </>
+            )}
 
-              <section className={`rc-ai-step${copied === 'copied' ? ' is-done' : ''}`}>
-                <h3>
-                  <span className="rc-ai-num">{copied === 'copied' ? '✓' : 1}</span> Copy this into your AI
-                </h3>
-                <div className="rc-ai-actions">
-                  <button type="button" className={`btn ${copied === 'copied' ? 'btn-secondary' : 'btn-primary'}`} disabled={!prompt} onClick={copy}>
-                    {copied === 'copied' ? 'Copied' : 'Copy prompt'}
-                  </button>
-                  <button type="button" className="rc-text-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
-                    {showPrompt ? 'Hide the prompt' : 'Read the prompt'}
-                  </button>
-                </div>
-                {copied === 'failed' && <p className="rc-sheet-error">Couldn’t reach the clipboard. It’s selected below, so copy it from there.</p>}
-                {showPrompt && <textarea ref={promptBox} className="rc-input rc-ai-prompt" readOnly rows={7} value={prompt} aria-label="The prompt to copy" />}
-              </section>
+            <label className="rc-toggle">
+              <input type="checkbox" checked={usePantry} onChange={(e) => setUsePantry(e.target.checked)} />
+              <span>
+                Tell it what’s in my pantry
+                <small>
+                  {kitchen.state.have.length
+                    ? `${kitchen.state.have.length} ${kitchen.state.have.length === 1 ? 'thing' : 'things'}, so it can use ${kitchen.state.have.length === 1 ? 'it' : 'them'} up`
+                    : 'Nothing marked yet'}
+                </small>
+              </span>
+            </label>
 
-              <section className="rc-ai-step">
-                <h3>
-                  <span className="rc-ai-num">2</span> Paste what it wrote
-                </h3>
-                <GenerateReply
-                  task={mode === 'week' ? 'meal-plan' : 'recipes'}
-                  prompt={prompt}
-                  disabled={!prompt}
-                  check={replyProblem}
-                  onReply={(text) => {
-                    setReplyText(text);
-                    setError('');
-                    // A good reply goes straight to the same check-over a pasted one gets.
-                    if (!replyProblem(text)) read(text);
-                  }}
-                />
-                <textarea
-                  className="rc-input"
-                  rows={replyText ? 6 : 3}
-                  placeholder="Paste the whole reply here"
-                  aria-label="The AI’s reply"
-                  value={replyText}
-                  onChange={(e) => {
-                    setReplyText(e.target.value);
-                    setError('');
-                  }}
-                />
-              </section>
-            </>
-          )}
-        </div>
+            {mode !== 'edit' && (
+              <label className="rc-toggle">
+                <input type="checkbox" checked={useMine} onChange={(e) => setUseMine(e.target.checked)} />
+                <span>
+                  Tell it the recipes I have
+                  <small>{mode === 'week' ? 'So it mixes them in instead of rewriting them' : 'So it doesn’t write them again'}</small>
+                </span>
+              </label>
+            )}
 
-        <div className={`rc-sheet-actions${editResult ? ' rc-sheet-actions-3' : ''}`}>
-          {editResult ? (
-            <>
-              {canOverwrite && (
-                <button type="button" className="btn btn-primary" disabled={saving} onClick={() => saveEdit(false)}>
-                  {saving ? 'Saving…' : 'Save to recipe'}
+            {mode === 'week' && (
+              <label className="rc-toggle">
+                <input type="checkbox" checked={avoidRecent} onChange={(e) => setAvoidRecent(e.target.checked)} />
+                <span>
+                  No repeats from the last 2 weeks
+                  <small>
+                    {recent.length
+                      ? `${recent.length} ${recent.length === 1 ? 'meal' : 'meals'} before ${monthDay(startDate)}, so it plans something else`
+                      : 'Nothing planned or cooked in the 2 weeks before'}
+                  </small>
+                </span>
+              </label>
+            )}
+
+            <section className={`rc-ai-step${copied === 'copied' ? ' is-done' : ''}`}>
+              <h3>
+                <span className="rc-ai-num">{copied === 'copied' ? '✓' : 1}</span> Copy this into your AI
+              </h3>
+              <div className="rc-ai-actions">
+                <button type="button" className={`btn ${copied === 'copied' ? 'btn-secondary' : 'btn-primary'}`} disabled={!prompt} onClick={copy}>
+                  {copied === 'copied' ? 'Copied' : 'Copy prompt'}
                 </button>
-              )}
-              <button
-                type="button"
-                className="btn btn-secondary"
-                disabled={saving}
-                onClick={() => (onEditDraft ? onEditDraft(editResult.recipe, canOverwrite) : onCheckOne(editResult.recipe))}
-              >
-                Review in editor
-              </button>
-              <button type="button" className={canOverwrite ? 'btn btn-secondary' : 'btn btn-primary'} disabled={saving} onClick={() => saveEdit(true)}>
-                {saving ? 'Saving…' : 'Save as variation'}
-              </button>
-            </>
-          ) : reply ? (
-            <>
-              <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => setReply(null)}>
-                Back
-              </button>
-              <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>
-                {saving ? 'Saving…' : reply.plan.length ? 'Add to my week' : 'Save recipes'}
-              </button>
-            </>
-          ) : (
-            <>
-              <button type="button" className="btn btn-secondary" onClick={onClose}>
-                Cancel
-              </button>
-              <button type="button" className="btn btn-primary" disabled={!replyText.trim()} onClick={() => read()}>
-                Read the reply
-              </button>
-            </>
-          )}
-        </div>
+                <button type="button" className="rc-text-btn" aria-expanded={showPrompt} onClick={() => setShowPrompt((v) => !v)}>
+                  {showPrompt ? 'Hide the prompt' : 'Read the prompt'}
+                </button>
+              </div>
+              {copied === 'failed' && <p className="rc-sheet-error">Couldn’t reach the clipboard. It’s selected below, so copy it from there.</p>}
+              {showPrompt && <textarea ref={promptBox} className="rc-input rc-ai-prompt" readOnly rows={7} value={prompt} aria-label="The prompt to copy" />}
+            </section>
+
+            <section className="rc-ai-step">
+              <h3>
+                <span className="rc-ai-num">2</span> Paste what it wrote
+              </h3>
+              <GenerateReply
+                task={mode === 'week' ? 'meal-plan' : 'recipes'}
+                prompt={prompt}
+                disabled={!prompt}
+                check={replyProblem}
+                onReply={(text) => {
+                  setReplyText(text);
+                  setError('');
+                  // A good reply goes straight to the same check-over a pasted one gets.
+                  if (!replyProblem(text)) read(text);
+                }}
+              />
+              <textarea
+                className="rc-input"
+                rows={replyText ? 6 : 3}
+                placeholder="Paste the whole reply here"
+                aria-label="The AI’s reply"
+                value={replyText}
+                onChange={(e) => {
+                  setReplyText(e.target.value);
+                  setError('');
+                }}
+              />
+            </section>
+          </>
+        )}
       </div>
-    </div>
+
+      <div className={`rc-sheet-actions${editResult ? ' rc-sheet-actions-3' : ''}`}>
+        {editResult ? (
+          <>
+            {canOverwrite && (
+              <button type="button" className="btn btn-primary" disabled={saving} onClick={() => saveEdit(false)}>
+                {saving ? 'Saving…' : 'Save to recipe'}
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              disabled={saving}
+              onClick={() => (onEditDraft ? onEditDraft(editResult.recipe, canOverwrite) : onCheckOne(editResult.recipe))}
+            >
+              Review in editor
+            </button>
+            <button type="button" className={canOverwrite ? 'btn btn-secondary' : 'btn btn-primary'} disabled={saving} onClick={() => saveEdit(true)}>
+              {saving ? 'Saving…' : 'Save as variation'}
+            </button>
+          </>
+        ) : reply ? (
+          <>
+            <button type="button" className="btn btn-secondary" disabled={saving} onClick={() => setReply(null)}>
+              Back
+            </button>
+            <button type="button" className="btn btn-primary" disabled={saving} onClick={save}>
+              {saving ? 'Saving…' : reply.plan.length ? 'Add to my week' : 'Save recipes'}
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className="btn btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={!replyText.trim()} onClick={() => read()}>
+              Read the reply
+            </button>
+          </>
+        )}
+      </div>
+    </RcSheet>
   );
 }

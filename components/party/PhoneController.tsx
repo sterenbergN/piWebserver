@@ -9,6 +9,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import QRCode from 'qrcode';
+import { useSitePopup } from '@/components/SitePopup';
+import Modal from '@/components/ui/Modal';
 import { ShareInviteButton, usePhoneAlerts } from './PhoneExtras';
 import { GameSwitcher } from './GamePicker';
 import { GAME_CATALOG, MODE_PICKER, ROUND_PICKER, gameLabel, gameMode } from '@/lib/party/catalog';
@@ -83,13 +85,14 @@ function JoinQrCode({ roomCode }: { roomCode: string }) {
 /** The strip under the phone's header during a game. Renders nothing in the lobby or mid-race. */
 export function PhoneControlBar({ state, roomCode, secondsLeft, pct, sendAction, sendHostAction }: Props) {
   usePendingControlClaim(roomCode, sendAction);
+  const { confirm, popup } = useSitePopup();
   const pd = state.data;
   const hd = state.publicData || {};
   const isVip = isVipOf(state);
   const isPlaying = state.phase !== 'LOBBY' && state.phase !== 'FINAL_RESULTS';
   const isKartRacing = state.gameType === 'kart-clash' && state.phase === 'RACING' && Boolean(pd?.isRacing);
   const waitingOthers: string[] = (state.waitingOn || []).filter((n: string) => n !== state.me?.name);
-  if (!isPlaying || isKartRacing || (secondsLeft === null && !isVip && waitingOthers.length === 0)) return null;
+  if (!isPlaying || isKartRacing || (secondsLeft === null && !isVip && waitingOthers.length === 0)) return popup;
 
   const game = ALL_GAMES.find((g) => g.id === state.gameType) || ALL_GAMES[0];
   const skipAction = state.gameType === 'kart-clash' && state.phase === 'RACING' ? 'FINISH_KART_RACE' : (state.autoAdvanceAction ?? hd.autoAdvanceAction);
@@ -123,12 +126,15 @@ export function PhoneControlBar({ state, roomCode, secondsLeft, pct, sendAction,
           <button
             type="button"
             className="quit"
-            onClick={() => { if (window.confirm('End this game and send everyone back to the lobby?')) sendHostAction({ type: 'QUIT_GAME' }); }}
+            onClick={async () => {
+              if (await confirm({ title: 'End this game?', message: 'Everyone goes back to the lobby.', confirmLabel: 'End the game', cancelLabel: 'Keep playing', danger: true })) sendHostAction({ type: 'QUIT_GAME' });
+            }}
           >
             ↩ Lobby
           </button>
         </div>
       )}
+      {popup}
     </div>
   );
 }
@@ -159,8 +165,7 @@ function SettingsSheet({ state, sendHostAction, onClose, onCloseRoom }: { state:
 
   if (typeof document === 'undefined') return null;
   return createPortal(
-    <div className="pc-sheet-shade" onClick={onClose}>
-      <div className="pc-sheet" role="dialog" aria-label="Game settings" onClick={(e) => e.stopPropagation()}>
+    <Modal label="Game settings" onClose={onClose} backdrop={{ className: 'pc-sheet-shade' }} panel={{ className: 'pc-sheet' }}>
         <div className="pc-sheet-head">
           <strong>⚙️ Settings</strong>
           <button type="button" className="pc-sheet-close" onClick={onClose} aria-label="Close settings">✕</button>
@@ -230,8 +235,7 @@ function SettingsSheet({ state, sendHostAction, onClose, onCloseRoom }: { state:
             ? <button type="button" className="pc-danger" onClick={onCloseRoom}>🚪 Close room</button>
             : <p className="pc-note">📺 This room runs on the TV: only the TV can close it.</p>}
         </section>
-      </div>
-    </div>,
+    </Modal>,
     document.body,
   );
 }

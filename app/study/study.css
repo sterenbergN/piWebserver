@@ -14,9 +14,9 @@
 .sd-card select, .sd-card input:not([type='checkbox']), .sd-card textarea { width: 100%; min-height: 2.6rem; padding: 0.55rem 0.7rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; }
 .sd-card-head select { width: auto; max-width: 100%; }
 .sd-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.6rem; }
-.sd-warning { margin: 0; font-size: 0.88rem; color: var(--warning); }
+.sd-warning { margin: 0; font-size: 0.88rem; color: var(--warning-text); }
 .sd-outcome { margin: 0; font-size: 0.92rem; font-weight: 600; }
-.sd-danger-link { align-self: flex-start; color: var(--danger); }
+.sd-danger-link { align-self: flex-start; color: var(--danger-text); }
 
 /* The front door */
 .sd-welcome ol { margin: 0; padding-left: 1.3rem; line-height: 1.6; }
@@ -82,7 +82,7 @@
 .sd-preview > .btn { align-self: flex-start; }
 .sd-found { margin: 0; }
 .sd-problems { font-size: 0.88rem; }
-.sd-problems summary { cursor: pointer; color: var(--warning); font-weight: 600; }
+.sd-problems summary { cursor: pointer; color: var(--warning-text); font-weight: 600; }
 .sd-problems ul { margin: 0.4rem 0 0; padding-left: 1.2rem; color: var(--muted); }
 
 .sd-segments { display: flex; flex-wrap: wrap; gap: 0.3rem; padding: 0.25rem; border-radius: 12px; background: var(--input-bg); border: 1px solid var(--surface-border); }
@@ -103,7 +103,7 @@
 .sd-question-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; }
 .sd-count { font-size: 0.82rem; font-weight: 700; letter-spacing: 0.02em; color: var(--muted); overflow-wrap: anywhere; }
 .sd-flag { min-height: 2.2rem; padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--surface-border); background: none; color: var(--muted); font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; }
-.sd-flag.is-on { border-color: var(--warning); color: var(--warning); background: rgba(var(--accent-rgb), 0.08); }
+.sd-flag.is-on { border-color: var(--warning); color: var(--warning-text); background: rgba(var(--accent-rgb), 0.08); }
 .sd-flag.is-static { display: inline-flex; align-items: center; min-height: 0; cursor: default; }
 .sd .dq-md p, .sd .dq-md li, .sd-verdict, .sd-outcome, .sd-found { color: var(--foreground); }
 .sd-stem { font-size: 1.04rem; }
@@ -243,4 +243,4 @@
 /* Answers that give themselves away by length (SeKLiLDa). */
 .sd-even { display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem 0.9rem; border-radius: 12px; border: 1px solid color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 8%, transparent); }
 .sd-even p { margin: 0; font-size: 0.9rem; }
-.sd-giveaway { color: var(--warning); font-weight: 600; }
+.sd-giveaway { color: var(--warning-text); font-weight: 600; }

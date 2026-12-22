@@ -5,8 +5,8 @@
 .rmd-card { padding: 1rem; margin-bottom: 0.75rem; border-radius: 16px; border: 1px solid var(--surface-border); background: var(--surface-glass); }
 .rmd-card h3 { margin: 0 0 0.3rem; font-size: 1rem; }
 .rmd-card p { margin: 0 0 0.6rem; color: var(--muted); font-size: 0.9rem; line-height: 1.5; }
-.rmd-card .rmd-ok { color: var(--success); margin: 0.6rem 0 0; }
-.rmd-card .rmd-error { color: var(--danger); margin: 0.6rem 0 0; }
+.rmd-card .rmd-ok { color: var(--success-text); margin: 0.6rem 0 0; }
+.rmd-card .rmd-error { color: var(--danger-text); margin: 0.6rem 0 0; }
 .rmd-card .rmd-warn { color: var(--foreground); }
 .rmd-center { text-align: center; }
 .rmd-note { color: var(--muted); }

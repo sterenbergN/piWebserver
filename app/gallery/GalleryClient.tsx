@@ -851,7 +851,7 @@ export default function GalleryClient({ initialAlbums, initialIsAdmin }: Gallery
                 </div>
                 <div className="gal-download-actions">
                   <a href={dl.url} download className="btn btn-primary">⬇ Download</a>
-                  <button type="button" onClick={() => handleDeleteDownload(dl.filename)} className="btn btn-secondary" style={{ color: 'var(--danger)' }}>Delete</button>
+                  <button type="button" onClick={() => handleDeleteDownload(dl.filename)} className="btn btn-secondary" style={{ color: 'var(--danger-text)' }}>Delete</button>
                 </div>
               </div>
             ))}
@@ -929,7 +929,7 @@ export default function GalleryClient({ initialAlbums, initialIsAdmin }: Gallery
             <p style={{ fontSize: '0.85rem', margin: '0.25rem 0 0', color: 'var(--accent-light)' }}>The download is now ready under <strong>＋ Manage → Saved downloads</strong>.</p>
           )}
           {downloadProgress.status === 'error' && (
-            <p style={{ color: 'var(--danger)', margin: 0, fontSize: '0.85rem' }}>{downloadProgress.error || 'A problem occurred.'}</p>
+            <p style={{ color: 'var(--danger-text)', margin: 0, fontSize: '0.85rem' }}>{downloadProgress.error || 'A problem occurred.'}</p>
           )}
         </div>,
         document.body

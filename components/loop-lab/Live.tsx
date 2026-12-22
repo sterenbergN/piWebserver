@@ -305,7 +305,7 @@ export default function LivePanel({ proc, exp }: { proc: ProcessDef; exp: Experi
           {mimo && (
             <div style={{
               padding: '0.45rem 0.6rem',
-              background: 'var(--surface)',
+              background: 'var(--card-bg)',
               border: '1px solid var(--surface-border)',
               borderRadius: '6px',
               fontSize: '0.72rem',

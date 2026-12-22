@@ -89,7 +89,7 @@
 .rm-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .rm-pin { position: absolute; top: 50%; right: 0.25rem; transform: translateY(-50%); display: grid; place-items: center; width: 1.5rem; height: 1.5rem; padding: 0; border: none; border-radius: 6px; background: none; color: var(--muted); cursor: pointer; opacity: 0; transition: opacity 0.12s; }
 .rm-door:hover .rm-pin, .rm-pin:focus-visible, .rm-pin.is-on { opacity: 1; }
-.rm-pin.is-on { color: var(--warning); }
+.rm-pin.is-on { color: var(--warning-text); }
 .rm-pin:hover { color: var(--foreground); background: var(--surface-border); }
 @media (hover: none) { .rm-pin { opacity: 0.55; } }
 
@@ -98,7 +98,7 @@
 .rm-form input:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { flex: 1; min-width: 0; width: auto; padding: 0.42rem 0.65rem; font-size: 0.86rem; border-radius: 10px; }
 .rm-form input.rm-code:not([type="checkbox"]):not([type="radio"]):not([type="range"]) { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; letter-spacing: 0.14em; text-align: center; }
 .rm-form .btn { padding: 0.42rem 0.9rem; font-size: 0.85rem; }
-.rm-note { flex-basis: 100%; margin: 0; font-size: 0.78rem; color: var(--success); }
+.rm-note { flex-basis: 100%; margin: 0; font-size: 0.78rem; color: var(--success-text); }
 
 .rm-tips ul { list-style: none; margin: 0; padding: 0 0.25rem; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.82rem; line-height: 1.4; color: var(--muted); }
 .rm-tips b { color: var(--foreground); font-weight: 600; }

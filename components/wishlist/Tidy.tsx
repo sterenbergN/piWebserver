@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { useSitePopup } from '@/components/SitePopup';
 import { formatPrice, type OwnerList, type ReceivedGroup, type ReceivedItem } from '@/lib/wishlist/model';
 import type { TidyDecision, TidyRow } from '@/lib/wishlist/tidy';
 import { Thumb } from './GiverList';
@@ -148,6 +149,7 @@ type View = Omit<ReceivedGroup, 'items'> & { items: (Omit<ReceivedItem, 'image'>
 export function ReceivedSheet({ onClose }: { onClose: () => void }) {
   const [groups, setGroups] = useState<View[] | null>(null);
   const [error, setError] = useState('');
+  const { confirm, prompt, popup } = useSitePopup();
 
   useEffect(() => {
     let live = true;
@@ -162,6 +164,17 @@ export function ReceivedSheet({ onClose }: { onClose: () => void }) {
     try { setGroups((await post<{ groups: View[] }>('/api/wishlist/received', { action })).groups); setError(''); } catch (e) { setError((e as Error).message); }
   }, []);
 
+  const rename = async (g: View) => {
+    const name = await prompt({ title: 'Name this batch', label: 'Name', initial: g.name, maxLength: 60, placeholder: 'e.g. Christmas 2026' });
+    if (name) void act({ type: 'renameGroup', groupId: g.id, name });
+  };
+  const removeGroup = async (g: View) => {
+    if (await confirm({ title: `Delete “${g.name}”?`, message: 'It leaves your history, with everything in it.', confirmLabel: 'Delete', danger: true })) void act({ type: 'removeGroup', groupId: g.id });
+  };
+  const removeItem = async (g: View, it: View['items'][number]) => {
+    if (await confirm({ title: `Remove “${it.title}”?`, message: 'It leaves your history for good.', confirmLabel: 'Remove', danger: true })) void act({ type: 'removeItem', groupId: g.id, itemId: it.id });
+  };
+
   return (
     <Sheet title="📦 Received" onClose={onClose}>
       <div className="wl-form">
@@ -173,8 +186,8 @@ export function ReceivedSheet({ onClose }: { onClose: () => void }) {
             <div className="wl-recv-head">
               <h3>{g.name}</h3>
               <span className="wl-hint">{day(g.at)}</span>
-              <button type="button" className="wl-link" onClick={() => { const n = prompt('Name this batch', g.name); if (n && n.trim()) void act({ type: 'renameGroup', groupId: g.id, name: n }); }}>Rename</button>
-              <button type="button" className="wl-link wl-danger" onClick={() => { if (confirm(`Delete “${g.name}” from your history?`)) void act({ type: 'removeGroup', groupId: g.id }); }}>Delete</button>
+              <button type="button" className="wl-link" onClick={() => void rename(g)}>Rename</button>
+              <button type="button" className="wl-link wl-danger" onClick={() => void removeGroup(g)}>Delete</button>
             </div>
             <ul className="wl-tidy-rows">
               {g.items.map((it) => (
@@ -189,7 +202,7 @@ export function ReceivedSheet({ onClose }: { onClose: () => void }) {
                     </p>
                     <div className="wl-row">
                       <label className="wl-check-inline"><input type="checkbox" checked={it.thanked} onChange={(e) => void act({ type: 'thank', groupId: g.id, itemId: it.id, thanked: e.target.checked })} /> Thank-you sent</label>
-                      <button type="button" className="wl-link wl-danger" onClick={() => { if (confirm(`Remove “${it.title}” from your history?`)) void act({ type: 'removeItem', groupId: g.id, itemId: it.id }); }}>Remove</button>
+                      <button type="button" className="wl-link wl-danger" onClick={() => void removeItem(g, it)}>Remove</button>
                     </div>
                   </div>
                 </li>
@@ -197,6 +210,7 @@ export function ReceivedSheet({ onClose }: { onClose: () => void }) {
             </ul>
           </section>
         ))}
+        {popup}
       </div>
     </Sheet>
   );

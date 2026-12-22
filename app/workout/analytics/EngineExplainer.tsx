@@ -48,9 +48,9 @@ export default function EngineExplainer({ intensityFactor }: { intensityFactor: 
             +1.5% endurance (about one more rep).
          </p>
          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.3rem', fontSize: '0.75rem', textAlign: 'center' }}>
-            <div style={{ background: 'rgba(var(--success-rgb), 0.15)', padding: '0.3rem', borderRadius: '4px', color: 'var(--success)' }}>&gt; 1.05 = Too Easy</div>
-            <div style={{ background: 'var(--surface-border)', padding: '0.3rem', borderRadius: '4px', color: 'var(--warning)' }}>0.95–1.05 = Right</div>
-            <div style={{ background: 'rgba(var(--danger-rgb), 0.15)', padding: '0.3rem', borderRadius: '4px', color: 'var(--danger)' }}>&lt; 0.95 = Too Hard</div>
+            <div style={{ background: 'rgba(var(--success-rgb), 0.15)', padding: '0.3rem', borderRadius: '4px', color: 'var(--success-text)' }}>&gt; 1.05 = Too Easy</div>
+            <div style={{ background: 'var(--surface-border)', padding: '0.3rem', borderRadius: '4px', color: 'var(--warning-text)' }}>0.95–1.05 = Right</div>
+            <div style={{ background: 'rgba(var(--danger-rgb), 0.15)', padding: '0.3rem', borderRadius: '4px', color: 'var(--danger-text)' }}>&lt; 0.95 = Too Hard</div>
          </div>
 
          <h5 style={{ margin: '0.75rem 0 0.3rem 0', color: 'var(--foreground)' }}>5. Picking the Next Workout</h5>

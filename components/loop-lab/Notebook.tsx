@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useToast } from '@/components/ui/toast';
 import { describeController } from '@/lib/loop-lab/controllers';
 import { getProcess } from '@/lib/loop-lab/processes';
 import { NOTEBOOK_LIMIT, cleanNotebook, serializeEntry, type Experiment, type NotebookEntry } from '@/lib/loop-lab/setup';
@@ -90,6 +91,11 @@ export function NotebookPanel({ notebook, onLoad, onCompare }: {
   const { mode, entries, error } = notebook;
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState({ name: '', note: '' });
+  const toast = useToast();
+  const remove = (e: NotebookEntry) => {
+    void notebook.remove(e.id);
+    toast.show(`Deleted “${e.name}”.`, { action: { label: 'Undo', run: () => void notebook.add(e) } });
+  };
   return (
     <div>
       <p className="ll-small" style={{ marginTop: 0 }}>
@@ -98,7 +104,7 @@ export function NotebookPanel({ notebook, onLoad, onCompare }: {
         {mode === 'error' && 'Couldn’t reach the server; showing what this browser has.'}
         {mode === 'loading' && 'Loading…'}
       </p>
-      {error && <p className="ll-small" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p className="ll-small" style={{ color: 'var(--danger-text)' }}>{error}</p>}
       {!entries.length && mode !== 'loading' && <div className="ll-empty">Nothing saved yet. Run the tests, then “Save to notebook” keeps the setup and its scorecard.</div>}
       {entries.map((e) => {
         const proc = getProcess(e.experiment.process);
@@ -131,7 +137,7 @@ export function NotebookPanel({ notebook, onLoad, onCompare }: {
                   <button className="ll-btn is-small is-primary" onClick={() => onLoad(e.experiment)}>Load</button>
                   <button className="ll-btn is-small" onClick={() => onCompare(e)}>Compare</button>
                   <button className="ll-btn is-small" onClick={() => { setDraft({ name: e.name, note: e.note }); setEditing(e.id); }}>Edit</button>
-                  <button className="ll-btn is-small" onClick={() => { if (confirm(`Delete “${e.name}”?`)) notebook.remove(e.id); }}>Delete</button>
+                  <button className="ll-btn is-small" onClick={() => remove(e)}>Delete</button>
                 </div>
               </>
             )}

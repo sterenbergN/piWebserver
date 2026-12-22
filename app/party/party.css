@@ -292,7 +292,8 @@
 .party-root input.party-input.code-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
 .party-input.code-input {
   font-family: var(--party-font-display);
-  font-size: 2.5rem;
+  --field-size: 2.5rem;
+  font-size: var(--field-size);
   font-weight: 900;
   text-align: center;
   letter-spacing: 0.3em;

@@ -1,5 +1,6 @@
 /* Arctic palette: cool blue-grays with one icy blue accent, flat surfaces.
-   --accent fills controls (white text on it); --accent-light is for accent text and links. */
+   --accent fills controls (white text on it); --accent-light is for accent text and links.
+   --danger, --success and --warning are fills, borders and icons; as text use their -text ones. */
 
 /* ── Dark Mode (default) ── */
 :root, [data-theme="dark"] {
@@ -29,6 +30,10 @@
   --success-rgb: 163, 190, 140;
   --success-light: #b8cfa4;
   --warning: #e09c85;
+  /* The same three as text: bright enough to read on every surface here (tests/contrast.test.ts). */
+  --danger-text: #ec949b;
+  --success-text: #a3be8c;
+  --warning-text: #e09c85;
   --info: #81a1c1;
   /* Inter is self-hosted through next/font (app/layout.tsx). */
   --font-sans: var(--font-inter, 'Inter'), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
@@ -36,6 +41,12 @@
      order, stepped separately for dark and light and checked for colorblind separation. */
   --habit-1: #3987e5; --habit-2: #d95926; --habit-3: #199e70; --habit-4: #c98500;
   --habit-5: #d55181; --habit-6: #008300; --habit-7: #9085e9; --habit-8: #e66767;
+
+  /* Sizes for shared parts (components/ui) and new work. */
+  --radius-s: 8px; --radius-m: 12px; --radius-l: 16px; --radius-xl: 20px; --radius-pill: 999px;
+  --text-xs: 0.75rem; --text-s: 0.85rem; --text-m: 0.95rem; --text-l: 1.15rem; --text-xl: 1.5rem;
+  /* What covers what: the dock and header, then sheets, then messages, then popups that need an answer. */
+  --z-dock: 90; --z-nav: 100; --z-sheet: 1000; --z-toast: 1500; --z-popup: 2000;
 }
 
 /* ── Light Mode ── */
@@ -63,6 +74,9 @@
   --success-rgb: 74, 122, 58;
   --success-light: #3f6b30;
   --warning: #b0562c;
+  --danger-text: #b23a46;
+  --success-text: #3f6b30;
+  --warning-text: #9c4a24;
   --info: #3b6ea5;
   --habit-1: #2a78d6; --habit-2: #eb6834; --habit-3: #1baf7a; --habit-4: #eda100;
   --habit-5: #e87ba4; --habit-6: #008300; --habit-7: #6250d6; --habit-8: #e34948;
@@ -221,7 +235,7 @@ a:hover { color: var(--accent-light); }
 .signin-card h2 { margin: 0; font-size: 1.35rem; }
 .signin-sub, .signin-foot { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.45; }
 .signin-foot { text-align: center; }
-.signin-error { margin: 0; font-size: 0.85rem; color: var(--danger); }
+.signin-error { margin: 0; font-size: 0.85rem; color: var(--danger-text); }
 .signin-card .btn { width: 100%; }
 
 /* ── Forms ── */
@@ -236,6 +250,16 @@ input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, 
   border-radius: 8px;
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+/* iPhones zoom the whole page into any field under 16px when it's tapped, and stay zoomed. So on
+   touch screens no field is smaller, whatever its own class says. One that's larger on purpose also
+   sets --field-size (inline sizes over 1rem are left alone). Text boxes on a Notes page are drawn to
+   the page's scale. */
+@media (pointer: coarse) {
+  :root :is(input, select, textarea):not([type="checkbox"], [type="radio"], [type="range"], .nt-text-edit, [style*="font-size: 1."], [style*="font-size:1."]) {
+    font-size: max(16px, var(--field-size, 16px)) !important;
+  }
 }
 
 /* Dropdowns: draw our own chevron instead of the platform's menu button, which Safari on
@@ -354,11 +378,15 @@ input:focus, textarea:focus, select:focus {
    pinned to (and clipped by) this element. */
 .animate-fade-in { animation: fadeIn 0.5s cubic-bezier(0.16, 1, 0.3, 1) backwards; }
 
+/* An open sheet or popup takes focus itself, so keys and screen readers start there. It isn't
+   something you act on, so no ring. */
+[role="dialog"][tabindex="-1"]:focus, .site-popup-card:focus { outline: none; }
+
 /* Popups */
 .site-popup-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 2000;
+  z-index: var(--z-popup);
   background: rgba(0, 0, 0, 0.55);
   backdrop-filter: blur(4px);
   -webkit-backdrop-filter: blur(4px);
@@ -375,6 +403,9 @@ input:focus, textarea:focus, select:focus {
   border: 1px solid var(--surface-border);
   border-radius: 16px;
   padding: 1.5rem;
+  /* A long message on a small screen scrolls inside the card. */
+  max-height: 100%;
+  overflow-y: auto;
   box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
 }
 
@@ -397,6 +428,8 @@ input:focus, textarea:focus, select:focus {
   flex-wrap: wrap;
 }
 
+.site-popup-field { display: flex; flex-direction: column; gap: 0.35rem; margin-bottom: 1.2rem; font-size: 0.9rem; color: var(--muted); }
+
 .site-popup-danger {
   border: none;
   background: #b23a46;
@@ -418,6 +451,12 @@ input:focus, textarea:focus, select:focus {
 /* Hidden on screen, still read by screen readers (e.g. labels for placeholder-only inputs). */
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 main { min-height: calc(100vh - 120px); }
+main:focus { outline: none; }
+
+/* The first Tab on a page: past the header and menus to what the page is about. */
+.skip-link { position: fixed; top: 0.5rem; left: 0.5rem; z-index: var(--z-popup); padding: 0.7rem 1rem; border-radius: var(--radius-s); background: var(--primary-bg); color: var(--primary-fg); font-weight: 600; transform: translateY(-200%); }
+.skip-link:focus { transform: none; color: var(--primary-fg); }
+@media print { .skip-link { display: none; } }
 
 /* ── Markdown body ── */
 .markdown-body h1, .markdown-body h2, .markdown-body h3 { color: var(--foreground); -webkit-text-fill-color: var(--foreground); margin: 1.5rem 0 0.75rem; }

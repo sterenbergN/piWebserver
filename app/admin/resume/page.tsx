@@ -27,7 +27,7 @@ function RowControls({ index, count, onMove, onDelete, name }: { index: number; 
     <div style={{ display: 'flex', gap: '0.35rem', flexShrink: 0 }}>
       <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.55rem' }} disabled={index === 0} onClick={() => onMove(index - 1)} aria-label={`Move ${name} up`}>↑</button>
       <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.55rem' }} disabled={index === count - 1} onClick={() => onMove(index + 1)} aria-label={`Move ${name} down`}>↓</button>
-      <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.55rem', color: 'var(--danger)' }} onClick={onDelete} aria-label={`Delete ${name}`}>✕</button>
+      <button type="button" className="btn btn-secondary" style={{ padding: '0.3rem 0.55rem', color: 'var(--danger-text)' }} onClick={onDelete} aria-label={`Delete ${name}`}>✕</button>
     </div>
   );
 }
@@ -116,7 +116,7 @@ export default function ResumeEditor() {
           <h1 style={{ margin: '0.25rem 0 0', fontSize: '1.8rem' }}>Resume & Home Page</h1>
           <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.9rem' }}>
             Edit it like a resume — the home page and the printable <Link href="/resume" target="_blank" style={{ color: 'var(--accent-light)' }}>/resume</Link> update when you save.
-            {dirty && <strong style={{ color: 'var(--warning)' }}> • Unsaved changes</strong>}
+            {dirty && <strong style={{ color: 'var(--warning-text)' }}> • Unsaved changes</strong>}
             {!dirty && resume.profile.updatedAt && <span> · Last saved {new Date(resume.profile.updatedAt).toLocaleString()}</span>}
           </p>
         </div>

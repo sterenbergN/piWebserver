@@ -1,9 +1,12 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import type { BluffFact, PromptLists, PromptsData, SpyfallLocation, TriviaQuestion, WavelengthSpectrum } from '@/lib/party/prompts';
 import { buildImportPrompt, checkImport, clampCount, describeExisting, IMPORT_COUNT, parseImport } from '@/lib/party/import-prompt';
 import GenerateReply from '@/components/ai/GenerateReply';
+import { useSitePopup } from '@/components/SitePopup';
+import Modal from '@/components/ui/Modal';
+import { useToast } from '@/components/ui/toast';
 
 type GameKey = keyof PromptLists;
 type TextKey = 'quipClash' | 'theFaker' | 'bracketBattles' | 'herdMentality' | 'emojiTelephone' | 'clueCrewWords';
@@ -39,9 +42,9 @@ export default function AdminPage() {
   const [activePack, setActivePack] = useState('classic');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
-  const [toast, setToast] = useState('');
   const [unauthorized, setUnauthorized] = useState(false);
-  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const toast = useToast();
+  const { confirm, popup } = useSitePopup();
 
   // Bulk Import state
   const [showImport, setShowImport] = useState<GameKey | null>(null);
@@ -75,10 +78,17 @@ export default function AdminPage() {
     setDirty(true);
   };
   const deletePack = () => {
-    if (!pack || !window.confirm(`Delete the "${pack.name}" pack and all its prompts?`)) return;
-    setPrompts(p => ({ ...p, packs: (p.packs || []).filter(pk => pk.id !== activePack) }));
+    if (!pack) return;
+    const at = (prompts.packs || []).findIndex(pk => pk.id === pack.id);
+    setPrompts(p => ({ ...p, packs: (p.packs || []).filter(pk => pk.id !== pack.id) }));
     setActivePack('classic');
     setDirty(true);
+    const putBack = () => {
+      setPrompts(p => (p.packs?.some(pk => pk.id === pack.id) ? p : { ...p, packs: [...(p.packs || []).slice(0, at), pack, ...(p.packs || []).slice(at)] }));
+      setActivePack(pack.id);
+      setDirty(true);
+    };
+    toast.show(`Deleted the “${pack.name}” pack. Save All makes it stick.`, { action: { label: 'Undo', run: putBack } });
   };
   const totalEntries = (d: PromptsData) => [d, ...(d.packs || [])]
     .reduce((n, l) => n + ALL_KEYS.reduce((m, k) => m + (l[k]?.length || 0), 0), 0);
@@ -109,12 +119,6 @@ export default function AdminPage() {
     }).catch(() => setUnauthorized(true));
   }, []);
 
-  const showToast = (msg: string) => {
-    setToast(msg);
-    if (toastTimer.current) clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(''), 2500);
-  };
-
   const handleSave = async () => {
     setSaving(true);
     try {
@@ -128,12 +132,16 @@ export default function AdminPage() {
       // Pack ids can be normalized on save; fall back to Classic if ours changed.
       if (!data.prompts.packs?.some((pk: { id: string }) => pk.id === activePack)) setActivePack('classic');
       setDirty(false);
-      showToast(before > after ? `✅ Saved — removed ${before - after} blank/duplicate entr${before - after === 1 ? 'y' : 'ies'}` : '✅ All changes saved!');
+      toast.show(before > after ? `✅ Saved — removed ${before - after} blank/duplicate entr${before - after === 1 ? 'y' : 'ies'}` : '✅ All changes saved!');
     } catch (err) {
-      showToast(`⚠️ ${err instanceof Error ? err.message : 'Save failed'}`);
+      toast.show(`⚠️ ${err instanceof Error ? err.message : 'Save failed'}`);
     } finally {
       setSaving(false);
     }
+  };
+
+  const leave = async () => {
+    if (!dirty || await confirm({ title: 'Leave without saving?', message: 'Your changes since the last save are lost.', confirmLabel: 'Leave', cancelLabel: 'Stay', danger: true })) router.push('/party');
   };
 
   const openImport = (k: GameKey) => {
@@ -148,7 +156,7 @@ export default function AdminPage() {
     edit(p => ({ ...p, [showImport]: importMode === 'merge' ? [...(p[showImport] as unknown[]), ...items] : items }));
     setShowImport(null);
     setImportText('');
-    showToast(`📦 Added ${items.length} entr${items.length === 1 ? 'y' : 'ies'}. Remember to save.`);
+    toast.show(`📦 Added ${items.length} entr${items.length === 1 ? 'y' : 'ies'}. Remember to save.`);
   };
 
   const aiPrompt = showImport ? buildImportPrompt(showImport, {
@@ -194,15 +202,14 @@ export default function AdminPage() {
 
   return (
     <div className="party-root" style={{ minHeight: '100vh', background: 'var(--party-bg)', position: 'relative' }}>
-      {toast && <div className="admin-toast">{toast}</div>}
+      {popup}
 
       {/* IMPORT MODAL */}
       {showImport && (
-        <div className="admin-modal-overlay">
-          <div className="admin-modal">
+        <Modal label={`Bulk import: ${LabelMap[showImport]}`} onClose={() => setShowImport(null)} backdrop={{ className: 'admin-modal-overlay' }} panel={{ className: 'admin-modal' }}>
             <div className="admin-modal-header">
               <h2 className="admin-modal-title">Bulk Import - {LabelMap[showImport]}</h2>
-              <button className="admin-modal-close" onClick={() => setShowImport(null)}>✕</button>
+              <button className="admin-modal-close" aria-label="Close" onClick={() => setShowImport(null)}>✕</button>
             </div>
             <div className="admin-modal-body">
               <div className="mb-4 text-sm text-muted">{IMPORT_FORMAT[showImport] || 'Format: One prompt per line.'}</div>
@@ -253,8 +260,7 @@ export default function AdminPage() {
               <button className="party-btn party-btn-outline" style={{width:'auto'}} onClick={() => setShowImport(null)}>Cancel</button>
               <button className="party-btn party-btn-primary" style={{width:'auto'}} disabled={!readyCount} onClick={handleImport}>Import</button>
             </div>
-          </div>
-        </div>
+        </Modal>
       )}
 
       <div className="admin-page party-content">
@@ -264,7 +270,7 @@ export default function AdminPage() {
             <p>Add, edit, or remove prompts and tasks for your games.{dirty && <strong style={{ color: 'var(--party-yellow)' }}> • Unsaved changes</strong>}</p>
           </div>
           <div className="admin-header-actions">
-            <button onClick={() => { if (!dirty || window.confirm('Leave without saving your changes?')) router.push('/party'); }} className="party-btn party-btn-outline party-btn-inline">← Back to Party</button>
+            <button onClick={() => void leave()} className="party-btn party-btn-outline party-btn-inline">← Back to Party</button>
             <button onClick={handleSave} disabled={saving} className="party-btn party-btn-green party-btn-inline">{saving ? '⏳ Saving...' : '💾 Save All'}</button>
           </div>
         </div>

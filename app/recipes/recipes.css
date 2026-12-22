@@ -408,7 +408,7 @@ button.rc-pill-label { cursor: pointer; }
   cursor: pointer;
 }
 .rc-menu button:hover { background: var(--surface-hover); }
-.rc-menu .is-danger { color: var(--danger); }
+.rc-menu .is-danger { color: var(--danger-text); }
 
 .rc-head {
   display: flex;
@@ -1316,7 +1316,7 @@ button.rc-pill-label { cursor: pointer; }
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.rc-card-line.is-ready { color: var(--success); font-weight: 600; }
+.rc-card-line.is-ready { color: var(--success-text); font-weight: 600; }
 .rc-card-foot { padding-right: 0.25rem; min-height: var(--rc-line); font-size: 0.78rem; }
 
 /* The front of the box. */
@@ -1496,7 +1496,7 @@ button.rc-pill-label { cursor: pointer; }
   font-size: 1.7rem;
   cursor: pointer;
 }
-.rc-rate button.is-on { color: var(--warning); }
+.rc-rate button.is-on { color: var(--warning-text); }
 
 /* ── Week: a planner ── */
 .rc-week-nav {
@@ -1919,7 +1919,7 @@ span.rc-source-chip { cursor: default; }
   transform: translateY(-50%);
   cursor: pointer;
 }
-.rc-ing-stock.is-short { color: var(--warning); font-weight: 600; }
+.rc-ing-stock.is-short { color: var(--warning-text); font-weight: 600; }
 
 /* ── Equipment ── */
 .rc-gear {
@@ -2034,13 +2034,14 @@ span.rc-source-chip { cursor: default; }
 }
 .rc-jar small { color: var(--muted); font-size: 0.72rem; }
 .rc-jar.is-low { border-color: var(--warning); }
-.rc-jar.is-low small { color: var(--warning); }
+.rc-jar.is-low small { color: var(--warning-text); }
 .rc-jar.is-gone { border-style: dashed; opacity: 0.75; }
 .rc-jar:active { box-shadow: var(--rc-well); transform: translateY(1px); }
 
 .rc-pantry-foot { display: flex; justify-content: center; margin-top: 1rem; }
 .rc-pantry-foot .rc-paper-btn { padding: 0 1.1rem; }
 .rc-pantry-sheet { gap: 0.6rem; }
+.rc-sheet > form:only-child { display: contents; }
 .rc-pantry-forget { align-self: center; }
 .rc-recent-cooks { list-style: none; padding-bottom: 0.4rem; }
 .rc-recent-cooks li { display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; font-size: 0.9rem; }
@@ -2199,7 +2200,7 @@ span.rc-source-chip { cursor: default; }
 }
 
 .rc-chores-status.is-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* ── Ratings, Cook Notes & History ── */
@@ -2346,7 +2347,7 @@ button.rc-rate-badge.is-unrated:hover {
   cursor: pointer;
 }
 .rc-rate-stars button.is-on {
-  color: var(--warning);
+  color: var(--warning-text);
 }
 .rc-rate-stars button.is-half {
   color: color-mix(in srgb, var(--warning) 55%, var(--surface-border));
@@ -2653,7 +2654,7 @@ button.rc-rate-badge.is-unrated:hover {
   align-items: center;
   gap: 0.45rem;
   font-size: 0.82rem;
-  color: var(--success);
+  color: var(--success-text);
   font-weight: 600;
 }
 
@@ -2757,7 +2758,7 @@ button.rc-rate-badge.is-unrated:hover {
 .rc-gear li.is-missing {
   border-style: dashed;
   border-color: color-mix(in srgb, var(--warning) 60%, var(--surface-border));
-  color: var(--warning);
+  color: var(--warning-text);
 }
 .rc-gear-chip {
   padding: 0;

@@ -92,7 +92,7 @@ export default function CustomFoodForm({ barcode, initialName = '', onSaved, onB
           </label>
         ))}
       </div>
-      {mismatch && <p className="workout-hint" style={{ color: 'var(--warning)' }}>Those macros add up to about {Math.round(macros)} kcal. Check the numbers are all per serving.</p>}
+      {mismatch && <p className="workout-hint" style={{ color: 'var(--warning-text)' }}>Those macros add up to about {Math.round(macros)} kcal. Check the numbers are all per serving.</p>}
       <p className="workout-hint">With a serving size, you can also log it by weight.</p>
       {error && <p className="workout-error">{error}</p>}
       <button type="submit" className="workout-btn-primary" disabled={busy || !name.trim() || kcal === undefined}>{busy ? 'Saving…' : 'Save food'}</button>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import RcSheet from './RcSheet';
 
 type InstallPrompt = Event & { prompt: () => Promise<void> };
 
@@ -51,32 +52,30 @@ export default function HomeScreenNote() {
       </button>
 
       {showSteps && (
-        <div className="rc-sheet-backdrop" onClick={() => setShowSteps(false)}>
-          <div className="rc-sheet" role="dialog" aria-modal="true" aria-label="Add to your home screen" onClick={(e) => e.stopPropagation()}>
-            <div className="rc-sheet-head">
-              <h2>Add to your home screen</h2>
-              <button type="button" className="rc-icon-btn" onClick={() => setShowSteps(false)} aria-label="Close">
-                ×
-              </button>
-            </div>
-            <ol className="rc-home-steps">
-              {ios ? (
-                <>
-                  <li>Tap <strong>Share</strong> in the browser’s toolbar.</li>
-                  <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
-                  <li>Tap <strong>Add</strong>.</li>
-                </>
-              ) : (
-                <>
-                  <li>Open the browser’s menu, usually <strong>⋮</strong> in a corner.</li>
-                  <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
-                  <li>Tap <strong>Add</strong> or <strong>Install</strong>.</li>
-                </>
-              )}
-            </ol>
-            <p className="rc-meta">It opens straight to your recipes, full screen, as its own app. Your saved recipes and list still open with no signal at the store.</p>
+        <RcSheet label="Add to your home screen" onClose={() => setShowSteps(false)}>
+          <div className="rc-sheet-head">
+            <h2>Add to your home screen</h2>
+            <button type="button" className="rc-icon-btn" onClick={() => setShowSteps(false)} aria-label="Close">
+              ×
+            </button>
           </div>
-        </div>
+          <ol className="rc-home-steps">
+            {ios ? (
+              <>
+                <li>Tap <strong>Share</strong> in the browser’s toolbar.</li>
+                <li>Scroll down and tap <strong>Add to Home Screen</strong>.</li>
+                <li>Tap <strong>Add</strong>.</li>
+              </>
+            ) : (
+              <>
+                <li>Open the browser’s menu, usually <strong>⋮</strong> in a corner.</li>
+                <li>Tap <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li>
+                <li>Tap <strong>Add</strong> or <strong>Install</strong>.</li>
+              </>
+            )}
+          </ol>
+          <p className="rc-meta">It opens straight to your recipes, full screen, as its own app. Your saved recipes and list still open with no signal at the store.</p>
+        </RcSheet>
       )}
     </>
   );

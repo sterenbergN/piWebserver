@@ -106,7 +106,7 @@ export default function ChainGame() {
       )}
       {(hud.status === 'cleared' || hud.status === 'failed') && (
         <Overlay dim={0.55}>
-          <h2 style={{ margin: 0, color: hud.status === 'cleared' ? 'var(--success)' : 'var(--danger)' }}>{hud.status === 'cleared' ? `Level ${hud.level} cleared!` : 'Not quite'}</h2>
+          <h2 style={{ margin: 0, color: hud.status === 'cleared' ? 'var(--success-text)' : 'var(--danger-text)' }}>{hud.status === 'cleared' ? `Level ${hud.level} cleared!` : 'Not quite'}</h2>
           <p style={{ margin: 0 }}>Popped {hud.popped} of {dotCount(hud.level)} (needed {needed(hud.level)}){hud.status === 'failed' ? ` · ${hud.lives} ${hud.lives === 1 ? 'chance' : 'chances'} left` : ''}</p>
           <button className="btn btn-primary" onClick={next} autoFocus>{hud.status === 'cleared' ? `On to level ${hud.level + 1}` : 'Try again'}</button>
         </Overlay>

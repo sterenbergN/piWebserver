@@ -1,24 +1,15 @@
 'use client';
 
-import { useEffect, useId, useRef, type ReactNode, type RefObject } from 'react';
+import { useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { lowerKey } from '@/lib/keys';
-import { nextSheetFit, type SheetFit } from '@/lib/tickets/sheet-fit';
+import { useSheet } from '@/components/ui/useSheet';
 
 /** A sheet over the page: a bottom sheet on phones, a centred panel on wider screens. */
 export function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
+  const overlay = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (lowerKey(e) === 'escape') onClose(); };
-    window.addEventListener('keydown', onKey);
-    const { overflow } = document.body.style;
-    document.body.style.overflow = 'hidden';
-    panel.current?.focus();
-    return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = overflow; };
-  }, [onClose]);
-  const overlay = useRef<HTMLDivElement>(null);
-  useVisibleViewport(overlay);
+  useSheet({ overlay, panel, onClose });
   return createPortal(
     <div ref={overlay} className="cf-overlay" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
       <div ref={panel} tabIndex={-1} className={`cf-sheet${wide ? ' is-wide' : ''}`} role="dialog" aria-modal="true" aria-labelledby={titleId}>
@@ -32,37 +23,6 @@ export function Sheet({ title, onClose, children, footer, wide }: { title: strin
     </div>,
     document.body,
   );
-}
-
-/**
- * On iPhone the keyboard shrinks the visual viewport but not the layout one, so a sheet pinned
- * to the bottom of the screen ended up behind the keyboard. This sizes the overlay to what is
- * visible, and brings the focused field into view only when that space changes size (never on
- * iOS's own caret-following scrolls, which froze typing when the two fought).
- */
-export function useVisibleViewport(overlay: RefObject<HTMLDivElement | null>) {
-  useEffect(() => {
-    const vv = window.visualViewport;
-    const el = overlay.current;
-    if (!vv || !el) return;
-    let last: SheetFit | null = null;
-    let frame = 0;
-    const apply = () => {
-      frame = 0;
-      const next = nextSheetFit(last, vv.height, vv.offsetTop);
-      if (!next) return;
-      last = next.fit;
-      el.style.height = `${next.fit.height}px`;
-      el.style.transform = `translateY(${next.fit.offset}px)`;
-      const active = document.activeElement;
-      if (next.reveal && active instanceof HTMLElement && el.contains(active) && /^(TEXTAREA|INPUT|SELECT)$/.test(active.tagName)) active.scrollIntoView({ block: 'nearest' });
-    };
-    const fit = () => { if (!frame) frame = requestAnimationFrame(apply); };
-    apply();
-    vv.addEventListener('resize', fit);
-    vv.addEventListener('scroll', fit);
-    return () => { cancelAnimationFrame(frame); vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit); };
-  }, [overlay]);
 }
 
 /** Five stars in half steps. Tapping the left half of a star gives the half. */

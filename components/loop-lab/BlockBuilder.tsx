@@ -3,6 +3,7 @@
 import { lowerKey } from '@/lib/keys';
 import { useState, useMemo, useCallback, useRef, useEffect } from 'react';
 import Link from 'next/link';
+import { useToast } from '@/components/ui/toast';
 import Chart, { fmt, type Series } from '@/components/loop-lab/Chart';
 import { Tex } from '@/components/daily/MathText';
 import {
@@ -472,6 +473,7 @@ export default function BlockBuilder() {
   const [savedMode, setSavedMode] = useState<SavedMode>('loading');
   const savedModeRef = useRef<SavedMode>('loading');
   const [notice, setNotice] = useState('');
+  const toast = useToast();
   const writeDevice = useCallback((list: SavedDiagram[]) => {
     try {
       window.localStorage.setItem(SAVED_KEY, JSON.stringify(list));
@@ -606,8 +608,8 @@ export default function BlockBuilder() {
     setNotice(`Opened “${e.name}”. Undo goes back to what was here.`);
   };
   const deleteSaved = (e: SavedDiagram) => {
-    if (!window.confirm(`Delete the saved diagram “${e.name}”? This can’t be undone.`)) return;
     dropSaved(e.id);
+    toast.show(`Deleted “${e.name}”.`, { action: { label: 'Undo', run: () => keepSaved(e) } });
   };
   useEffect(() => {
     if (!restored) return;
@@ -947,7 +949,7 @@ export default function BlockBuilder() {
             <button
               onClick={() => setPinnedResult(null)}
               className="ll-btn is-small"
-              style={{ background: 'rgba(239, 68, 68, 0.15)', borderColor: 'rgba(239, 68, 68, 0.4)', color: 'var(--danger)' }}
+              style={{ background: 'rgba(239, 68, 68, 0.15)', borderColor: 'rgba(239, 68, 68, 0.4)', color: 'var(--danger-text)' }}
               title="Clear pinned reference trace"
             >
               ✕ Clear Pin
@@ -1045,7 +1047,7 @@ export default function BlockBuilder() {
         </p>
       )}
       {simResult.algebraicLoops.map((ring, i) => (
-        <p key={i} className="ll-small" role="status" style={{ margin: '0 0 0.75rem', color: ring.solved ? undefined : 'var(--danger)' }}>
+        <p key={i} className="ll-small" role="status" style={{ margin: '0 0 0.75rem', color: ring.solved ? undefined : 'var(--danger-text)' }}>
           <strong>{ring.solved ? 'Solved at every instant:' : 'No answer:'}</strong>{' '}
           {ring.blocks.join(' → ')} feed back into {ring.blocks.length === 1 ? 'itself' : 'each other'} with nothing that takes time in between.
           {ring.solved
@@ -1147,7 +1149,7 @@ export default function BlockBuilder() {
               fontWeight: 600,
               borderColor: connectingFrom ? 'var(--warning)' : undefined,
               background: connectingFrom ? 'rgba(245, 158, 11, 0.15)' : undefined,
-              color: connectingFrom ? 'var(--warning)' : undefined,
+              color: connectingFrom ? 'var(--warning-text)' : undefined,
             }}
             title={connectingFrom ? 'Cancel wire creation (Esc)' : selectedBlockId ? 'Start a wire from the selected block\'s output' : 'Select a block first, or click any block\'s output ● to start a wire'}
           >
@@ -1201,15 +1203,15 @@ export default function BlockBuilder() {
           {/* Clear Canvas */}
           <button
             onClick={() => {
-              if (confirm('Clear the diagram canvas?')) {
-                setModel({ id: 'custom-diagram', name: 'Custom Diagram', description: 'Empty canvas diagram', duration: 60, dt: 0.1, nodes: [], wires: [] }, { step: true });
-                setSelectedBlockId(null);
-                setSelectedWireId(null);
-                setConnectingFrom(null);
-              }
+              const before = modelRef.current;
+              setModel({ id: 'custom-diagram', name: 'Custom Diagram', description: 'Empty canvas diagram', duration: 60, dt: 0.1, nodes: [], wires: [] }, { step: true });
+              setSelectedBlockId(null);
+              setSelectedWireId(null);
+              setConnectingFrom(null);
+              if (before.nodes.length) toast.show('Cleared the canvas.', { action: { label: 'Undo', run: () => setModel(before, { step: true }) } });
             }}
             className="ll-btn is-small"
-            style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.3)', fontSize: '0.78rem' }}
+            style={{ color: 'var(--danger-text)', borderColor: 'rgba(239, 68, 68, 0.3)', fontSize: '0.78rem' }}
             title="Clear all blocks and wires"
           >
             Clear
@@ -1362,7 +1364,7 @@ export default function BlockBuilder() {
               borderRadius: '8px',
               background: 'rgba(245, 158, 11, 0.15)',
               border: '1px solid rgba(245, 158, 11, 0.4)',
-              color: 'var(--warning)',
+              color: 'var(--warning-text)',
               fontSize: '0.82rem',
               fontWeight: 600,
               display: 'flex',
@@ -1373,7 +1375,7 @@ export default function BlockBuilder() {
             <span>Wiring active: Click any destination input port ● (left side of target block) to complete connection.</span>
             <button
               onClick={() => setConnectingFrom(null)}
-              style={{ background: 'none', border: 'none', color: 'var(--warning)', cursor: 'pointer', fontWeight: 700 }}
+              style={{ background: 'none', border: 'none', color: 'var(--warning-text)', cursor: 'pointer', fontWeight: 700 }}
             >
               Cancel (Esc)
             </button>
@@ -1920,7 +1922,7 @@ export default function BlockBuilder() {
                                 {m.channel !== 1 ? (
                                   <span className="ll-muted" title="Read on the process value (ch2) only">—</span>
                                 ) : m.overshootPct > 0 ? (
-                                  <span style={{ color: m.overshootPct > 25 ? 'var(--danger)' : 'var(--warning)', fontWeight: 600 }}>
+                                  <span style={{ color: m.overshootPct > 25 ? 'var(--danger-text)' : 'var(--warning-text)', fontWeight: 600 }}>
                                     {m.overshootPct}%
                                   </span>
                                 ) : (
@@ -1992,7 +1994,7 @@ export default function BlockBuilder() {
                   <button
                     onClick={deleteSelectedBlock}
                     className="ll-btn is-small"
-                    style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                    style={{ color: 'var(--danger-text)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
                     title="Delete block (Del)"
                   >
                     🗑️
@@ -2160,7 +2162,7 @@ export default function BlockBuilder() {
                             <button
                               onClick={() => setModel((prev) => ({ ...prev, wires: prev.wires.filter((wire) => wire.id !== w.id) }))}
                               className="ll-btn is-small"
-                              style={{ color: 'var(--danger)', minHeight: '20px', padding: '0 0.35rem', fontSize: '0.7rem' }}
+                              style={{ color: 'var(--danger-text)', minHeight: '20px', padding: '0 0.35rem', fontSize: '0.7rem' }}
                               title="Disconnect wire"
                             >
                               ✕
@@ -2190,7 +2192,7 @@ export default function BlockBuilder() {
                             <button
                               onClick={() => setModel((prev) => ({ ...prev, wires: prev.wires.filter((wire) => wire.id !== w.id) }))}
                               className="ll-btn is-small"
-                              style={{ color: 'var(--danger)', minHeight: '20px', padding: '0 0.35rem', fontSize: '0.7rem' }}
+                              style={{ color: 'var(--danger-text)', minHeight: '20px', padding: '0 0.35rem', fontSize: '0.7rem' }}
                               title="Disconnect wire"
                             >
                               ✕
@@ -2209,7 +2211,7 @@ export default function BlockBuilder() {
                 className="ll-btn is-small"
                 style={{
                   width: '100%',
-                  color: 'var(--danger)',
+                  color: 'var(--danger-text)',
                   borderColor: 'rgba(239, 68, 68, 0.4)',
                   justifyContent: 'center',
                   fontWeight: 650,
@@ -2230,7 +2232,7 @@ export default function BlockBuilder() {
                     setSelectedWireId(null);
                   }}
                   className="ll-btn is-small"
-                  style={{ color: 'var(--danger)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
+                  style={{ color: 'var(--danger-text)', borderColor: 'rgba(239, 68, 68, 0.4)' }}
                 >
                   Delete Wire
                 </button>
@@ -2288,7 +2290,7 @@ export default function BlockBuilder() {
               >
                 <div>
                   <span style={{ color: 'var(--muted)' }}>Loop State:</span>
-                  <div style={{ fontWeight: 650, color: simResult.summary.loopClosed ? 'var(--success)' : 'var(--warning)' }}>
+                  <div style={{ fontWeight: 650, color: simResult.summary.loopClosed ? 'var(--success-text)' : 'var(--warning-text)' }}>
                     {simResult.summary.loopClosed ? 'Closed (Feedback)' : 'Open Loop'}
                   </div>
                 </div>

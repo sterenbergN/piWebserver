@@ -11,7 +11,7 @@
 .sd-filter { display: flex; justify-content: flex-end; }
 .sd-filter select { min-height: 2.4rem; padding: 0.35rem 0.6rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; }
 .sd-rename { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
-.sd-rename input { flex: 1 1 14rem; min-height: 2.6rem; padding: 0.45rem 0.7rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; font-size: 1.2rem; font-weight: 700; }
+.sd-rename input { flex: 1 1 14rem; min-height: 2.6rem; padding: 0.45rem 0.7rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--input-bg); color: var(--foreground); font: inherit; --field-size: 1.2rem; font-size: var(--field-size); font-weight: 700; }
 
 /* Difficulty */
 .sd-fields label.sd-difficulty { gap: 0.2rem; }

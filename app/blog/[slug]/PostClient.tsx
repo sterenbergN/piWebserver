@@ -219,7 +219,7 @@ export default function PostClient({ slug, initialMarkdown, initialPost, isAdmin
                 <input type="file" accept="image/*" disabled={photoProgress !== null} onChange={(e) => setNewPhoto(e.target.files?.[0] || null)} aria-label="Photo (max 25 MB)" />
                 <input value={newPhotoText} onChange={(e) => setNewPhotoText(e.target.value)} placeholder="What's in the photo… (optional)" aria-label="Photo description" disabled={photoProgress !== null} />
                 {photoProgress !== null && <ProgressBar value={photoProgress} label={photoProgress >= 100 ? 'Saving on the Pi…' : 'Uploading…'} detail={`${photoProgress}%`} />}
-                {photoError && <p role="alert" style={{ color: 'var(--danger)', margin: 0, fontSize: '0.9rem' }}>{photoError}</p>}
+                {photoError && <p role="alert" style={{ color: 'var(--danger-text)', margin: 0, fontSize: '0.9rem' }}>{photoError}</p>}
                 <div style={{ display: 'flex', gap: '0.5rem' }}>
                   <button className="btn btn-primary" onClick={handleAddPhoto} disabled={!newPhoto || photoProgress !== null}>{photoProgress !== null ? 'Uploading…' : 'Add photo'}</button>
                   <button className="btn btn-secondary" onClick={() => { setAddingPhoto(false); setPhotoError(''); }} disabled={photoProgress !== null}>Cancel</button>

@@ -31,11 +31,11 @@
 .cf-grow { flex: 1; }
 .cf-sub { color: var(--muted); font-size: 0.85rem; margin: 0; }
 .cf-sub.is-center { text-align: center; }
-.cf-error { color: var(--danger); font-size: 0.88rem; margin: 0; }
-.cf-banner { margin: 0; padding: 0.55rem 0.8rem; border-radius: 10px; background: rgba(var(--danger-rgb), 0.12); color: var(--danger); font-size: 0.9rem; font-weight: 600; }
+.cf-error { color: var(--danger-text); font-size: 0.88rem; margin: 0; }
+.cf-banner { margin: 0; padding: 0.55rem 0.8rem; border-radius: 10px; background: rgba(var(--danger-rgb), 0.12); color: var(--danger-text); font-size: 0.9rem; font-weight: 600; }
 .cf-link { background: none; border: 0; padding: 0; color: var(--cf-accent); font: inherit; font-size: 0.88rem; font-weight: 600; cursor: pointer; text-decoration: underline; text-underline-offset: 2px; }
 .cf-link:hover { color: var(--cf-accent-hover); }
-.cf-link.cf-danger { color: var(--danger); }
+.cf-link.cf-danger { color: var(--danger-text); }
 .btn.cf-btn-sm { padding: 0.42rem 0.85rem; font-size: 0.87rem; border-radius: 9px; }
 
 /* The page's primary buttons wear the crema accent. */
@@ -62,6 +62,7 @@
   background: var(--card-bg); border: 1px solid var(--surface-border); overflow-x: auto; scrollbar-width: none;
 }
 .cf-tabs::-webkit-scrollbar { display: none; }
+.cf-tab-panel { display: contents; }
 .cf-tabs button {
   flex: 1 0 auto; border: 0; background: none; color: var(--muted); font-weight: 600; font-size: 0.92rem; padding: 0.55rem 0.9rem;
   border-radius: 10px; cursor: pointer; white-space: nowrap; transition: background 0.15s, color 0.15s;
@@ -420,7 +421,7 @@
 .cf-range-pair .cf-num { flex: 1 1 5.5rem; min-width: 0; }
 .cf-range-pair select { flex: 1 1 8rem; }
 .cf-range { width: 100%; margin-top: 0.4rem; accent-color: var(--cf-accent); }
-.cf-warn { margin: 0; padding: 0.45rem 0.7rem; border-radius: 10px; font-size: 0.88rem; color: var(--warning); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.cf-warn { margin: 0; padding: 0.45rem 0.7rem; border-radius: 10px; font-size: 0.88rem; color: var(--warning-text); background: color-mix(in srgb, var(--warning) 12%, transparent); }
 .cf-chip-tag { font-size: 0.72rem; color: var(--muted); margin-left: 0.2rem; }
 .cf-timer-top { display: flex; align-items: center; gap: 0.8rem; flex-wrap: wrap; width: 100%; }
 .cf-pours { list-style: none; margin: 0; padding: 0; width: 100%; display: grid; gap: 0.35rem; }
@@ -456,7 +457,7 @@
 .cf-guide-now { display: flex; flex-direction: column; align-items: center; gap: 0.2rem; text-align: center; }
 .cf-guide-now strong { font-size: 1.5rem; }
 .cf-guide-now small { color: var(--muted); font-variant-numeric: tabular-nums; }
-.cf-guide-now small.is-late { color: var(--warning); }
+.cf-guide-now small.is-late { color: var(--warning-text); }
 .cf-guide-actions { display: grid; grid-template-columns: 1.4fr 1fr; gap: 0.6rem; }
 .cf-brew-pours { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cf-brew-pours b { color: var(--foreground); font-weight: 600; }

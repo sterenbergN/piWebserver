@@ -112,7 +112,7 @@
   text-decoration: none;
 }
 .adm-icon-btn:hover { background: var(--surface-hover); }
-.adm-icon-btn.is-danger { color: var(--danger); }
+.adm-icon-btn.is-danger { color: var(--danger-text); }
 .adm-icon-btn:disabled { opacity: 0.45; cursor: default; }
 .adm-small-btn { padding: 0.35rem 0.8rem; font-size: 0.82rem; min-height: 36px; }
 
@@ -132,27 +132,27 @@
 .adm-chess-bar > span { display: block; height: 100%; background: var(--accent); }
 .adm-chess-count { font-family: ui-monospace, monospace; white-space: nowrap; }
 .adm-chess-count em { font-family: inherit; font-style: normal; color: var(--accent-light); }
-.adm-chess-bucket.is-thin .adm-chess-count { color: var(--warning); }
+.adm-chess-bucket.is-thin .adm-chess-count { color: var(--warning-text); }
 .adm-chess-used { display: flex; flex-direction: column; gap: 2px; font-size: 0.82rem; overflow-x: auto; }
 .adm-chess-used-row { display: grid; align-items: center; gap: 0.6rem; padding: 0.2rem 0.4rem; border-radius: 6px; min-width: max-content; }
 .adm-chess-used-row.is-head { color: var(--muted); font-size: 0.72rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
 .adm-chess-used-row:not(.is-head):nth-child(even) { background: var(--card-bg); }
 .adm-chess-used-cell { display: grid; grid-template-columns: 3.5rem auto; align-items: center; gap: 0.45rem; font-family: ui-monospace, monospace; white-space: nowrap; color: var(--muted); }
-.adm-chess-used-cell.is-warn { color: var(--warning); }
-.adm-chess-used-cell.is-low { color: var(--danger); font-weight: 700; }
+.adm-chess-used-cell.is-warn { color: var(--warning-text); }
+.adm-chess-used-cell.is-low { color: var(--danger-text); font-weight: 700; }
 .adm-chess-used-cell.is-warn .adm-chess-bar > span { background: var(--warning); }
 .adm-chess-used-cell.is-low .adm-chess-bar > span { background: var(--danger); }
 
 /* Notices */
 .adm-notice { padding: 0.7rem 0.9rem; border-radius: 10px; font-size: 0.9rem; margin-bottom: 1rem; border: 1px solid; }
 .adm-notice.is-success { color: var(--success-light); border-color: rgba(var(--success-rgb), 0.6); background: rgba(var(--success-rgb), 0.08); }
-.adm-notice.is-error { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); }
+.adm-notice.is-error { color: var(--danger-text); border-color: rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); }
 .adm-notice.is-info { color: var(--foreground); border-color: rgba(var(--accent-rgb), 0.5); background: rgba(var(--accent-rgb), 0.08); }
 
 .adm-badge { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.65rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid; }
 .adm-badge.is-good { color: var(--success-light); border-color: rgba(var(--success-rgb), 0.5); background: rgba(var(--success-rgb), 0.1); }
 .adm-badge.is-new { color: var(--primary-fg); border-color: var(--primary-bg); background: var(--primary-bg); }
-.adm-badge.is-warn { color: var(--warning); border-color: var(--warning); background: rgba(237, 137, 54, 0.1); }
+.adm-badge.is-warn { color: var(--warning-text); border-color: var(--warning); background: rgba(237, 137, 54, 0.1); }
 
 /* Update steps */
 .adm-steps { display: flex; gap: 0.35rem; margin-top: 0.75rem; }
@@ -197,7 +197,7 @@
 .adm-usage-row.is-item .adm-usage-track { height: 6px; }
 .adm-usage-where { margin: 0 0 0.35rem 2rem; font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
 .adm-usage-scan { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; font-size: 0.82rem; }
-.adm-usage-error { color: var(--danger); }
+.adm-usage-error { color: var(--danger-text); }
 .adm-link-btn { padding: 0; border: none; background: none; color: var(--accent-light); font: inherit; text-decoration: underline; cursor: pointer; }
 /* Drive folders: a name, then its path and a tip on their own lines. */
 .adm-usage-row.is-item .adm-usage-name { white-space: normal; }

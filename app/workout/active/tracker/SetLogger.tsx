@@ -66,7 +66,7 @@ export default function SetLogger(props: SetLoggerProps) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.3rem', marginBottom: compact ? '0.6rem' : '0.75rem' }}>
             {sets.map((set, i) => (
               <button key={set.timestamp ?? i} type="button" className="tracker-set-row animate-fade-in" aria-label={`Edit set ${i + 1}`} onClick={() => props.onEditSet(i)}>
-                <strong style={{ color: 'var(--accent)' }}>Set {i + 1}</strong>
+                <strong style={{ color: 'var(--accent-light)' }}>Set {i + 1}</strong>
                 <span>{set.weight} lbs × {set.reps}{typeof set.rir === 'number' ? ` • RIR ${rirLabel(set.rir)}` : ''}</span>
                 <span aria-hidden style={{ color: 'var(--muted)', fontSize: '0.8rem' }}>✏️</span>
               </button>
@@ -131,7 +131,7 @@ export default function SetLogger(props: SetLoggerProps) {
       </div>
 
       {props.plates && props.plates.plates === null && (
-        <p className="animate-fade-in" style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.85rem', color: 'var(--warning)' }}>
+        <p className="animate-fade-in" style={{ textAlign: 'center', marginTop: '1.5rem', fontSize: '0.85rem', color: 'var(--warning-text)' }}>
           {weight} lbs can&apos;t be loaded exactly with this station&apos;s plates.
         </p>
       )}

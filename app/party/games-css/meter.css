@@ -122,7 +122,7 @@
 .mm-phone-say { font-size: 1.05rem; font-weight: 700; min-height: 1.5em; }
 .mm-phone-hint { font-size: 0.9rem; font-weight: 700; color: var(--party-text-muted); }
 .mm-phone-form { display: flex; flex-direction: column; gap: 0.7rem; }
-.mm-phone-input.party-input { font-size: 1.15rem; padding: 0.95rem; text-align: center; }
+.mm-phone-input.party-input { --field-size: 1.15rem; font-size: var(--field-size); padding: 0.95rem; text-align: center; }
 .mm-phone-error { color: var(--party-red); font-weight: 800; }
 
 .mm-meter.small { --edge: 26px; --tall: 74px; border-radius: 18px; padding: 12px 0 6px; }

@@ -9,9 +9,9 @@ import type { useRestTimer } from './hooks';
 
 // Performance score colour: green = too easy, yellow = about right, red = struggled.
 function scoreColor(score: number) {
-  if (score > 1.05) return 'var(--success)';
-  if (score >= 0.95) return 'var(--warning)';
-  return 'var(--danger)';
+  if (score > 1.05) return 'var(--success-text)';
+  if (score >= 0.95) return 'var(--warning-text)';
+  return 'var(--danger-text)';
 }
 
 type LiftCardProps = {
@@ -53,7 +53,7 @@ export default function LiftCard(props: LiftCardProps) {
 
   return (
     <div className={`tracker-summary-card${compact ? ' compact' : ''}`} style={{ textAlign: 'center', marginBottom: compact ? '0.6rem' : '1rem' }}>
-      <p style={{ color: 'var(--accent)', textTransform: 'uppercase', fontWeight: 700, fontSize: compact ? '0.72rem' : '0.8rem', letterSpacing: compact ? '1px' : '2px', margin: '0 0 0.35rem 0' }}>
+      <p style={{ color: 'var(--accent-light)', textTransform: 'uppercase', fontWeight: 700, fontSize: compact ? '0.72rem' : '0.8rem', letterSpacing: compact ? '1px' : '2px', margin: '0 0 0.35rem 0' }}>
         {canEdit ? (
           <button type="button" className="tracker-station-link" title="Edit this equipment's weights and lifts" onClick={() => onEdit('station')}>
             {lift.station?.name || 'Equipment'} <span aria-hidden>⚙️</span>
@@ -68,7 +68,7 @@ export default function LiftCard(props: LiftCardProps) {
         {canEdit && <button type="button" className="tracker-title-edit" aria-label={`Edit ${lift.name}`} title="Edit lift details" onClick={() => onEdit('lift')}>✏️</button>}
       </h1>
       {plateau && (
-        <p style={{ fontSize: '0.75rem', color: 'var(--warning)', margin: '0 0 0.4rem' }}>
+        <p style={{ fontSize: '0.75rem', color: 'var(--warning-text)', margin: '0 0 0.4rem' }}>
           ⚠️ Plateau: no new best in 3 sessions. Try fewer reps at a heavier weight, or{' '}
           <button className="workout-text-btn" style={{ fontSize: '0.75rem', textDecoration: 'underline' }} onClick={props.onSwap}>swap to a variation</button>.
         </p>
@@ -90,7 +90,7 @@ export default function LiftCard(props: LiftCardProps) {
       {partner && (
         <div className="tracker-superset">
           <div style={{ minWidth: 0, textAlign: 'left' }}>
-            <div style={{ fontSize: '0.65rem', color: 'var(--accent)', textTransform: 'uppercase', letterSpacing: '1px' }}>Superset partner</div>
+            <div style={{ fontSize: '0.65rem', color: 'var(--accent-light)', textTransform: 'uppercase', letterSpacing: '1px' }}>Superset partner</div>
             <div style={{ fontWeight: 700, fontSize: compact ? '0.82rem' : '0.92rem' }}>{partner.name}</div>
             <div style={{ fontSize: '0.72rem', color: 'var(--muted)' }}>
               {partner.logged}/{partner.target} set{partner.target === 1 ? '' : 's'} logged{partner.upNext ? ' • up next after this set' : ''}
@@ -119,7 +119,7 @@ export default function LiftCard(props: LiftCardProps) {
 
       {showDetails && (
         <div className="tracker-details animate-fade-in">
-          {suggestion?.reason && <div style={{ color: 'var(--accent)' }}>💡 {suggestion.reason}</div>}
+          {suggestion?.reason && <div style={{ color: 'var(--accent-light)' }}>💡 {suggestion.reason}</div>}
           {props.calibrationNote && <div>{props.calibrationNote}</div>}
           {historic && (
             <div>Best last time: <strong>{historic.prevWeight} lbs × {historic.prevReps}</strong> ({historic.prevSets} set{historic.prevSets === 1 ? '' : 's'}) · est. 1RM <strong>{historic.est1RM} lbs</strong></div>
@@ -133,7 +133,7 @@ export default function LiftCard(props: LiftCardProps) {
           {showBreakdown && breakdown && (
             <div style={{ padding: '0.5rem', background: 'var(--input-bg)', borderRadius: '8px' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.3rem 1rem' }}>
-                <div>Overload: <strong style={{ color: breakdown.overloadRatio >= 1 ? 'var(--success)' : 'var(--danger)' }}>{((breakdown.overloadRatio - 1) * 100).toFixed(1)}%</strong></div>
+                <div>Overload: <strong style={{ color: breakdown.overloadRatio >= 1 ? 'var(--success-text)' : 'var(--danger-text)' }}>{((breakdown.overloadRatio - 1) * 100).toFixed(1)}%</strong></div>
                 <div>e1RM: <strong>{Math.round(breakdown.e1RM)} lbs</strong></div>
                 <div>Load: <strong>{Math.round(breakdown.totalLoad).toLocaleString()}</strong></div>
                 <div>Candidates: <strong>{suggestion?.candidates || 0}</strong></div>

@@ -5,6 +5,7 @@ import { useState } from 'react';
 import HouseholdPanel from '@/components/chores/HouseholdPanel';
 import type { useSitePopup } from '@/components/SitePopup';
 import type { Kitchen } from './useKitchen';
+import RcSheet from './RcSheet';
 
 const names = (list: string[]) => new Intl.ListFormat('en').format(list);
 
@@ -50,29 +51,27 @@ export default function HouseholdSheet({
   if (!household) return null;
 
   return (
-    <div className="rc-sheet-backdrop" onClick={onClose}>
-      <div className="rc-sheet rc-household-sheet" role="dialog" aria-modal="true" aria-label="Your household" onClick={(e) => e.stopPropagation()}>
-        <div className="rc-sheet-head">
-          <h2>Your household</h2>
-          <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
-            ×
-          </button>
-        </div>
-        <p className="rc-meta">Everyone in it sees the same meal plan, grocery list and chores, and can change them from their own phone.</p>
-        <p className="rc-meta"><Link href="/household">Manage household</Link></p>
-        {error && <p className="rc-sheet-error" role="alert">{error}</p>}
-        <HouseholdPanel
-          members={household.members}
-          me={household.me}
-          invite={household.invite}
-          confirm={confirm}
-          op={async (op, code) => {
-            const problem = await householdOp(op, code);
-            setError(problem ?? '');
-            return !problem;
-          }}
-        />
+    <RcSheet label="Your household" className="rc-household-sheet" onClose={onClose}>
+      <div className="rc-sheet-head">
+        <h2>Your household</h2>
+        <button type="button" className="rc-icon-btn" onClick={onClose} aria-label="Close">
+          ×
+        </button>
       </div>
-    </div>
+      <p className="rc-meta">Everyone in it sees the same meal plan, grocery list and chores, and can change them from their own phone.</p>
+      <p className="rc-meta"><Link href="/household">Manage household</Link></p>
+      {error && <p className="rc-sheet-error" role="alert">{error}</p>}
+      <HouseholdPanel
+        members={household.members}
+        me={household.me}
+        invite={household.invite}
+        confirm={confirm}
+        op={async (op, code) => {
+          const problem = await householdOp(op, code);
+          setError(problem ?? '');
+          return !problem;
+        }}
+      />
+    </RcSheet>
   );
 }

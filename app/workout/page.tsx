@@ -381,7 +381,7 @@ export default function WorkoutDashboard() {
             value={loginPassword} 
             onChange={e => setLoginPassword(e.target.value)} 
           />
-          {loginError && <p style={{ color: 'var(--danger)', fontSize: '0.85rem', marginBottom: '1rem', textAlign: 'center' }}>{loginError}</p>}
+          {loginError && <p style={{ color: 'var(--danger-text)', fontSize: '0.85rem', marginBottom: '1rem', textAlign: 'center' }}>{loginError}</p>}
           <button type="submit" className="workout-btn-primary">Enter</button>
         </form>
         <button 
@@ -527,7 +527,7 @@ export default function WorkoutDashboard() {
                 boxShadow: '0 4px 15px rgba(0,0,0,0.3)' 
              }}>
                 <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem' }} onClick={() => setShowProfileEditor(!showProfileEditor)}>✏️ Edit Profile</button>
-                <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem', color: 'var(--danger)' }} onClick={signOut}>🚪 Logout</button>
+                <button className="btn btn-secondary" style={{ width: '100%', textAlign: 'left', background: 'var(--background)', border: 'none', padding: '0.5rem', color: 'var(--danger-text)' }} onClick={signOut}>🚪 Logout</button>
              </div>
           )}
 
@@ -572,12 +572,15 @@ export default function WorkoutDashboard() {
       {!isDemo && user && <CoachHomeCard history={history} health={homeHealth} user={user} />}
       {!isDemo && user && <FoodHomeCard />}
 
-      <div className="workout-tile" style={{ cursor: 'pointer', transition: 'all 0.3s ease', marginTop: '1rem' }} onClick={() => setExpandAnalytics(!expandAnalytics)}>
+      <div className="workout-tile" style={{ marginTop: '1rem' }}>
+        <div className="xp-summary">
         <div className="workout-flex-between">
-          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>Experience Profile</h3>
+          <h3 style={{ margin: 0, fontSize: '1.1rem' }}>
+            <button type="button" className="xp-toggle" aria-expanded={expandAnalytics} onClick={() => setExpandAnalytics(!expandAnalytics)}>Experience Profile</button>
+          </h3>
           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
              <span className="experience-badge" title={`Experience score ${rankScore.toFixed(2)}`}>{rankSymbol} {rankName}</span>
-             <span style={{ fontSize: '0.8rem', opacity: 0.5 }}>{expandAnalytics ? '▲' : '▼'}</span>
+             <span aria-hidden style={{ fontSize: '0.8rem', opacity: 0.5 }}>{expandAnalytics ? '▲' : '▼'}</span>
           </div>
         </div>
 
@@ -589,6 +592,7 @@ export default function WorkoutDashboard() {
           <p className="workout-hint" style={{ margin: '0.35rem 0 0' }}>Score {rankScore.toFixed(1)} · {levelProgress.remaining.toFixed(1)} to {levelProgress.next}</p>
         )}
         {!expandAnalytics && <p className="workout-hint" style={{ margin: '0.35rem 0 0' }}>Tap to see what each level means for your training</p>}
+        </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', marginTop: '1rem' }}>
           {[
@@ -618,13 +622,11 @@ export default function WorkoutDashboard() {
                     </div>
                  </div>
               </div>
-              <div onClick={(e) => e.stopPropagation()}>
-                <ExperienceLevels current={rankName as ExperienceResult['level']} score={rankScore} breakdown={rankBreakdown} />
-              </div>
+              <ExperienceLevels current={rankName as ExperienceResult['level']} score={rankScore} breakdown={rankBreakdown} />
               <button 
                 className="btn btn-secondary" 
                 style={{ width: '100%', marginTop: '1rem', fontSize: '0.8rem', borderRadius: '8px' }}
-                onClick={(e) => { e.stopPropagation(); window.location.href = '/workout/analytics'; }}
+                onClick={() => { window.location.href = '/workout/analytics'; }}
               >
                 View Deep Dive Charts ↗
               </button>
@@ -676,7 +678,7 @@ export default function WorkoutDashboard() {
                    </button>
                    <button 
                      className="btn btn-secondary" 
-                     style={{ flex: 1, padding: '0.85rem', borderRadius: '12px', color: 'var(--danger)', borderColor: 'rgba(var(--danger-rgb), 0.3)' }}
+                     style={{ flex: 1, padding: '0.85rem', borderRadius: '12px', color: 'var(--danger-text)', borderColor: 'rgba(var(--danger-rgb), 0.3)' }}
                      onClick={async () => {
                        const ok = await confirm({ title: 'Discard workout', message: `Discard this workout? Its ${totalSets} logged set${totalSets === 1 ? '' : 's'} will be lost.`, confirmLabel: 'Discard', danger: true });
                        if (!ok) return;
@@ -875,7 +877,7 @@ export default function WorkoutDashboard() {
                   onChange={(e) => setJoinCode(e.target.value.toUpperCase().replace(/[^A-Z]/g, '').slice(0, 3))}
                   placeholder="KLF"
                 />
-                {joinError && <p style={{ color: 'var(--danger)', fontSize: '0.8rem', margin: '0.4rem 0 0' }}>{joinError}</p>}
+                {joinError && <p style={{ color: 'var(--danger-text)', fontSize: '0.8rem', margin: '0.4rem 0 0' }}>{joinError}</p>}
                 <button
                   className="workout-btn-primary"
                   style={{ marginTop: '0.6rem' }}
@@ -929,7 +931,7 @@ export default function WorkoutDashboard() {
                   <div style={{ height: 8, borderRadius: 4, background: 'var(--surface-border)', overflow: 'hidden' }} role="meter" aria-valuemin={0} aria-valuemax={weeklySetTarget} aria-valuenow={sets} aria-label={`${muscle} sets this week`}>
                     <div style={{ width: `${Math.min(100, (sets / weeklySetTarget) * 100)}%`, height: '100%', borderRadius: 4, background: done ? 'var(--success)' : 'var(--accent)' }} />
                   </div>
-                  <span style={{ textAlign: 'right', color: done ? 'var(--success)' : 'var(--muted)' }}>{Number.isInteger(sets) ? sets : sets.toFixed(1)}/{weeklySetTarget}{done ? ' ✓' : ''}</span>
+                  <span style={{ textAlign: 'right', color: done ? 'var(--success-text)' : 'var(--muted)' }}>{Number.isInteger(sets) ? sets : sets.toFixed(1)}/{weeklySetTarget}{done ? ' ✓' : ''}</span>
                 </div>
               );
             })}

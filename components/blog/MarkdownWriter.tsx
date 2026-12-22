@@ -3,6 +3,8 @@
 import { lowerKey } from '@/lib/keys';
 import { useCallback, useMemo, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import Markdown from 'react-markdown';
+import { useToast } from '@/components/ui/toast';
+import Tabs, { TabPanel } from '@/components/ui/Tabs';
 import { applyFormat, type FormatAction } from '@/lib/blog/markdown-format';
 import { BLOG_REHYPE_PLUGINS, BLOG_REMARK_PLUGINS, fenceDisplayMath } from './markdown-plugins';
 import 'katex/dist/katex.min.css';
@@ -51,6 +53,7 @@ export default function MarkdownWriter({ markdown, setMarkdown, title, setTitle,
   cadProjects?: CadProject[];
 }) {
   const [view, setView] = useState<'write' | 'preview'>('write');
+  const toast = useToast();
   const [dropping, setDropping] = useState(false);
   const textRef = useRef<HTMLTextAreaElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
@@ -135,7 +138,10 @@ export default function MarkdownWriter({ markdown, setMarkdown, title, setTitle,
   const importMarkdown = async (file: File | undefined) => {
     if (!file) return;
     let text = (await file.text()).replace(/\r\n/g, '\n');
-    if (markdown.trim() && !window.confirm(`Replace the text with “${file.name}”?`)) return;
+    if (markdown.trim()) {
+      const before = { markdown, title };
+      toast.show(`Replaced the text with “${file.name}”.`, { action: { label: 'Undo', run: () => { setMarkdown(before.markdown); setTitle(before.title); } } });
+    }
     const heading = text.match(/^\s*#\s+(.+)\n+/);
     if (heading && !title.trim()) {
       setTitle(heading[1].trim());
@@ -159,13 +165,10 @@ export default function MarkdownWriter({ markdown, setMarkdown, title, setTitle,
 
   return (
     <>
-      <div className="pe-tabs" role="tablist" aria-label="Editor view">
-        <button role="tab" aria-selected={view === 'write'} onClick={() => setView('write')}>Write</button>
-        <button role="tab" aria-selected={view === 'preview'} onClick={() => setView('preview')}>Preview</button>
-      </div>
+      <Tabs id="pe" className="pe-tabs" label="Editor view" value={view} onChange={setView} tabs={[{ id: 'write', label: 'Write' }, { id: 'preview', label: 'Preview' }]} />
 
       <div className={`pe-panes is-${view}`}>
-        <div className="pe-write">
+        <TabPanel id="pe" tab="write" className="pe-write">
           <div className="pe-toolbar" role="toolbar" aria-label="Formatting">
             {TOOLS.map((t) => (
               <button key={t.action} type="button" title={t.title} aria-label={t.title} onMouseDown={(e) => e.preventDefault()} onClick={() => format(t.action)}>{t.label}</button>
@@ -227,10 +230,10 @@ export default function MarkdownWriter({ markdown, setMarkdown, title, setTitle,
           <div className="pe-foot">
             {words} words · {Math.max(1, Math.round(words / 220))} min read · Ctrl+S saves · Caption a photo: <code>![alt](link &quot;Caption&quot;)</code>
           </div>
-        </div>
-        <div className="glass-panel markdown-body post-body pe-preview">
+        </TabPanel>
+        <TabPanel id="pe" tab="preview" className="glass-panel markdown-body post-body pe-preview">
           {markdown.trim() ? <PostMarkdown markdown={markdown} cadProjects={cadProjects} cadPreview={cadPreview} /> : <p className="pe-muted">Nothing to preview yet.</p>}
-        </div>
+        </TabPanel>
       </div>
     </>
   );

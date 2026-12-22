@@ -19,7 +19,7 @@ function Delta({ now, before, unit = '' }: { now: number; before: number; unit?:
   if (diff === 0) return <span className="workout-hint">same as before</span>;
   const up = diff > 0;
   return (
-    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: up ? 'var(--success)' : 'var(--muted)' }}>
+    <span style={{ fontSize: '0.75rem', fontWeight: 700, color: up ? 'var(--success-text)' : 'var(--muted)' }}>
       {up ? '▲' : '▼'} {fmt(Math.abs(diff))}{unit} vs last
     </span>
   );
@@ -217,7 +217,7 @@ export default function ReportPage() {
           <div className="workout-grid-2" style={{ gap: '0.6rem', marginBottom: '1rem' }}>
             <div className="workout-tile" style={{ padding: '0.85rem', marginBottom: 0 }}>
               <div className="workout-hint" style={{ fontSize: '0.65rem', textTransform: 'uppercase' }}>Lifts up</div>
-              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--success)' }}>▲ {month.improved}</div>
+              <div style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--success-text)' }}>▲ {month.improved}</div>
             </div>
             <div className="workout-tile" style={{ padding: '0.85rem', marginBottom: 0 }}>
               <div className="workout-hint" style={{ fontSize: '0.65rem', textTransform: 'uppercase' }}>Workouts</div>
@@ -236,7 +236,7 @@ export default function ReportPage() {
                 </div>
                 <div style={{ textAlign: 'right', minWidth: '4.5rem' }}>
                   <strong>{l.best?.e1rm}</strong>
-                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: l.change === null ? 'var(--muted)' : l.change > 0 ? 'var(--success)' : l.change < 0 ? 'var(--danger)' : 'var(--muted)' }}>
+                  <div style={{ fontSize: '0.75rem', fontWeight: 700, color: l.change === null ? 'var(--muted)' : l.change > 0 ? 'var(--success-text)' : l.change < 0 ? 'var(--danger-text)' : 'var(--muted)' }}>
                     {l.change === null ? 'new' : `${l.change > 0 ? '▲' : l.change < 0 ? '▼' : '='} ${Math.abs(l.change)}%`}
                   </div>
                 </div>

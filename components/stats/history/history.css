@@ -11,7 +11,7 @@
 .sh-note { padding: 0.7rem 0.9rem; border-radius: 10px; border: 1px solid var(--surface-border); background: var(--card-bg); font-size: 0.85rem; color: var(--muted); }
 .sh-h3 { margin: 1rem 0 0; font-size: 0.8rem; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; }
 .sh-plus { color: var(--success-light); font-variant-numeric: tabular-nums; }
-.sh-minus { color: var(--danger); font-variant-numeric: tabular-nums; }
+.sh-minus { color: var(--danger-text); font-variant-numeric: tabular-nums; }
 .sh-link { color: var(--accent-light); font-size: 0.8rem; }
 
 /* shared chart pieces (hand-drawn SVG, sized to the real width by the components) */
