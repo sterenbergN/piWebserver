@@ -45,6 +45,7 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
   // Pour timing for the chosen method, or the one with the most timed pours.
   const pourMethod = method || (averageBy(brews.filter((b) => b.pourLog?.length), (b) => b.method)[0]?.key as MethodId | undefined);
   const pours = pourMethod ? pourSteps(brews, pourMethod) : { brews: 0, steps: [] };
+  const startsKnown = pours.steps.some((p) => p.startsAt !== undefined);
   const ratingWord = (avg?: number) => (avg === undefined ? '—' : `${avg.toFixed(1)}★`);
 
   return (
@@ -154,18 +155,24 @@ export default function StatsView({ api, now, onBrew }: { api: CoffeeApi; now: D
       {pours.steps.length > 0 && pourMethod && (
         <section className="cf-card">
           <h2 className="cf-card-title">Pours{method ? '' : ` · ${methodInfo(pourMethod).label}`}</h2>
-          <p className="cf-sub">From the timer’s “Pour done” marks in {pours.brews} brew{pours.brews === 1 ? '' : 's'}: when each step ended on average, how long it took, and the weight it went to.</p>
-          <table className="cf-table cf-pour-table">
-            <thead><tr><th scope="col">Step</th><th scope="col">Ends at</th><th scope="col">Takes</th>{pours.steps.some((p) => p.pouring !== undefined) && <th scope="col" title="Time spent pouring">Pouring</th>}<th scope="col">To</th><th scope="col">Best brews</th></tr></thead>
+          <p className="cf-sub">
+            From the pours timed in {pours.brews} brew{pours.brews === 1 ? '' : 's'}, on average: {startsKnown
+              ? 'when each step started and stopped, how long the pouring took, the rest before it, and the weight it went to.'
+              : 'when each step ended, how long it took, and the weight it went to.'} “Best” is when it {startsKnown ? 'stopped' : 'ended'} in brews rated 4★ or more.
+          </p>
+          <table className={`cf-table cf-pour-table${startsKnown ? ' has-starts' : ''}`}>
+            <thead><tr><th scope="col">Step</th>{startsKnown ? <><th scope="col">Start</th><th scope="col">Stop</th><th scope="col">Pour</th><th scope="col">Rest</th></> : <><th scope="col">Ends at</th><th scope="col">Takes</th></>}<th scope="col">To</th><th scope="col">Best</th></tr></thead>
             <tbody>
               {pours.steps.map((p) => (
                 <tr key={p.label}>
                   <th scope="row">{p.label}{p.count < pours.brews ? <small className="cf-sub"> ({p.count})</small> : null}</th>
+                  {startsKnown && <td>{formatDuration(p.startsAt)}</td>}
                   <td>{formatDuration(p.endsAt)}</td>
-                  <td>{p.takes}s</td>
-                  {pours.steps.some((s) => s.pouring !== undefined) && <td>{p.pouring !== undefined ? `${p.pouring}s` : '—'}</td>}
+                  {startsKnown
+                    ? <><td>{p.pouring !== undefined ? `${p.pouring}s` : '—'}</td><td>{p.rest !== undefined ? `${p.rest}s` : '—'}</td></>
+                    : <td>{p.takes}s</td>}
                   <td>{p.grams !== undefined ? `${p.grams} g` : '—'}</td>
-                  <td title="Average end time in brews rated 4★ or more">{p.bestEndsAt !== undefined ? formatDuration(p.bestEndsAt) : '—'}</td>
+                  <td>{p.bestEndsAt !== undefined ? formatDuration(p.bestEndsAt) : '—'}</td>
                 </tr>
               ))}
             </tbody>

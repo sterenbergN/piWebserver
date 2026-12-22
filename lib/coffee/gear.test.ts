@@ -322,8 +322,8 @@ test('a pour keeps when it started as well as when it stopped (VjgW5586)', () =>
 
   // The log line says how long each pour took and how long it sat before it.
   assert.deepEqual(pourLines({ method: 'v60', pourLog: [{ start: 0, t: 12, g: 50 }, { start: 45, t: 70, g: 150 }, { t: 100 }] }), [
-    { label: 'Bloom', at: '0:12', takes: '12s', grams: '50 g', pouring: '12s' },
-    { label: 'Pour 1', at: '1:10', takes: '58s', grams: '150 g', pouring: '25s', rested: '33s' },
+    { label: 'Bloom', at: '0:00–0:12', takes: '12s', grams: '50 g', pouring: '12s' },
+    { label: 'Pour 1', at: '0:45–1:10', takes: '58s', grams: '150 g', pouring: '25s', rested: '33s' },
     { label: 'Pour 2', at: '1:40', takes: '30s' },
   ]);
 
@@ -340,4 +340,25 @@ test('a pour keeps when it started as well as when it stopped (VjgW5586)', () =>
     { id: 'b', at, method: 'v60', dose: 15, water: 250, tasteNotes: [], pourLog: [{ start: 0, t: 14 }, { t: 80 }] },
   ], 'v60');
   assert.deepEqual(steps.map((s) => s.pouring), [12, 30]);
+});
+
+// eiCaroqK: the starts were saved, but the log, the brew's own sheet and Stats only showed the stops.
+test('when each pour started and stopped shows in the stats, and can be changed afterwards (eiCaroqK)', () => {
+  const at = new Date().toISOString();
+  const brews = [
+    { id: 'a', at, method: 'v60' as const, dose: 15, water: 250, rating: 4.5, tasteNotes: [], pourLog: [{ start: 0, t: 10, g: 50 }, { start: 40, t: 70, g: 250 }] },
+    { id: 'b', at, method: 'v60' as const, dose: 15, water: 250, tasteNotes: [], pourLog: [{ start: 0, t: 14, g: 50 }, { start: 50, t: 74, g: 250 }] },
+  ];
+  const step = { label: 'Pour 1', count: 2, startsAt: 45, endsAt: 72, takes: 60, pouring: 27, rest: 33, grams: 250, bestEndsAt: 70 };
+  assert.deepEqual(pourSteps(brews, 'v60').steps[1], step);
+  assert.equal(pourSteps(brews, 'v60').steps[0].rest, undefined, 'nothing to rest from before the first pour');
+  // A brew from before the timer marked starts would put the average stop out of step with the start.
+  const old = { id: 'c', at, method: 'v60' as const, dose: 15, water: 250, tasteNotes: [], pourLog: [{ t: 40 }, { t: 200 }] };
+  assert.deepEqual(pourSteps([...brews, old], 'v60').steps[1], { ...step, count: 3 });
+
+  const log = [{ start: 0, t: 12, g: 50 }, { t: 70, g: 150 }];
+  assert.deepEqual(editPour(log, 1, '1:10', '150', '0:45'), [log[0], { t: 70, g: 150, start: 45 }], 'a start added by hand');
+  assert.deepEqual(editPour(log, 0, '0:12', '50', ''), [{ t: 12, g: 50 }, log[1]], 'and taken off');
+  assert.equal(editPour(log, 1, '1:10', '150', '1:20'), log, 'a start after the stop is ignored');
+  assert.equal(editPour(log, 1, '1:10', '150', 'soon'), log);
 });

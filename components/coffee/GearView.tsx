@@ -12,7 +12,7 @@ import {
 import { useSitePopup } from '@/components/SitePopup';
 import { useToast } from '@/components/ui/toast';
 import { PhotoPicker } from './BrewSheet';
-import { Field, Sheet } from './ui';
+import { Field, Photo, Sheet } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
 
 /** Beans, equipment and the temperature unit. */
@@ -141,7 +141,7 @@ function BeanCard({ api, bean, now, onEdit }: { api: CoffeeApi; bean: Bean; now:
     <li id={spotId(bean.id)}>
       <button type="button" className="cf-bean" onClick={onEdit}>
         <span className="cf-bean-top">
-          {bean.photo && <img className="cf-bean-photo" src={`/api/coffee/photo/${bean.photo}`} alt="" loading="lazy" />}
+          {bean.photo && <Photo className="cf-bean-photo" id={bean.photo} lazy />}
           <strong>{bean.name}</strong>
           {days !== undefined && <span className={`cf-fresh ${days < 4 ? 'is-new' : days > 35 ? 'is-old' : 'is-ok'}`}>{days}d off roast</span>}
         </span>

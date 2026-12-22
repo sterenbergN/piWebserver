@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { brewFromForm, closePour, editPour, formFrom, formProblem, formRatio, pourFields, pourLabel, timerResult, type BrewForm } from '@/lib/coffee/form';
+import { brewFromForm, closePour, editPour, followForm, formProblem, formRatio, pourFields, pourLabel, timerResult, typeInto, type BrewForm, type FormPick } from '@/lib/coffee/form';
 import {
-  brewDefaults, capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
+  capacityProblem, daysOffRoast, describeCups, describeScale, extractionYield, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio,
   grindNumber, grindStep, methodInfo, methodList, shiftGrind, TASTE_GROUPS, BUILT_IN_TASTE_TAGS, cleanTag, type BrewField, type Equipment, type EquipmentKind, type MethodId, type PourMark,
   roastText,
 } from '@/lib/coffee/model';
@@ -11,7 +11,7 @@ import { useSitePopup } from '@/components/SitePopup';
 import { useToast } from '@/components/ui/toast';
 import { lowerKey } from '@/lib/keys';
 import FlavorWheel from './FlavorWheel';
-import { Field, NumberInput, Sheet, Stars } from './ui';
+import { Field, NumberInput, Photo, Sheet, Stars } from './ui';
 import { newCoffeeId, type CoffeeApi } from './useCoffee';
 
 const RATIO_PRESETS: Record<string, number[]> = {
@@ -27,22 +27,20 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
   const [saving, setSaving] = useState(false);
   const { confirm, popup } = useSitePopup();
   const toast = useToast();
-  /** Recipe fields typed by hand: a new brew stops following the method's or bean's last brew. */
-  const touched = useRef(false);
   const info = methodInfo(form.method);
   const has = (f: BrewField) => info.fields.includes(f);
-  const set = (patch: Partial<BrewForm>, recipe = true) => {
-    if (recipe) touched.current = true;
-    setForm((f) => ({ ...f, ...patch }));
+  const set = (patch: Partial<BrewForm>) => {
+    setForm((f) => typeInto(f, patch));
     setProblem('');
   };
 
-  /** A new brew follows the last brew of this method and bean until something is typed. */
-  const follow = (method: MethodId, beanId: string) => {
-    if (!isNew || touched.current) { setForm((f) => ({ ...f, method, beanId })); return; }
-    const draft = brewDefaults(data, { method, beanId: beanId || undefined });
-    const next = formFrom(draft, { id: form.id, at: new Date(), unit });
-    setForm((f) => ({ ...next, at: f.at, beanId, method, rating: f.rating, tasteNotes: f.tasteNotes, notes: f.notes, photo: f.photo, pourLog: f.pourLog, cafe: f.cafe, place: f.place }));
+  /** A new brew follows the last one with this method, beans and gear; a saved one keeps what was logged. */
+  const pick = (picked: FormPick) => {
+    if (isNew) { setForm((f) => followForm(f, picked, data, unit)); return; }
+    const method = picked.method ?? data.equipment.find((e) => e.id === picked.brewerId)?.method;
+    // A filter that doesn't fit the new brewer gives way to the one that does.
+    const filter = picked.brewerId !== undefined ? { filterId: filterForBrewer(data, picked.brewerId || undefined, form.filterId) ?? '' } : {};
+    set({ ...picked, ...(method ? { method } : {}), ...filter });
   };
 
   const ratio = formRatio(form);
@@ -97,14 +95,14 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
       )}
     >
       <div className="cf-seg cf-cafe-toggle" role="group" aria-label="Where it was made">
-        <button type="button" className={form.cafe ? '' : 'is-on'} aria-pressed={!form.cafe} onClick={() => set({ cafe: false }, false)}>🏠 Brewed it</button>
-        <button type="button" className={form.cafe ? 'is-on' : ''} aria-pressed={form.cafe} onClick={() => set({ cafe: true }, false)}>☕ At a café</button>
+        <button type="button" className={form.cafe ? '' : 'is-on'} aria-pressed={!form.cafe} onClick={() => set({ cafe: false })}>🏠 Brewed it</button>
+        <button type="button" className={form.cafe ? 'is-on' : ''} aria-pressed={form.cafe} onClick={() => set({ cafe: true })}>☕ At a café</button>
       </div>
       {form.cafe && (
         <section className="cf-sec">
           <p className="cf-sub">Log what you know: how it was made, the beans if you know them, and how it tasted. Weights and times can stay blank, and it stays out of your recipe stats.</p>
           <Field label="Where">
-            <input type="text" value={form.place} maxLength={80} placeholder="Café name" onChange={(e) => set({ place: e.target.value }, false)} />
+            <input type="text" value={form.place} maxLength={80} placeholder="Café name" onChange={(e) => set({ place: e.target.value })} />
           </Field>
         </section>
       )}
@@ -112,7 +110,7 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
         <h3>{form.cafe ? 'How it was made' : 'Method'}</h3>
         <div className="cf-methods" role="group" aria-label="Brew method">
           {methodList().concat(methodList({ hidden: true }).filter((m) => m.hidden && m.id === form.method)).map((m) => (
-            <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => follow(m.id, form.beanId)}>
+            <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => pick({ method: m.id })}>
               <span className="cf-method-icon" aria-hidden>{m.icon}</span>
               <span>{m.short}</span>
             </button>
@@ -122,7 +120,7 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
 
       <section className="cf-sec">
         <h3>Beans{form.cafe ? <span className="cf-h-note"> if you know them: origin, variety or roaster</span> : null}</h3>
-        <BeanPicker api={api} value={form.beanId} onChange={(id) => follow(form.method, id)} />
+        <BeanPicker api={api} value={form.beanId} onChange={(beanId) => pick({ beanId })} />
         {bean && (days !== undefined || bean.origin || bean.process) && (
           <p className="cf-sub">
             {[bean.origin, bean.process, roastText(bean), days !== undefined ? `${days} day${days === 1 ? '' : 's'} off roast` : ''].filter(Boolean).join(' · ')}
@@ -134,27 +132,22 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
       <section className="cf-sec">
         <h3>Gear</h3>
         <GearPicker api={api} kind="brewer" label="Brewer" value={form.brewerId} method={form.method}
-          onChange={(id) => {
-            const picked = data.equipment.find((e) => e.id === id);
-            // A filter that doesn't fit the new brewer gives way to the one that does.
-            const filterId = filterForBrewer(data, id || undefined, form.filterId) ?? '';
-            if (picked?.method && picked.method !== form.method) { follow(picked.method, form.beanId); setForm((f) => ({ ...f, brewerId: id, filterId })); } else set({ brewerId: id, filterId }, false);
-          }} />
+          onChange={(brewerId) => pick({ brewerId })} />
         {brewer?.cups && <p className="cf-sub">{brewer.name} makes {describeCups(brewer.cups)}.</p>}
-        {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />}
-        {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
-        {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />}
+        {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(grinderId) => pick({ grinderId })} />}
+        {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id })} />}
+        {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id })} />}
         {has('filter') && (
           <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
-            newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
+            newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id })} />
         )}
         {has('filter') && (
           <label className="cf-check">
-            <input type="checkbox" checked={form.rinsed} onChange={(e) => set({ rinsed: e.target.checked }, false)} />
+            <input type="checkbox" checked={form.rinsed} onChange={(e) => set({ rinsed: e.target.checked })} />
             Rinsed the filter and preheated the brewer
           </label>
         )}
-        <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id }, false)} />
+        <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id })} />
       </section>
 
       <section className="cf-sec">
@@ -246,24 +239,24 @@ export default function BrewSheet({ api, initial, isNew, onClose }: { api: Coffe
       <section className="cf-sec">
         <h3>Taste <span className="cf-h-note">{isNew ? 'now, or later from the log' : ''}</span></h3>
         <div className="cf-rate-row">
-          <Stars value={form.rating} onChange={(rating) => set({ rating }, false)} size="lg" label="How good was it?" />
+          <Stars value={form.rating} onChange={(rating) => set({ rating })} size="lg" label="How good was it?" />
           <span className="cf-rate-text">{form.rating ? `${form.rating} / 5` : 'Not rated yet'}</span>
-          {form.rating !== undefined && <button type="button" className="cf-link" onClick={() => set({ rating: undefined }, false)}>Clear</button>}
+          {form.rating !== undefined && <button type="button" className="cf-link" onClick={() => set({ rating: undefined })}>Clear</button>}
         </div>
-        <TastePicker data={api.data} value={form.tasteNotes} onChange={(tasteNotes) => set({ tasteNotes }, false)} />
+        <TastePicker data={api.data} value={form.tasteNotes} onChange={(tasteNotes) => set({ tasteNotes })} />
         <Field label="Notes">
-          <textarea rows={2} value={form.notes} maxLength={2000} placeholder="Pour technique, what you'd change, what you noticed…" onChange={(e) => set({ notes: e.target.value }, false)} />
+          <textarea rows={2} value={form.notes} maxLength={2000} placeholder="Pour technique, what you'd change, what you noticed…" onChange={(e) => set({ notes: e.target.value })} />
         </Field>
       </section>
 
       <section className="cf-sec">
         <h3>Photo <span className="cf-h-note">{form.cafe ? "optional: the cup, or the café's bag" : "optional: the spent grounds tell you how even the extraction was"}</span></h3>
-        <PhotoPicker value={form.photo} onChange={(photo) => set({ photo }, false)} />
+        <PhotoPicker value={form.photo} onChange={(photo) => set({ photo })} />
       </section>
 
       <section className="cf-sec">
         <Field label="When">
-          <input type="datetime-local" value={form.at} onChange={(e) => set({ at: e.target.value }, false)} />
+          <input type="datetime-local" value={form.at} onChange={(e) => set({ at: e.target.value })} />
         </Field>
       </section>
     </Sheet>
@@ -464,7 +457,7 @@ export function PhotoPicker({ value, onChange, alt = 'This brew’s photo' }: { 
   return (
     <div className="cf-photo-pick">
       {value ? (
-        <img className="cf-photo-preview" src={`/api/coffee/photo/${value}`} alt={alt} />
+        <Photo className="cf-photo-preview" id={value} alt={alt} missing={<p className="cf-warn" role="status">This photo didn’t load. If it still doesn’t when you’re back online, it’s gone: take it again with Replace.</p>} />
       ) : (
         <button type="button" className="cf-photo-empty" onClick={() => input.current?.click()} disabled={busy}>
           <span aria-hidden>📷</span>{busy ? 'Uploading…' : 'Add a photo'}
@@ -558,7 +551,13 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
               <span>{name(i)}</span>
               {running
                 ? <span className="cf-pour-t">{p.start !== undefined ? `${formatDuration(p.start)}–` : ''}{formatDuration(p.t)}</span>
-                : <PourTime value={p.t} label={`${name(i)}: ended at`} onCommit={(v) => onPours(editPour(pours, i, v, String(p.g ?? '')))} />}
+                : (
+                  <span className="cf-pour-span">
+                    <PourTime key={`s${p.start}`} value={p.start} label={`${name(i)}: started at`} onCommit={(v) => onPours(editPour(pours, i, formatDuration(p.t), String(p.g ?? ''), v))} />
+                    <span aria-hidden>–</span>
+                    <PourTime key={`t${p.t}`} value={p.t} label={`${name(i)}: stopped at`} onCommit={(v) => onPours(editPour(pours, i, v, String(p.g ?? '')))} />
+                  </span>
+                )}
               <span className="cf-num cf-pour-g">
                 <input type="text" inputMode="numeric" value={p.g ?? ''} placeholder={plan[i]?.g ? String(plan[i].g) : 'to'} aria-label={`${name(i)}: scale weight after it, grams`} onChange={(e) => setGrams(i, e.target.value)} />
                 <span className="cf-unit">g</span>
@@ -584,13 +583,14 @@ function BrewTimer({ bloom, method, pours, plan, onPours, onStop }: {
   );
 }
 
-/** A pour's end time, typed as m:ss and saved when the field is left. */
-function PourTime({ value, label, onCommit }: { value: number; label: string; onCommit: (text: string) => void }) {
-  const [text, setText] = useState(formatDuration(value));
+/** When a pour started or stopped, typed as m:ss and saved when the field is left. A start the timer didn't know is blank. */
+function PourTime({ value, label, onCommit }: { value: number | undefined; label: string; onCommit: (text: string) => void }) {
+  const saved = value === undefined ? '' : formatDuration(value);
+  const [text, setText] = useState(saved);
   return (
-    <input className="cf-pour-time" type="text" inputMode="text" value={text} aria-label={label}
+    <input className="cf-pour-time" type="text" inputMode="text" value={text} placeholder="start" aria-label={label}
       onChange={(e) => setText(e.target.value)}
-      onBlur={() => { if (text !== formatDuration(value)) onCommit(text); setText(formatDuration(value)); }}
+      onBlur={() => { if (text !== saved) onCommit(text); setText(saved); }}
       onKeyDown={(e) => { if (lowerKey(e) === 'enter') { e.preventDefault(); (e.target as HTMLInputElement).blur(); } }} />
   );
 }

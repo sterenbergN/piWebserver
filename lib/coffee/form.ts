@@ -2,7 +2,8 @@
 // as "3:05"), and the conversions to and from a stored brew.
 
 import {
-  cToF, fToC, formatDuration, methodInfo, parseDuration, type Brew, type BrewField, type BrewDraft, type MethodId, type PourMark,
+  brewDefaults, cToF, fToC, filterForBrewer, formatDuration, hasField, lastGrind, methodInfo, parseDuration, type Brew, type BrewField, type BrewDraft,
+  type CoffeeData, type MethodId, type PourMark,
 } from './model';
 
 export type BrewForm = {
@@ -41,6 +42,8 @@ export type BrewForm = {
   tasteNotes: string[];
   notes: string;
   photo: string;
+  /** The fields filled in by hand, which picking other gear or beans leaves alone (not saved). */
+  typed: string[];
 };
 
 const s = (n: number | undefined) => (n === undefined ? '' : String(n));
@@ -90,7 +93,64 @@ export function formFrom(source: BrewDraft | Brew, opts: { id: string; at: Date;
     tasteNotes: brew.tasteNotes ? [...brew.tasteNotes] : [],
     notes: brew.notes ?? '',
     photo: brew.photo ?? '',
+    typed: [],
   };
+}
+
+/** The form with fields the person filled in. */
+export const typeInto = (form: BrewForm, patch: Partial<BrewForm>): BrewForm =>
+  ({ ...form, ...patch, typed: [...new Set([...form.typed, ...Object.keys(patch)])] });
+
+/** What a new brew fills in from past ones. */
+const FOLLOWS = [
+  'grinderId', 'kettleId', 'scaleId', 'waterId', 'rinsed', 'setting', 'pourPlan', 'grindSetting', 'dose', 'water', 'temp',
+  'bloomWater', 'bloomTime', 'pours', 'brewTime', 'drawdown', 'pressure',
+] as const satisfies readonly (keyof BrewForm)[];
+
+/** Another method, bean, brewer or grinder picked on the form. */
+export type FormPick = Partial<Pick<BrewForm, 'method' | 'beanId' | 'brewerId' | 'grinderId'>>;
+
+/**
+ * A new brew after a pick (3YjeqZ7F): everything not typed by hand follows the last brew like
+ * it, field by field, so typing one number doesn't leave the rest on another method's recipe.
+ * A grind setting belongs to its grinder: another grinder brings its own last setting, or none.
+ */
+export function followForm(form: BrewForm, pick: FormPick, data: CoffeeData, unit: 'C' | 'F'): BrewForm {
+  const typed = (key: string) => form.typed.includes(key);
+  const brewer = pick.brewerId ? data.equipment.find((e) => e.id === pick.brewerId) : undefined;
+  const method = pick.method ?? brewer?.method ?? form.method;
+  const beanId = pick.beanId ?? form.beanId;
+  const next: BrewForm = { ...form, ...pick, method, beanId, typed: [...new Set([...form.typed, ...Object.keys(pick)])] };
+
+  // Taking the brewer off, or changing only the grinder, says nothing about the rest.
+  if (pick.method !== undefined || pick.beanId !== undefined || pick.brewerId) {
+    // A brewer picked by hand stays for other beans, not for another method.
+    const keptBrewer = pick.brewerId ?? (method === form.method && typed('brewerId') ? form.brewerId : undefined);
+    const draft = brewDefaults(data, { method, beanId: beanId || undefined, brewerId: keptBrewer || undefined, grinderId: (typed('grinderId') && form.grinderId) || undefined });
+    const from = formFrom(draft, { id: form.id, at: new Date(form.at), unit });
+    for (const key of FOLLOWS) if (!typed(key)) Object.assign(next, { [key]: from[key] });
+    next.brewerId = keptBrewer ?? from.brewerId;
+    next.filterId = typed('filterId') ? form.filterId : from.filterId;
+    // One amount typed keeps the recipe's ratio.
+    const [dose, water] = [num(from.dose), num(from.water)];
+    const scale = typed('dose') ? (num(form.dose) ?? 0) / (dose || 1) : typed('water') ? (num(form.water) ?? 0) / (water || 1) : 1;
+    if (scale > 0 && scale !== 1 && dose && water) {
+      if (!typed('dose')) next.dose = s(Math.round(dose * scale * 10) / 10);
+      if (!typed('water')) next.water = s(Math.round(water * scale));
+      const bloom = num(from.bloomWater);
+      if (bloom && !typed('bloomWater')) next.bloomWater = s(Math.round(bloom * scale));
+    }
+  }
+  // A filter that doesn't fit the brewer gives way to the one that does.
+  if (pick.brewerId !== undefined || next.brewerId !== form.brewerId) next.filterId = filterForBrewer(data, next.brewerId || undefined, next.filterId) ?? '';
+
+  // Otherwise the setting came along with the recipe above. One typed before any grinder was picked is for the one picked now.
+  const moved = !!next.grinderId && next.grinderId !== form.grinderId;
+  if (moved && hasField(method, 'grind') && (typed('grindSetting') ? !!form.grinderId : pick.grinderId !== undefined)) {
+    next.grindSetting = lastGrind(data, next.grinderId, method, beanId || undefined) ?? '';
+    next.typed = next.typed.filter((key) => key !== 'grindSetting');
+  }
+  return next;
 }
 
 const num = (v: string) => {
@@ -184,14 +244,17 @@ export function timerResult(form: Pick<BrewForm, 'method'>, total: number, pourL
 
 /**
  * A pour typed or changed after the brew (TpeHN0H6): set mark `i` to a new time and weight,
- * or add one past the end, keeping the log in time order. A time that doesn't read is ignored.
+ * or add one past the end, keeping the log in time order. `startTime` changes when it began
+ * ('' takes that off; left out, it stays). A time that doesn't read, or a start after the end, is ignored.
  */
-export function editPour(log: PourMark[], i: number, time: string, grams: string): PourMark[] {
+export function editPour(log: PourMark[], i: number, time: string, grams: string, startTime?: string): PourMark[] {
   const t = parseDuration(time);
   const g = Math.round(Number(grams));
   if (t === undefined || !(t >= 0) || t > 6 * 3600) return log;
+  const begins = startTime?.trim() ? parseDuration(startTime) : undefined;
+  if (startTime?.trim() && (begins === undefined || begins > t)) return log;
   // A pour's start time stays as long as it's still before the new end.
-  const start = log[i]?.start;
+  const start = startTime === undefined ? log[i]?.start : begins;
   const mark: PourMark = { t: Math.round(t), ...(g > 0 && g < 10000 ? { g } : {}), ...(start !== undefined && start <= t ? { start } : {}) };
   const next = i >= log.length ? [...log, mark] : log.map((p, j) => (j === i ? mark : p));
   return next.sort((a, b) => a.t - b.t).slice(0, 20);
@@ -236,8 +299,8 @@ export function pourTargets(form: Pick<BrewForm, 'method' | 'water' | 'bloomWate
 
 /**
  * A brew's timed pours for the log: "Bloom 0:40 · 40s · 45 g", "Pour 1 1:30 · 50s · 150 g".
- * When the timer knew when a pour began, also how long the pouring took and how long it sat
- * before it ("Pour 1 1:30 · poured 15s after 35s").
+ * When the timer knew when a pour began, `at` is from start to stop (eiCaroqK), with how long the
+ * pouring took and how long it sat before it ("Pour 1 1:15–1:30 · poured 15s after 35s").
  */
 export function pourLines(brew: Pick<Brew, 'method' | 'pourLog'>): { label: string; at: string; takes: string; grams?: string; pouring?: string; rested?: string }[] {
   const log = brew.pourLog ?? [];
@@ -245,7 +308,7 @@ export function pourLines(brew: Pick<Brew, 'method' | 'pourLog'>): { label: stri
     const before = i ? log[i - 1].t : 0;
     return {
       label: pourLabel(brew.method, i, log.length),
-      at: formatDuration(p.t),
+      at: p.start !== undefined ? `${formatDuration(p.start)}–${formatDuration(p.t)}` : formatDuration(p.t),
       takes: `${p.t - before}s`,
       ...(p.g ? { grams: `${p.g} g` } : {}),
       ...(p.start !== undefined ? { pouring: `${p.t - p.start}s`, ...(i ? { rested: `${Math.max(0, p.start - before)}s` } : {}) } : {}),

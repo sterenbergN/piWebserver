@@ -925,20 +925,60 @@ export function presetDraft(method: MethodId, data?: CoffeeData): BrewDraft {
   }) as BrewDraft;
 }
 
+/** The first brew (newest first) that passes the earliest of `tests` any brew passes. */
+const lastLike = (brews: Brew[], tests: ((b: Brew) => boolean)[]) => {
+  for (const passes of tests) {
+    const brew = brews.find(passes);
+    if (brew) return brew;
+  }
+  return undefined;
+};
+
+/**
+ * The setting this grinder was last on (3YjeqZ7F): for this method and bean, else this method,
+ * else a method that brews the same way, else any. A number from another grinder means nothing
+ * on this one, so a grinder with no brews gives undefined.
+ */
+export function lastGrind(data: CoffeeData, grinderId: string | undefined, method: MethodId, beanId?: string): string | undefined {
+  if (!grinderId) return undefined;
+  const kind = methodInfo(method).kind;
+  return lastLike(data.brews.filter((b) => b.grinderId === grinderId && b.grindSetting), [
+    (b) => b.method === method && !!beanId && b.beanId === beanId,
+    (b) => b.method === method,
+    (b) => methodInfo(b.method).kind === kind,
+    () => true,
+  ])?.grindSetting;
+}
+
+/** The water temperature last used for this method and bean, else this method, else one that brews the same way. */
+function lastTemp(data: CoffeeData, method: MethodId, beanId?: string): number | undefined {
+  const kind = methodInfo(method).kind;
+  return lastLike(data.brews.filter((b) => b.waterTemp !== undefined), [
+    (b) => b.method === method && !!beanId && b.beanId === beanId,
+    (b) => b.method === method,
+    (b) => methodInfo(b.method).kind === kind,
+  ])?.waterTemp;
+}
+
 /**
  * Where a new brew starts: the last brew of this bean with this method, else the
  * last with this method, else (with no method asked for) the last brew of all,
- * else the method's preset. Gear and beans that have been put away are left out.
+ * else the method's preset. A brewer asked for comes before the bean: its size sets
+ * the recipe. The grind is always the grinder's own last one, and the temperature the
+ * method's. Gear and beans that have been put away are left out.
  */
-export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId?: string } = {}): BrewDraft {
-  const { method, beanId } = opts;
+export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId?: string; brewerId?: string; grinderId?: string } = {}): BrewDraft {
+  const { method, beanId, brewerId, grinderId } = opts;
   const brews = data.brews.filter(isHomeBrew); // newest first; a café coffee is no recipe to follow
-  const match = (method && beanId && brews.find((b) => b.method === method && b.beanId === beanId))
+  const match = (method && brewerId && lastLike(brews.filter((b) => b.method === method && b.brewerId === brewerId), [(b) => !!beanId && b.beanId === beanId, () => true]))
+    || (method && beanId && brews.find((b) => b.method === method && b.beanId === beanId))
     || (method && brews.find((b) => b.method === method))
     || (!method && beanId && brews.find((b) => b.beanId === beanId))
     || (!method && brews[0]);
   const draft: BrewDraft = match ? recipeOf(match) : presetDraft(method ?? 'v60', data);
   if (beanId) draft.beanId = beanId;
+  if (brewerId) draft.brewerId = brewerId;
+  if (grinderId) draft.grinderId = grinderId;
   const active = (id: string | undefined, kind: EquipmentKind) => !!id && data.equipment.some((e) => e.id === id && e.kind === kind && !e.retired);
   if (!active(draft.brewerId, 'brewer')) delete draft.brewerId;
   if (!active(draft.grinderId, 'grinder')) delete draft.grinderId;
@@ -969,6 +1009,16 @@ export function brewDefaults(data: CoffeeData, opts: { method?: MethodId; beanId
     const filter = filterForBrewer(data, draft.brewerId, draft.filterId);
     if (filter) draft.filterId = filter;
     else delete draft.filterId;
+  }
+  // The followed brew's grind counts only when it was on this grinder.
+  if (hasField(draft.method, 'grind') && draft.grinderId && !(match && match.grindSetting && (!match.grinderId || match.grinderId === draft.grinderId))) {
+    const grind = lastGrind(data, draft.grinderId, draft.method, draft.beanId);
+    if (grind) draft.grindSetting = grind;
+    else delete draft.grindSetting;
+  }
+  if (hasField(draft.method, 'temp') && !(match && match.waterTemp !== undefined)) {
+    const temp = lastTemp(data, draft.method, draft.beanId);
+    if (temp !== undefined) draft.waterTemp = temp;
   }
   return draft;
 }

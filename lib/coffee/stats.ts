@@ -234,13 +234,16 @@ export type PourStep = {
   grams?: number;
   /** Average end time in the brews rated 4 or more, when there are any. */
   bestEndsAt?: number;
-  /** Average time spent pouring, in brews whose timer knew when the pour began (VjgW5586). */
+  /** When the timer knew when pours began (VjgW5586, eiCaroqK): the average start, time spent pouring, and rest before it. */
+  startsAt?: number;
   pouring?: number;
+  rest?: number;
 };
 
 /**
  * The timer's pour marks for one method, step by step: when each pour ended on average, how
- * long it took, the weight it went to, and the same timing in the best-rated brews.
+ * long it took, the weight it went to, and the same timing in the best-rated brews. Once some
+ * brews know when a step's pour began, its times come from those, so start and stop agree.
  */
 export function pourSteps(brews: Brew[], method: MethodId): { brews: number; steps: PourStep[] } {
   const logged = brews.filter((b) => b.method === method && b.pourLog?.length);
@@ -251,11 +254,16 @@ export function pourSteps(brews: Brew[], method: MethodId): { brews: number; ste
     const at = logged.filter((b) => b.pourLog!.length > i);
     // A first mark is the bloom only when the brew went on to pour after it.
     const isBloom = bloom && i === 0 && at.some((b) => b.pourLog!.length > 1);
-    const ends = at.map((b) => b.pourLog![i].t);
-    const lengths = at.map((b) => b.pourLog![i].t - (i ? b.pourLog![i - 1].t : 0));
+    const started = at.filter((b) => b.pourLog![i].start !== undefined);
+    const timed = started.length ? started : at;
+    const before = (b: Brew) => (i ? b.pourLog![i - 1].t : 0);
+    const ends = timed.map((b) => b.pourLog![i].t);
+    const lengths = timed.map((b) => b.pourLog![i].t - before(b));
     const grams = at.map((b) => b.pourLog![i].g).filter((g): g is number => g !== undefined);
-    const best = at.filter((b) => (b.rating ?? 0) >= 4).map((b) => b.pourLog![i].t);
-    const pouring = at.map((b) => b.pourLog![i]).flatMap((p) => (p.start !== undefined ? [p.t - p.start] : []));
+    const best = timed.filter((b) => (b.rating ?? 0) >= 4).map((b) => b.pourLog![i].t);
+    const startsAt = started.map((b) => b.pourLog![i].start!);
+    const pouring = started.map((b) => b.pourLog![i].t - b.pourLog![i].start!);
+    const rest = i ? started.map((b) => Math.max(0, b.pourLog![i].start! - before(b))) : [];
     steps.push({
       label: isBloom ? 'Bloom' : `Pour ${bloom && longest > 1 ? i : i + 1}`,
       count: at.length,
@@ -263,7 +271,8 @@ export function pourSteps(brews: Brew[], method: MethodId): { brews: number; ste
       takes: Math.round(mean(lengths)),
       ...(grams.length ? { grams: Math.round(mean(grams)) } : {}),
       ...(best.length ? { bestEndsAt: Math.round(mean(best)) } : {}),
-      ...(pouring.length ? { pouring: Math.round(mean(pouring)) } : {}),
+      ...(started.length ? { startsAt: Math.round(mean(startsAt)), pouring: Math.round(mean(pouring)) } : {}),
+      ...(rest.length ? { rest: Math.round(mean(rest)) } : {}),
     });
   }
   return { brews: logged.length, steps };

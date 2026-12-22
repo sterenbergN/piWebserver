@@ -431,6 +431,11 @@
 .cf-stack > .cf-seg { align-self: flex-start; }
 .cf-pour-table th:nth-child(n+2), .cf-pour-table td { width: auto; text-align: right; }
 .cf-pour-table tr > :first-child { text-align: left; }
+/* Start, stop, pour and rest make seven columns, which have to fit a phone. */
+.cf-pour-table.has-starts { font-size: 0.82rem; }
+.cf-pour-table.has-starts th, .cf-pour-table.has-starts td { padding-inline: 0.12rem; }
+.cf-pour-table.has-starts thead th { font-size: 0.66rem; letter-spacing: 0.02em; }
+.cf-pour-table.has-starts th:first-child { width: 3.4rem; }
 
 /* ---- Guided brew (BrewGuide.tsx) ------------------------------------------------ */
 .cf-embedded-bar { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
@@ -462,8 +467,10 @@
 .cf-brew-pours { display: flex; flex-wrap: wrap; gap: 0.25rem 0.6rem; font-size: 0.78rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .cf-brew-pours b { color: var(--foreground); font-weight: 600; }
 .cf-brew-pours small { font-size: inherit; opacity: 0.8; }
-.cf-pours li.is-editable { grid-template-columns: minmax(4.5rem, 1fr) 4.6rem minmax(5.5rem, 8rem) 2rem; }
-.cf-pour-time { text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; padding: 0.4rem 0.3rem; }
+.cf-pours li.is-editable { grid-template-columns: minmax(3.4rem, 1fr) auto minmax(4.6rem, 7rem) 2rem; gap: 0.4rem; }
+.cf-pour-span { display: flex; align-items: center; gap: 0.2rem; }
+/* Four classes: globals.css pads every field with a three-attribute rule, which cut the times off. */
+.cf-timer .cf-pours .cf-pour-span .cf-pour-time { width: 3.6rem; text-align: center; font-variant-numeric: tabular-nums; font-weight: 700; padding: 0.4rem 0.3rem; }
 .cf-pour-x { width: 2rem; height: 2rem; font-size: 1.1rem; }
 .cf-pour-add { align-self: flex-start; }
 .cf-pour-new { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; width: 100%; }

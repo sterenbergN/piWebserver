@@ -1,8 +1,10 @@
 'use client';
 
-import { useId, useRef, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { useSheet } from '@/components/ui/useSheet';
+import { pourLines } from '@/lib/coffee/form';
+import type { Brew } from '@/lib/coffee/model';
 
 /** A sheet over the page: a bottom sheet on phones, a centred panel on wider screens. */
 export function Sheet({ title, onClose, children, footer, wide }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean }) {
@@ -96,6 +98,25 @@ export function NumberInput({ value, onChange, unit, placeholder, ariaLabel, inp
       {unit && <span className="cf-unit">{unit}</span>}
     </span>
   );
+}
+
+/** A brew's timed pours: when each started and stopped, how long it took, and the weight it went to. */
+export function Pours({ brew }: { brew: Pick<Brew, 'method' | 'pourLog'> }) {
+  if (!brew.pourLog?.length) return null;
+  return (
+    <span className="cf-brew-pours" role="group" aria-label="Pours">
+      {pourLines(brew).map((p) => (
+        <span key={p.label}><b>{p.label}</b> {p.at} <small>({p.pouring ? `poured ${p.pouring}${p.rested ? ` after ${p.rested} rest` : ''}` : p.takes})</small>{p.grams ? ` → ${p.grams}` : ''}</span>
+      ))}
+    </span>
+  );
+}
+
+/** A brew's or beans' photo. One that doesn't load gives way to `missing` (or nothing) instead of a broken picture. */
+export function Photo({ id, className, alt = '', missing = null, lazy }: { id: string; className: string; alt?: string; missing?: ReactNode; lazy?: boolean }) {
+  const [failed, setFailed] = useState('');
+  if (failed === id) return missing;
+  return <img className={className} src={`/api/coffee/photo/${id}`} alt={alt} loading={lazy ? 'lazy' : undefined} onError={() => setFailed(id)} />;
 }
 
 /** "today", "yesterday", "Tue", "Nov 3". */

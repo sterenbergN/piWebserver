@@ -2,15 +2,15 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { brewFromForm, closePour, formFrom, formProblem, formRatio, pourTargets, timerResult, type BrewForm, type PourTarget } from '@/lib/coffee/form';
+import { brewFromForm, closePour, followForm, formProblem, formRatio, pourTargets, timerResult, typeInto, type BrewForm, type FormPick, type PourTarget } from '@/lib/coffee/form';
 import {
-  brewDefaults, capacityProblem, describeScale, filterForBrewer, filtersFor, formatDuration, formatGrind, formatRatio, grindNumber,
+  capacityProblem, describeScale, filtersFor, formatDuration, formatGrind, formatRatio, grindNumber,
   methodInfo, methodList, shiftGrind, type MethodId, type PourMark,
 } from '@/lib/coffee/model';
 import { useSitePopup } from '@/components/SitePopup';
 import { useSheet } from '@/components/ui/useSheet';
 import { BeanPicker, finerDelta, GearPicker, PhotoPicker, TastePicker, useWakeLock } from './BrewSheet';
-import { Field, NumberInput, Stars } from './ui';
+import { Field, NumberInput, Pours, Stars } from './ui';
 import type { CoffeeApi } from './useCoffee';
 
 // The guided brew (ticket zkNyrWeY): one thing at a time, on the whole screen. Set up, check
@@ -29,15 +29,10 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
   const [step, setStep] = useState<Step>('setup');
   const [problem, setProblem] = useState('');
   const [saving, setSaving] = useState(false);
-  const touched = useRef(false);
   const info = methodInfo(form.method);
   const has = (f: Parameters<typeof info.fields.includes>[0]) => info.fields.includes(f);
-  const set = (patch: Partial<BrewForm>, recipe = true) => { if (recipe) touched.current = true; setForm((f) => ({ ...f, ...patch })); setProblem(''); };
-  const follow = (method: MethodId, beanId: string) => {
-    if (touched.current) { setForm((f) => ({ ...f, method, beanId })); return; }
-    const next = formFrom(brewDefaults(data, { method, beanId: beanId || undefined }), { id: form.id, at: new Date(), unit });
-    setForm((f) => ({ ...next, at: f.at, beanId, method }));
-  };
+  const set = (patch: Partial<BrewForm>) => { setForm((f) => typeInto(f, patch)); setProblem(''); };
+  const pick = (picked: FormPick) => setForm((f) => followForm(f, picked, data, unit));
   useWakeLock(true);
   const { confirm, popup } = useSitePopup();
   // Closing mid-brew loses the timer and its pours, so that asks first, from × or Escape.
@@ -90,7 +85,7 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
                 <h3>Method</h3>
                 <div className="cf-methods" role="group" aria-label="Brew method">
                   {methodList().map((m) => (
-                    <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => follow(m.id, form.beanId)}>
+                    <button key={m.id} type="button" className={`cf-method${form.method === m.id ? ' is-on' : ''}`} aria-pressed={form.method === m.id} onClick={() => pick({ method: m.id })}>
                       <span className="cf-method-icon" aria-hidden>{m.icon}</span><span>{m.short}</span>
                     </button>
                   ))}
@@ -98,24 +93,20 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
               </section>
               <section className="cf-sec">
                 <h3>Beans</h3>
-                <BeanPicker api={api} value={form.beanId} onChange={(id) => follow(form.method, id)} />
+                <BeanPicker api={api} value={form.beanId} onChange={(beanId) => pick({ beanId })} />
               </section>
               <section className="cf-sec">
                 <h3>Gear</h3>
                 <GearPicker api={api} kind="brewer" label="Brewer" value={form.brewerId} method={form.method}
-                  onChange={(id) => {
-                    const picked = data.equipment.find((e) => e.id === id);
-                    const filterId = filterForBrewer(data, id || undefined, form.filterId) ?? '';
-                    if (picked?.method && picked.method !== form.method) { follow(picked.method, form.beanId); setForm((f) => ({ ...f, brewerId: id, filterId })); } else set({ brewerId: id, filterId }, false);
-                  }} />
-                {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(id) => set({ grinderId: id }, false)} />}
+                  onChange={(brewerId) => pick({ brewerId })} />
+                {has('grind') && <GearPicker api={api} kind="grinder" label="Grinder" value={form.grinderId} onChange={(grinderId) => pick({ grinderId })} />}
                 {has('filter') && (
                   <GearPicker api={api} kind="filter" label="Filter" value={form.filterId} items={filtersFor(data, form.brewerId || undefined, form.filterId)}
-                    newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id }, false)} />
+                    newFits={form.brewerId || undefined} onChange={(id) => set({ filterId: id })} />
                 )}
-                {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id }, false)} />}
-                {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id }, false)} />}
-                <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id }, false)} />
+                {has('kettle') && <GearPicker api={api} kind="kettle" label="Kettle" value={form.kettleId} onChange={(id) => set({ kettleId: id })} />}
+                {has('scale') && <GearPicker api={api} kind="scale" label="Scale" value={form.scaleId} onChange={(id) => set({ scaleId: id })} />}
+                <GearPicker api={api} kind="water" label="Water" value={form.waterId} onChange={(id) => set({ waterId: id })} />
               </section>
             </div>
           )}
@@ -167,7 +158,7 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
               method={form.method}
               targets={targets}
               prep={[
-                has('filter') ? { label: 'Rinse the filter and preheat the brewer', done: form.rinsed, toggle: () => set({ rinsed: !form.rinsed }, false) } : null,
+                has('filter') ? { label: 'Rinse the filter and preheat the brewer', done: form.rinsed, toggle: () => set({ rinsed: !form.rinsed }) } : null,
                 has('grind') ? { label: `Grind ${form.dose || '?'} g${form.grindSetting ? ` at ${form.grindSetting}` : ''}`, done: undefined, toggle: undefined } : { label: `Measure ${form.dose || '?'} g of coffee`, done: undefined, toggle: undefined },
                 { label: `${has('kettle') || has('temp') ? `Heat the water${has('temp') && form.temp ? ` to ${form.temp}°${unit}` : ''}, put` : 'Put'} the coffee in${has('scale') ? ' and tare the scale' : ''}${has('setting') && form.setting ? `; set it to ${form.setting}` : ''}`, done: undefined, toggle: undefined },
               ]}
@@ -178,16 +169,17 @@ export default function BrewGuide({ api, initial, onClose }: { api: CoffeeApi; i
           {step === 'taste' && (
             <div className="cf-stack">
               <p className="cf-guide-lead">{form.brewTime ? `Brewed in ${form.brewTime}. ` : ''}How is it? You can also rate it later from the log.</p>
+              <Pours brew={form} />
               <div className="cf-rate-row">
-                <Stars value={form.rating} onChange={(rating) => set({ rating }, false)} size="lg" label="How good was it?" />
+                <Stars value={form.rating} onChange={(rating) => set({ rating })} size="lg" label="How good was it?" />
                 <span className="cf-rate-text">{form.rating ? `${form.rating} / 5` : 'Not rated yet'}</span>
               </div>
-              <TastePicker data={data} value={form.tasteNotes} onChange={(tasteNotes) => set({ tasteNotes }, false)} />
-              <Field label="Notes"><textarea rows={2} value={form.notes} maxLength={2000} placeholder="What you'd change next time…" onChange={(e) => set({ notes: e.target.value }, false)} /></Field>
+              <TastePicker data={data} value={form.tasteNotes} onChange={(tasteNotes) => set({ tasteNotes })} />
+              <Field label="Notes"><textarea rows={2} value={form.notes} maxLength={2000} placeholder="What you'd change next time…" onChange={(e) => set({ notes: e.target.value })} /></Field>
               {/* A photo of the cup or the grounds before saving (sWBXb2-b), as the brew form has. */}
               <section className="cf-sec">
                 <h3>Photo</h3>
-                <PhotoPicker value={form.photo} onChange={(photo) => set({ photo }, false)} />
+                <PhotoPicker value={form.photo} onChange={(photo) => set({ photo })} />
               </section>
             </div>
           )}

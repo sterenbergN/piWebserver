@@ -4,9 +4,8 @@ import { useMemo, useState } from 'react';
 import {
   brewRatio, formatDuration, isHomeBrew, formatRatio, formatTemp, methodInfo, type Brew, type BrewDraft, type MethodId, recipeOf,
 } from '@/lib/coffee/model';
-import { pourLines } from '@/lib/coffee/form';
 import { isRated, overview } from '@/lib/coffee/stats';
-import { dayLabel, Stars, timeOfDay } from './ui';
+import { dayLabel, Photo, Pours, Stars, timeOfDay } from './ui';
 import type { CoffeeApi } from './useCoffee';
 
 const PAGE = 30;
@@ -168,18 +167,12 @@ function BrewRow({ api, brew, onOpen, onAgain }: { api: CoffeeApi; brew: Brew; o
           </span>
           <span className="cf-brew-sub">{[info.short, brewer?.name, bean?.roaster].filter(Boolean).join(' · ')}</span>
           <span className="cf-brew-facts">{facts.map((f) => <span key={f}>{f}</span>)}</span>
-          {!!brew.pourLog?.length && (
-            <span className="cf-brew-pours" aria-label="Pours">
-              {pourLines(brew).map((p) => (
-                <span key={p.label}><b>{p.label}</b> {p.at} <small>({p.pouring ? `poured ${p.pouring}${p.rested ? ` after ${p.rested} rest` : ''}` : p.takes})</small>{p.grams ? ` → ${p.grams}` : ''}</span>
-              ))}
-            </span>
-          )}
+          <Pours brew={brew} />
           {brew.tasteNotes.length > 0 && <span className="cf-brew-tags">{brew.tasteNotes.slice(0, 6).map((t) => <span key={t}>{t}</span>)}</span>}
         </span>
         <span className="cf-brew-side">
           {isRated(brew) ? <Stars value={brew.rating} size="sm" /> : <span className="cf-unrated">Not rated</span>}
-          {brew.photo && <img className="cf-brew-photo" src={`/api/coffee/photo/${brew.photo}`} alt="" loading="lazy" />}
+          {brew.photo && <Photo className="cf-brew-photo" id={brew.photo} lazy />}
         </span>
       </button>
       {!brew.cafe && <button type="button" className="cf-brew-again" onClick={onAgain} title="Brew this again" aria-label={`Brew this ${info.short} again`}>↻</button>}
