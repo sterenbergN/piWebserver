@@ -10,6 +10,8 @@ import Garden from '@/components/habits/Garden';
 import HabitStats from '@/components/habits/HabitStats';
 import Confetti from '@/components/habits/Confetti';
 import { useHabits } from '@/components/habits/useHabits';
+import OfflineNote from '@/components/offline/OfflineNote';
+import { useKeepOffline } from '@/components/offline/prepare';
 import { addDays, type DateKey } from '@/lib/habits/dates';
 import { isActive, type Habit, type HabitInput } from '@/lib/habits/habits';
 import { dayScore, FREEZE_EVERY, MAX_FREEZES, freezeState, habitMeta, habitStarts, habitXp, isDueOn, isPerfectDay, isWeekly, perfectStreak, XP } from '@/lib/habits/stats';
@@ -34,6 +36,7 @@ function vibrate(pattern: number | number[]) {
 export default function HabitsPage() {
   const h = useHabits();
   const { data, today } = h;
+  useKeepOffline('/habits');
   const { confirm, popup } = useSitePopup();
   const [tab, setTab] = useState<TabId>('today');
   const [pickedDay, setPickedDay] = useState<DateKey | null>(null);
@@ -152,6 +155,7 @@ export default function HabitsPage() {
         <LevelInfo sources={derived.xpSources} onClose={() => setShowLevel(false)} />
       )}
 
+      <OfflineNote />
       {h.mode === 'device' && (
         <div className="hb-banner">
           <span>Saved on this device only.</span>

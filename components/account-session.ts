@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useEffect, useRef } from 'react';
+import type { useSitePopup } from '@/components/SitePopup';
 import { clearWorkoutCache } from '@/lib/workout/offline-cache';
 
 // Signing in and out, from any page. The navbar comes from the root layout, which
@@ -12,6 +13,8 @@ const CHANNEL = 'site:account';
 
 /** Tell this browser's other tabs that the account changed. */
 export function announceAccountChange() {
+  // Until the server says who this is now, no page shows what the device kept for the last one (lib/offline).
+  try { localStorage.removeItem('offline:account'); } catch { /* Nothing kept. */ }
   try {
     const channel = new BroadcastChannel(CHANNEL);
     channel.postMessage('changed');
@@ -19,9 +22,19 @@ export function announceAccountChange() {
   } catch { /* An older browser: they catch up when next looked at. */ }
 }
 
-/** Sign out of everything and forget what this device kept for the account. */
-export async function signOut() {
-  await fetch('/api/workout/auth', { method: 'DELETE' });
+/**
+ * Sign out of everything and forget what this device kept for the account. Changes not sent yet
+ * would go too, so it asks first (`popup` is the page's useSitePopup).
+ */
+export async function signOut(popup: Pick<ReturnType<typeof useSitePopup>, 'confirm' | 'showAlert'>) {
+  const offline = await import('@/components/offline/outbox').catch(() => null);
+  if (offline && !(await offline.readyToLeave(popup.confirm))) return;
+  const res = await fetch('/api/workout/auth', { method: 'DELETE' }).catch(() => null);
+  if (!res?.ok) {
+    await popup.showAlert({ title: 'Couldn’t sign out', message: 'Signing out needs a connection. You’re still signed in; try again when you have signal.' });
+    return;
+  }
+  offline?.forgetAccount();
   clearWorkoutCache();
   // Loaded here so the navbar doesn't carry the recipe code on every page.
   await import('@/lib/recipes/grocery-client').then((m) => m.forgetKitchenCopies()).catch(() => {});
