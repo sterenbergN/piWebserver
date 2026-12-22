@@ -70,3 +70,13 @@ test('the guess screen’s status dots leave out the clue’s author and show av
   assert.ok(!html.includes('🦄'), 'the author is not waited on');
   assert.equal((html.match(/comedy-status-dot/g) || []).length, 3);
 });
+
+test('a guess that scored nothing is never called the closest', () => {
+  const phone = (myPoints: number) => {
+    const pd = { phase: 'REVEAL', myPoints, myBonus: 0, myGuess: 'dog', myExact: false, myRank: 1, isAuthor: false, reveal: { phrase: 'cat in a hat', emojis: '🐱🎩', cracked: 0, guesses: [{ playerId: 'p1', guess: 'dog', points: myPoints, bonus: 0 }, { playerId: 'p2', guess: 'sun', points: 0, bonus: 0 }] } };
+    const players = { p1: { id: 'p1', name: 'Ann', score: 0 }, p2: { id: 'p2', name: 'Bo', score: 0 } };
+    return renderToStaticMarkup(createElement(views.EmojiTelephonePhone as any, { state: { phase: 'REVEAL', data: pd, players, me: players.p1, hostData: {}, settings: {} }, pd, hd: {}, me: players.p1, sendAction: async () => true }));
+  };
+  assert.match(phone(300), /Closest guess!/);
+  assert.doesNotMatch(phone(0), /Closest guess!/);
+});

@@ -66,6 +66,9 @@ const Steps = ({ pd }: { pd: any }) => (
   </div>
 );
 
+/** A study question can be a whole paragraph: smaller type keeps its answers on the screen with it. */
+const WORDY = 170;
+
 function Answering({ state, pd, sendAction }: Screen) {
   const escaping = pd.phase === 'FINAL_ESCAPE';
   const ghost = pd.status === 'ghost';
@@ -73,6 +76,7 @@ function Answering({ state, pd, sendAction }: Screen) {
   const [picked, setPicked] = useState<number | null>(null);
   const [double, setDouble] = useState(false);
   const mine = picked ?? pd.myPick ?? null;
+  const wordy = (pd.question?.length ?? 0) > WORDY ? ' wordy' : '';
 
   return (
     <>
@@ -80,7 +84,7 @@ function Answering({ state, pd, sendAction }: Screen) {
         : ghost ? <div className="trp-status">👻 Your candles <Candles lit={pd.ghostStreak || 0} /></div>
         : <div className="trp-status alive">Alive · {money(pd.stake)} question</div>}
       {pd.category && <div className="trp-category">{pd.category}</div>}
-      <div className="player-prompt-text trp-question">{pd.question}</div>
+      <div className={`player-prompt-text trp-question${wordy}`}>{pd.question}</div>
       {sent ? (
         <PhoneWaiting
           title="Answer locked ✓"
@@ -97,7 +101,7 @@ function Answering({ state, pd, sendAction }: Screen) {
               <b>{double ? '🔥 Doubling down' : 'Double down?'}</b> Right: 2 steps on. Wrong: 2 back.
             </button>
           )}
-          <div className="trp-choices">
+          <div className={`trp-choices${wordy}`}>
             {pd.choices?.map((c: string, idx: number) => (
               <button key={idx} type="button" className="trp-choice" onClick={() => {
                 setPicked(idx);
@@ -171,7 +175,7 @@ function CallFates({ state, pd, hd, sendAction }: Screen) {
     <>
       <div className="trp-title">{ghost ? 'Who will you haunt?' : 'You’re safe. Are they?'}</div>
       <div className="trp-how">
-        <b>{hd.miniGameName}</b> Call one fate, quickly.{' '}
+        <b>{hd.miniGameName}:</b> call one fate, quickly.{' '}
         {ghost ? <>A right call lights a candle. <Candles lit={pd.candles || 0} /></> : 'A right call pays.'}
       </div>
       <div className="trp-fates">

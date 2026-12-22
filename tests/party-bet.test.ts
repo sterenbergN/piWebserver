@@ -338,3 +338,15 @@ test('the audience’s pick closes with the betting, and still counts', async ()
   assert.equal(state.audience!.A1.score, 1, 'the early pick was scored');
   assert.equal(state.audience!.A2.score, 0);
 });
+
+test('four-figure wins and totals fit side by side on a payout card', () => {
+  // The last race's double stakes pay "+$1,380", which ran into the "$1,120" beside it on the TV.
+  const fit = (net: number, balance: number) => {
+    const html = renderToStaticMarkup(createElement(views.PayoutCard, { p: { name: 'Gus', avatar: '🐵' }, r: { net }, balance, shown: true, big: false }));
+    const scale = Number(/--fit:([\d.]+)/.exec(html)?.[1]);
+    return scale * [...html.matchAll(/derby-pay-(?:net|total)">([^<]+)/g)].reduce((n, m) => n + m[1].length, 0);
+  };
+  for (const [net, balance] of [[200, 2080], [1380, 1120], [-2400, -1300], [10400, -12000]]) {
+    assert.ok(fit(net, balance) <= 11.7, `${net} and ${balance} take ${fit(net, balance)} characters of room`);
+  }
+});

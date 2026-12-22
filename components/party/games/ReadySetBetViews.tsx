@@ -79,12 +79,17 @@ function Chip({ bet, player, state }: { bet: LaneBet; player: any; state?: strin
   );
 }
 
-function PayoutCard({ p, r, balance, shown, big }: { p: any; r: { net: number }; balance?: number; shown: boolean; big: boolean }) {
+/** Double stakes make "+$1,380" and "$1,120", too long side by side at full size: both shrink to fit. */
+const PAY_ROOM = 11.5;
+export function PayoutCard({ p, r, balance, shown, big }: { p: any; r: { net: number }; balance?: number; shown: boolean; big: boolean }) {
+  const net = r.net === 0 ? 'Even' : gain(r.net);
+  const total = typeof balance === 'number' ? money(balance) : '';
+  const fit = Math.min(1, PAY_ROOM / (net.length + total.length));
   return (
-    <div className={`derby-pay ${r.net > 0 ? 'up' : r.net < 0 ? 'down' : ''} ${shown ? (big ? 'reveal-slam big' : 'reveal-land') : 'reveal-wait'}`} aria-hidden={shown ? undefined : true}>
+    <div className={`derby-pay ${r.net > 0 ? 'up' : r.net < 0 ? 'down' : ''} ${shown ? (big ? 'reveal-slam big' : 'reveal-land') : 'reveal-wait'}`} style={{ '--fit': fit.toFixed(2) } as CSSProperties} aria-hidden={shown ? undefined : true}>
       <div className="derby-pay-who"><span>{p.avatar || p.name.charAt(0)}</span> <b>{p.name}</b></div>
-      <div className="derby-pay-net">{r.net === 0 ? 'Even' : gain(r.net)}</div>
-      {typeof balance === 'number' && <div className="derby-pay-total">{money(balance)}</div>}
+      <div className="derby-pay-net">{net}</div>
+      {total && <div className="derby-pay-total">{total}</div>}
     </div>
   );
 }

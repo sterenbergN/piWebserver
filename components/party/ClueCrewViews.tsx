@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { partyAudio } from './audio';
 import { MAX_CLUE_COUNT, MAX_CLUE_LENGTH, TEAMS, clueProblem, countProblem, type CardOwner, type Team } from '@/lib/party/clue-words';
+import { useHasTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 
 // Clue Crew's screens: the board and team panels on the TV, and on the phone the
@@ -419,6 +420,7 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
   sendHostAction: (a: any) => Promise<boolean>;
 }) {
   const [selected, setSelected] = useState<number | null>(null);
+  const hasTv = useHasTv();
   if (!pd || !hd.board) return null;
   const myTeam = pd.team;
   const active = hd.turnTeam ?? 0;
@@ -465,7 +467,7 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
         </div>
         {isVip
           ? <button type="button" className="party-btn party-btn-primary" onClick={() => sendHostAction({ type: 'BEGIN_CLUES' })}>Start the board ▶</button>
-          : <div className="player-waiting-sub" style={{ textAlign: 'center' }}>Waiting for the host to start…</div>}
+          : <div className="player-waiting-sub" style={{ textAlign: 'center' }}>Waiting for the {hasTv ? 'host' : 'VIP'} to start…</div>}
       </div>
     );
   }
@@ -474,9 +476,18 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
   /** The other crew is up: their clue-giver can get the next clue ready. */
   const early = !over && pd.isGiver && active !== myTeam;
   const keyOwners = pd.key;
+  /** How the turn or the game went. The TV says it big; without one it goes above the board, not below the fold. */
+  const outcome = phase === 'TURN_RESULT' && hd.result ? <TurnSummary r={hd.result} players={players} compact />
+    : over ? (
+      <div className="cc-phone-clue" style={teamStyle(hd.winner)}>
+        <span className="cc-clue">{hd.winner !== null && hd.winner !== undefined ? `${TEAMS[hd.winner].emoji} ${TEAMS[hd.winner].name} win!` : 'Game over'}</span>
+        <span className="cc-guesses">{hd.winner === myTeam ? 'That’s you! 🎉' : hd.reason}</span>
+      </div>
+    ) : null;
   return (
     <div className="cc-phone">
       {header}
+      {!hasTv && outcome}
       {phase === 'CLUE' && (
         pd.phase === 'CLUE'
           ? <div className="cc-phone-note strong">Your turn: link some of your <span style={{ color: TEAMS[active].color }}>{TEAMS[active].name}</span> words with one word, and say how many. Avoid the others, and never the 💣.</div>
@@ -542,16 +553,8 @@ export function ClueCrewPhone({ phase, pd, hd, players, meId, isVip, sendAction,
         </div>
       )}
       {pd.phase === 'CLUE' && <ClueForm s={hd} pd={pd} meId={meId} sendAction={sendAction} />}
-      {phase === 'TURN_RESULT' && hd.result && <TurnSummary r={hd.result} players={players} compact />}
-      {over && (
-        <>
-          <div className="cc-phone-clue" style={teamStyle(hd.winner)}>
-            <span className="cc-clue">{hd.winner !== null && hd.winner !== undefined ? `${TEAMS[hd.winner].emoji} ${TEAMS[hd.winner].name} win!` : 'Game over'}</span>
-            <span className="cc-guesses">{hd.winner === myTeam ? 'That’s you! 🎉' : hd.reason}</span>
-          </div>
-          {hd.history && <History history={hd.history} versus={hd.versus} compact />}
-        </>
-      )}
+      {hasTv && outcome}
+      {over && hd.history && <History history={hd.history} versus={hd.versus} compact />}
     </div>
   );
 }

@@ -104,7 +104,13 @@ export function roomEventStream(
 
       const onUpdate = () => { push().catch(() => {}); };
       const extra = Object.entries(hooks.events || {}).map(([name, payload]) => {
-        const handler = () => { try { send(`event: ${name}\ndata: ${JSON.stringify(payload())}\n\n`); } catch { /* skip one */ } };
+        const handler = () => {
+          try {
+            const data = payload();
+            // Nothing for this page: send nothing.
+            if (data !== undefined) send(`event: ${name}\ndata: ${JSON.stringify(data)}\n\n`);
+          } catch { /* skip one */ }
+        };
         return { channel: `${name}-${roomCode}`, handler };
       });
       for (const [name, payload] of Object.entries(hooks.live || {})) {

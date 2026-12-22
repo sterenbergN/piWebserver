@@ -48,3 +48,13 @@ test('nothing on the kart TV screens scrolls, and a paused game doesn’t push t
   assert.match(css, /body\.party-tv \.party-paused-anchor \{[^}]*height: 0/);
   assert.match(css, /body\.party-tv \.party-paused \{[^}]*position: absolute/);
 });
+
+test('the reaction bar stays at the bottom of a long phone screen, on top of what scrolls under it', () => {
+  // overflow-x: hidden on .party-root made it a scroll box of its own, so the bar inside never stuck:
+  // on Bluff Clash's results it sat 200px below the screen.
+  const css = readFileSync(new URL('../app/party/party.css', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const rule = (name: string) => css.slice(css.indexOf(`\n${name} {`), css.indexOf('}', css.indexOf(`\n${name} {`)));
+  const overflow = [...rule('.party-root').matchAll(/overflow(?:-x)?: (\w+);/g)].map((m) => m[1]);
+  assert.equal(overflow.at(-1), 'clip', 'the last overflow set is the one that counts');
+  assert.match(rule('.party-reaction-bar'), /position: sticky; bottom: 0; z-index: \d+;/);
+});

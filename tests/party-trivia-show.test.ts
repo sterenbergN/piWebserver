@@ -150,3 +150,17 @@ test('a locked answer uses the shared waiting screen', async () => {
   assert.match(html, /Answer locked/);
   assert.ok(html.includes('C. '), 'and says which answer, also after a reload');
 });
+
+test('a paragraph of a study question gets smaller type on phones, so its answers stay on the screen', async () => {
+  // At full size a 370-letter question pushed answers C and D below the screen, with the clock running.
+  const s = await started(3);
+  const phone = () => {
+    const payload = playerStream.buildPlayerPayload(s, 'p1');
+    return renderToStaticMarkup(createElement(views.TriviaDeathPhone, { state: payload, pd: payload.data, hd: payload.publicData, paused: false, sendAction: async () => true }));
+  };
+  s.playerData.p1.question = 'What is the capital of Peru?';
+  assert.doesNotMatch(phone(), /wordy/);
+  s.playerData.p1.question = 'A 67-year-old man comes to the emergency department. '.repeat(7);
+  assert.match(phone(), /trp-question wordy/);
+  assert.match(phone(), /trp-choices wordy/);
+});

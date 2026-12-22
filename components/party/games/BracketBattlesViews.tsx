@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { safetyQuip } from '@/components/party/PhoneExtras';
-import { useWatchTv } from '@/components/party/show/hasTv';
+import { useHasTv, useWatchTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal, useRevealStep } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
@@ -550,6 +550,7 @@ function PhoneTree({ pd, hd, players, meId }: { pd: any; hd: any; players: Playe
 export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: SendAction }) {
   const [voted, setVoted] = useState(false);
   const [inputValue, setInputValue] = useState('');
+  const hasTv = useHasTv();
   const players: Players = state.players;
   const revealing = ['MATCH_RESULT', 'ROBBED', 'CHAMPION'].includes(state.phase);
   const step = useRevealStep(revealing ? `${state.phase}-${pd?.matchId ?? ''}-${pd?.game ?? ''}` : null, hd?.revealTimeline || [0]);
@@ -592,7 +593,7 @@ export function BracketBattlesPhone({ state, pd, hd, sendAction }: { state: any;
       {pd.phase === 'WAITING' && (
         <PhoneWaiting
           {...waitProps}
-          title={pd.onScreen ? 'You’re on screen! 📺' : pd.mashing ? 'Tiebreaker! 🔨' : pd.written?.length > 1 ? 'All three in ✓' : 'Answer locked in ✓'}
+          title={pd.onScreen ? (hasTv ? 'You’re on screen! 📺' : 'They’re voting on yours! 🤫') : pd.mashing ? 'Tiebreaker! 🔨' : pd.written?.length > 1 ? 'All three in ✓' : 'Answer locked in ✓'}
           detail={pd.written ? pd.written.map((w: { prompt: string; answer: string }, i: number) => (
             <div key={i} className="comedy-wait-pair"><span className="comedy-wait-prompt">“{w.prompt}”</span><span>{w.answer}</span></div>
           )) : pd.answers ? (

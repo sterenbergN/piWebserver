@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useHasTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
@@ -143,6 +144,7 @@ function BluffOwnOutcome({ state, pd }: { state: any; pd: any }) {
 export function BluffClashPhone({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
   const [voted, setVoted] = useState<string | null>(null);
   const [inputValue, setInputValue] = useState('');
+  const hasTv = useHasTv();
 
   // A new screen starts fresh.
   useEffect(() => {
@@ -239,7 +241,8 @@ export function BluffClashPhone({ state, pd, hd, sendAction }: { state: any; pd:
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
           <BluffOwnOutcome state={state} pd={pd} />
           {hd.prompt && <div className="player-prompt-box" style={{ fontSize: '0.95rem', marginBottom: '0.2rem' }}>{hd.prompt}</div>}
-          {hd.revealed?.map((r: any) => (
+          {/* The TV builds up to the truth; a phone on its own starts with it, or it's below the fold. */}
+          {(hasTv ? hd.revealed : [...(hd.revealed || [])].sort((a: any, b: any) => Number(Boolean(b.isTruth)) - Number(Boolean(a.isTruth))))?.map((r: any) => (
             <div
               key={r.id}
               className="party-card"

@@ -264,6 +264,34 @@ test('room streams send a named ping pages can see, not only a comment', async (
 
 // ─── 8. Reactions ─────────────────────────────────────────────────────────────
 
+test('with no TV, a reaction reaches the phones; with one, phones are sent nothing', async () => {
+  const { GET } = await import('../app/api/party/stream/player/route');
+  for (const phonesOnly of [true, false]) {
+    const { roomCode } = await engine.createRoom('quip-clash', { phonesOnly });
+    const ann = key(await engine.joinRoom(roomCode, 'Ann'));
+    const ben = key(await engine.joinRoom(roomCode, 'Ben'));
+    const abort = new AbortController();
+    const res = await GET(new Request(`http://x/api/party/stream/player?roomCode=${roomCode}&playerId=${ben}`, { signal: abort.signal }));
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let text = decoder.decode((await reader.read()).value);
+    let open = true;
+    const reading = (async () => { while (open) { const { value, done } = await reader.read(); if (done) return; text += decoder.decode(value); } })().catch(() => {});
+    await engine.processAction(roomCode, ann, { type: 'SUBMIT_REACTION', emoji: '😂' });
+    // Something always sent afterwards, so "nothing came" isn't just "not yet".
+    emitter.partyEmitter.emit(`dials-${roomCode}`);
+    const end = Date.now() + 2000;
+    while (!text.includes('event: dials') && Date.now() < end) await new Promise((ok) => setTimeout(ok, 10));
+    open = false;
+    abort.abort();
+    await reader.cancel();
+    await reading;
+    assert.match(text, /event: dials/);
+    assert.equal(/event: reactions\ndata: .*😂/.test(text), phonesOnly, phonesOnly ? 'Ben sees it' : 'the TV has it');
+    assert.equal(text.includes('event: reactions'), phonesOnly);
+  }
+});
+
 test('a reaction reaches the TV without saving the room', async () => {
   const { roomCode, hostId } = await engine.createRoom('quip-clash');
   const ann = key(await engine.joinRoom(roomCode, 'Ann'));

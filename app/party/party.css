@@ -70,7 +70,9 @@
   background: var(--party-bg);
   color: var(--party-text);
   font-family: var(--party-font-body);
+  /* clip, not hidden: hidden makes this its own scroll box, and the reaction bar inside stops sticking. */
   overflow-x: hidden;
+  overflow-x: clip;
   position: relative;
 }
 
@@ -1459,6 +1461,9 @@ body.party-tv main.container, body.party-phone main.container { max-width: none;
 .party-reaction { position: absolute; bottom: -80px; display: flex; flex-direction: column; align-items: center; animation: reactionFloat 3.2s ease-out forwards; }
 .party-reaction-emoji { font-size: clamp(2.5rem, 5vw, 4.5rem); filter: drop-shadow(0 6px 10px rgba(0,0,0,0.4)); }
 .party-reaction-from { font-size: 1.3rem; margin-top: -0.4rem; }
+/* On phones (rooms with no TV) they're smaller, so they don't cover what's being read. */
+body.party-phone .party-reaction-emoji { font-size: 1.9rem; }
+body.party-phone .party-reaction-from { font-size: 0.95rem; margin-top: -0.25rem; }
 @keyframes reactionFloat {
   0% { transform: translateY(0) scale(0.6); opacity: 0; }
   10% { opacity: 1; transform: translateY(-12vh) scale(1.1); }
@@ -1515,8 +1520,8 @@ body.party-tv main.container, body.party-phone main.container { max-width: none;
 }
 .party-avatar-option[aria-checked="true"] { border-color: var(--party-yellow); background: rgba(250,204,21,0.18); transform: scale(1.08); }
 .party-reaction-bar {
-  position: sticky; bottom: 0; display: flex; justify-content: space-around; gap: 0.25rem;
-  padding: 0.5rem 0.4rem calc(0.5rem + env(safe-area-inset-bottom)); background: rgba(8,4,20,0.9); border-top: 1px solid var(--party-border);
+  position: sticky; bottom: 0; z-index: 15; display: flex; justify-content: space-around; gap: 0.25rem;
+  padding: 0.5rem 0.4rem calc(0.5rem + env(safe-area-inset-bottom)); background: rgba(8,4,20,0.96); border-top: 1px solid var(--party-border);
 }
 .party-reaction-bar button { flex: 1 1 0; min-width: 0; font-size: clamp(1.25rem, 6.5vw, 1.6rem); background: none; border: none; cursor: pointer; padding: 0.2rem 0; transition: transform 0.1s; touch-action: manipulation; }
 .party-reaction-bar button:active { transform: scale(1.4); }
@@ -1708,6 +1713,8 @@ body.party-tv .party-paused-anchor { position: relative; height: 0; }
 .debate-chip.mine { background: var(--debate-color); color: #000; }
 .debate-phone-quote { background: rgba(0,0,0,0.25); border-radius: 12px; padding: 0.65rem 0.8rem; margin-bottom: 0.75rem; font-weight: 700; line-height: 1.35; word-break: break-word; }
 .debate-phone-quote.mine { border-left: 3px solid var(--debate-color); }
+.debate-phone-typed { width: 100%; }
+.debate-phone-typed .debate-phone-quote:last-child { margin-bottom: 0; }
 .debate-phone-input { resize: none; min-height: 4.5rem; font-size: 1rem; padding: 0.75rem 0.9rem; }
 .debate-phone-vote { display: flex; flex-direction: column; gap: 0.4rem; width: 100%; text-align: left; background: var(--party-surface); color: var(--party-text); border: 2px solid var(--party-border); border-left: 6px solid var(--debate-color); border-radius: var(--party-radius); padding: 0.9rem 1rem; font: inherit; }
 button.debate-phone-vote { cursor: pointer; transition: transform 0.1s; }
@@ -1797,6 +1804,11 @@ button.debate-phone-vote:disabled:not(.chosen) { opacity: 0.5; }
 .debate-side-btn.on { background: var(--debate-color); color: #000; }
 .debate-side-btn:active { transform: scale(0.97); }
 .debate-heckle-feed { display: flex; flex-direction: column; gap: 0.5rem; width: 100%; align-items: center; }
+.debate-heckle-slot { height: 5.4rem; }
+.debate-heckle-slot .debate-heckle-feed { flex-direction: row; justify-content: center; align-items: flex-start; }
+.debate-heckle-slot .debate-heckle { flex: 0 1 auto; min-width: min-content; font-size: 0.85rem; line-height: 1.2; padding: 0.4rem 0.7rem; }
+/* The newest two: three don't fit side by side. */
+.debate-heckle-slot .debate-heckle:nth-last-child(n + 3) { display: none; }
 .debate-heckle.small { font-size: 0.95rem; max-width: 90%; }
 @media (max-width: 720px) { .debate-floor { height: 120px; } .debate-floor-avatar { width: 30px; height: 30px; font-size: 1rem; } }
 

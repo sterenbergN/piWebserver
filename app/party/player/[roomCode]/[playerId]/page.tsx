@@ -3,7 +3,7 @@ import { useState, useEffect, use, useRef, useCallback, type ReactNode } from 'r
 import { localToday } from '@/lib/habits/dates';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
-import { useImmersive } from '@/components/party/HostShow';
+import { ReactionLayer, useImmersive } from '@/components/party/HostShow';
 import { ReactionBar, PhoneSessionControls, HowToPlayModal, useTurnBuzz } from '@/components/party/PhoneExtras';
 import { PhoneControlBar, PhoneLobby } from '@/components/party/PhoneController';
 import { DebateDuelPhone } from '@/components/party/DebateDuelViews';
@@ -60,6 +60,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const [state, setState] = useState<any>(null);
   const [error, setError] = useState('');
   const [sendError, setSendError] = useState('');
+  /** Everyone's emoji reactions: only sent here in a room with no TV to show them. */
+  const [reactions, setReactions] = useState<any[] | undefined>(undefined);
 
   useImmersive('party-phone');
 
@@ -116,7 +118,11 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         setState(data);
       }
     },
-    events: { dials: publishLiveDials },
+    events: {
+      dials: publishLiveDials,
+      // The server sends only fresh ones; stamped with this phone's own clock, which the layer reads.
+      reactions: (list: any[]) => setReactions(list.map((r) => ({ ...r, at: Date.now() }))),
+    },
   });
 
   const sendAction = async (action: any): Promise<boolean> => {
@@ -263,7 +269,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       {paused && (
         <div className="party-paused party-content" role="status">
           <strong>⏸️ Paused</strong>
-          <span>{isVip ? 'Tap Resume when you’re ready. The clock picks up where it stopped.' : 'Answers are locked until the host starts the clock again.'}</span>
+          <span>{isVip ? 'Tap Resume when you’re ready. The clock picks up where it stopped.' : `Answers are locked until the ${state.settings?.phonesOnly ? 'VIP' : 'host'} starts the clock again.`}</span>
         </div>
       )}
       {reconnecting && (
@@ -376,6 +382,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
       {!isKartRacing && !(state.gameType === 'wavelength' && state.phase === 'DIALING' && pd?.isPsychic) && (
         <ReactionBar onReact={(emoji) => { sendAction({ type: 'SUBMIT_REACTION', emoji }); }} />
       )}
+      {state.settings?.phonesOnly && <ReactionLayer reactions={reactions} players={state.players} />}
       {showRulesModal && (
         <HowToPlayModal
           initialGameType={state.gameType}

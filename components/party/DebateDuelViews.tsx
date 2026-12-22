@@ -368,6 +368,12 @@ function HeckleColumns({ heckles, children }: { heckles: Heckle[]; children: Rea
   );
 }
 
+/** What the speaker typed instead of saying. The TV shows it; without one, every phone does. */
+function TypedPoints({ typed, side }: { typed?: string[]; side: Side }) {
+  if (useHasTv() || !typed?.length) return null;
+  return <div className="debate-phone-typed" style={sideStyle(side)} aria-live="polite">{typed.map((t, i) => <div key={i} className="debate-phone-quote mine">“{t}”</div>)}</div>;
+}
+
 /** The latest heckles on a debater's phone: ammo for their argument. */
 function HeckleFeed({ heckles }: { heckles: Heckle[] }) {
   const fresh = useFreshHeckles(heckles).slice(-3);
@@ -563,6 +569,7 @@ function PhoneScreen({ phase, pd, hd, players, meId, secondsLeft, sendAction, wa
         <div className="debate-phone-center">
           <div className="debate-phone-heading"><Who p={players[hd.speakerId]} side={side} size="1.1rem" /> is talking · {secs}s</div>
           {topicBox}
+          <TypedPoints typed={hd.typed} side={side} />
           <HeckleFeed heckles={hd.heckles || []} />
           <p className="player-waiting-sub">Your turn’s coming. The heckles are fair game to use.</p>
         </div>
@@ -572,7 +579,10 @@ function PhoneScreen({ phase, pd, hd, players, meId, secondsLeft, sendAction, wa
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.9rem' }}>
         <div className="debate-phone-heading" style={sideStyle(side)}><Who p={players[hd.speakerId]} side={side} size="1.1rem" /> is talking · {secs}s</div>
         {topicBox}
+        <TypedPoints typed={hd.typed} side={side} />
         <SidePicker current={standing} onPick={pickSide} />
+        {/* A row that keeps its height, so a heckle landing never moves the buttons under a thumb. */}
+        {!hasTv && <div className="debate-heckle-slot"><HeckleFeed heckles={hd.heckles || []} /></div>}
         <HeckleBox speaker={players[hd.speakerId]?.name || 'them'} onSend={(text) => sendAction({ type: 'SUBMIT_HECKLE', text })} />
       </div>
     );

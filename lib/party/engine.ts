@@ -658,6 +658,15 @@ export function recentReactions(roomCode: string): Reaction[] {
   return memory.reactions.get(roomCode) || [];
 }
 
+/**
+ * The last few seconds of reactions for a phone, in a room with no TV to float them on (undefined
+ * in a room with one). Their age is judged here: a phone's own clock can be minutes out.
+ */
+export function phoneReactions(state: GameState | null): Reaction[] | undefined {
+  if (!state?.settings?.phonesOnly) return undefined;
+  return recentReactions(state.roomCode).filter((r) => Date.now() - r.at < 5000);
+}
+
 function addReaction(roomCode: string, from: string, emoji: unknown): boolean {
   if (!isReaction(emoji)) return false;
   const list = memory.reactions.get(roomCode) || [];

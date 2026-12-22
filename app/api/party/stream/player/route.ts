@@ -1,7 +1,8 @@
-import { getGameState, normalizeRoomCode, resolvePlayerKey, setPlayerConnected } from '@/lib/party/engine';
+import { getGameState, normalizeRoomCode, phoneReactions, resolvePlayerKey, setPlayerConnected } from '@/lib/party/engine';
 import { liveDialsEvent } from '@/lib/party/live-dials';
 import { buildPlayerPayload } from '@/lib/party/player-stream';
 import { roomEventStream } from '@/lib/party/sse';
+import type { GameState } from '@/lib/party/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -20,6 +21,7 @@ export async function GET(request: Request) {
   }
 
   let connectedId: string | null = null;
+  let room: GameState | null = null;
   let opened = false;
   return roomEventStream(
     request,
@@ -32,10 +34,13 @@ export async function GET(request: Request) {
         return { payload: { error: 'You were removed from this room' }, close: true };
       }
       connectedId = playerId;
+      room = state;
 
       return { payload: buildPlayerPayload(state, playerId) };
     },
     {
+      // With no TV in the room, reactions float up the phones instead.
+      events: { reactions: () => phoneReactions(room) },
       // Mind Meter's needle, several times a second.
       live: { dials: () => (connectedId ? liveDialsEvent(roomCode) : null) },
       // Lets the host see who dropped, and lets a dropped player rejoin by name.

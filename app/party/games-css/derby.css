@@ -114,10 +114,10 @@
 .derby-pay.big { border-color: var(--party-yellow); box-shadow: 0 0 1.4rem rgba(245,158,11,0.6); }
 .derby-pay-who { grid-column: 1 / -1; display: flex; gap: 0.35rem; align-items: center; font-size: 1.1rem; min-width: 0; }
 .derby-pay-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.derby-pay-net { font-size: 1.6rem; font-weight: 900; line-height: 1.1; }
+.derby-pay-net { font-size: calc(1.6rem * var(--fit, 1)); font-weight: 900; line-height: 1.76rem; white-space: nowrap; }
 .derby-pay.up .derby-pay-net { color: #4ade80; }
 .derby-pay.down .derby-pay-net { color: #ff8080; }
-.derby-pay-total { font-size: 1rem; font-weight: 800; color: var(--party-text-muted); }
+.derby-pay-total { white-space: nowrap; font-size: calc(1rem * var(--fit, 1)); font-weight: 800; color: var(--party-text-muted); }
 
 /* Ten or more players: the score strip is two rows, so the stage sits higher and a little tighter. */
 .derby.crowded { margin-bottom: 3rem; gap: 0.5rem; }

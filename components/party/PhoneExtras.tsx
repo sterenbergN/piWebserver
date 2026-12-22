@@ -7,6 +7,7 @@ import { AVATARS, REACTIONS } from '@/lib/party/avatars';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import { gamesForRoom } from '@/lib/party/catalog';
 import { GameType } from '@/lib/party/types';
+import { useHasTv } from './show/hasTv';
 
 export function safeVibrate(pattern: number | number[]) {
   try {
@@ -18,10 +19,11 @@ export function safeVibrate(pattern: number | number[]) {
   }
 }
 
-/** Emoji bar at the bottom of a phone: tap to throw a reaction onto the TV. */
+/** Emoji bar at the bottom of a phone: tap to throw a reaction onto the TV, or onto every phone without one. */
 export function ReactionBar({ onReact }: { onReact: (emoji: string) => void }) {
+  const hasTv = useHasTv();
   return (
-    <div className="party-reaction-bar" role="toolbar" aria-label="Send a reaction to the TV">
+    <div className="party-reaction-bar" role="toolbar" aria-label={hasTv ? 'Send a reaction to the TV' : 'Send everyone a reaction'}>
       {REACTIONS.map((e) => (
         <button key={e} aria-label={`React ${e}`} onClick={() => { safeVibrate(15); onReact(e); }}>{e}</button>
       ))}

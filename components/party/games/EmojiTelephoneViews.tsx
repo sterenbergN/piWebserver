@@ -134,7 +134,7 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
                 ? (pd.myExact ? `🎯 Spot on! +${(pd.myPoints || 0).toLocaleString()}` : `Your guess scored +${(pd.myPoints || 0).toLocaleString()}`)
                 : 'No guess from you this time'}
               {!pd.isAuthor && pd.myBonus > 0 && <span className="comedy-own-sub">⚡ {pd.myBonus} of that for being quick</span>}
-              {!pd.isAuthor && pd.myRank && r.guesses.length > 1 && <span className="comedy-own-sub">{pd.myRank === 1 ? 'Closest guess!' : `#${pd.myRank} of ${r.guesses.length} guesses`}</span>}
+              {!pd.isAuthor && pd.myRank && pd.myPoints > 0 && r.guesses.length > 1 && <span className="comedy-own-sub">{pd.myRank === 1 ? 'Closest guess!' : `#${pd.myRank} of ${r.guesses.length} guesses`}</span>}
             </div>
             <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.9rem', textTransform: 'uppercase' }}>
               🔗 Clue {pd.round} of {pd.totalRounds}

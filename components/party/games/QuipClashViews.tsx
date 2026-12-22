@@ -272,6 +272,8 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
   const [voted, setVoted] = useState<string | null>(null);
   const hasTv = useHasTv();
   const watchTv = useWatchTv();
+  /** The answer mine is up against: on the TV, or on my own phone without one. */
+  const rival = pd?.phase === 'WAITING' && pd.myAnswer ? pd.answers?.find((a: any) => a.answer !== pd.myAnswer)?.answer : undefined;
 
   // New prompts (next Quip Clash round) start with empty answer boxes.
   const promptKey = JSON.stringify(state?.data?.prompts ?? null);
@@ -363,8 +365,8 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
         state.phase === 'VOTING' && (pd.prompt || hd?.prompt) ? (
           <PhoneWaiting
             {...waitProps}
-            title="You’re on screen! 🤫"
-            detail={<><div className="comedy-wait-prompt">“{pd.prompt || hd.prompt}”</div>{pd.myAnswer && <div>Yours: {pd.myAnswer}</div>}</>}
+            title={hasTv ? 'You’re on screen! 🤫' : 'They’re voting on yours! 🤫'}
+            detail={<><div className="comedy-wait-prompt">“{pd.prompt || hd.prompt}”</div>{pd.myAnswer && <div>Yours: {pd.myAnswer}</div>}{!hasTv && rival && <div>Theirs: {rival}</div>}</>}
             tip="Keep a straight face: nobody knows which answer is yours."
           />
         ) : (

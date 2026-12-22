@@ -698,7 +698,7 @@ export function TitleCard({ card, color }: { card: { title: string; subtitle?: s
   );
 }
 
-/** Emoji reactions from phones, floating up the TV. */
+/** Emoji reactions from phones, floating up the TV (or up every phone, in a room without one). */
 export function ReactionLayer({ reactions, players }: { reactions?: Reaction[]; players: Record<string, Player> }) {
   const [shown, setShown] = useState<(Reaction & { left: number })[]>([]);
   const seen = useRef<number>(Number.POSITIVE_INFINITY);
