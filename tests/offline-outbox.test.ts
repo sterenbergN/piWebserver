@@ -423,6 +423,9 @@ test('journal: marks tell texts apart, and the list shows unsent days', () => {
   assert.equal(textMark('abc'), textMark('abc'));
   assert.equal(new Set(['', 'a', 'b', 'ab', 'ba', 'a\n', 'A'].map(textMark)).size, 7);
   const store = phone();
+  // A send finishing just after a first space or new line used to take it out from under the caret.
+  type(store, '\n');
+  assert.equal(dayView(undefined, listChanges(store, 'ann'), TODAY).text, '\n');
   type(store, 'Three whole words');
   const view = listView({ entries: [], todo: [], questions: [] }, listChanges(store, 'ann'), () => undefined);
   assert.deepEqual(view.entries.map((e) => [e.date, e.words]), [[TODAY, 3]]);

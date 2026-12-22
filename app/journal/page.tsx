@@ -121,7 +121,7 @@ export default function JournalPage() {
   const showDay = useCallback(() => {
     const view = dayOnDevice(open.current.day);
     open.current.saved = view.saved;
-    setText(view.entry?.text ?? '');
+    setText(view.text);
     setMood(view.entry?.mood ?? null);
     setTalks(view.entry?.talks ?? []);
     setHere({ clash: view.clash, refused: view.refused, unsent: view.unsent, unseen: !view.seen });

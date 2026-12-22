@@ -49,7 +49,7 @@ export function bothTexts(theirs: string, mine: string) {
   return !mine.trim() ? theirs : !theirs.trim() ? mine : `${theirs.trimEnd()}\n\n---\n\n${mine.trimStart()}`;
 }
 
-export type DayView = { entry: JournalEntry | null; /** The other device's version, while they haven't chosen. */ clash: EntryClash | null; refused: string | null; unsent: boolean };
+export type DayView = { entry: JournalEntry | null; /** The words exactly as typed, even when they're only a space so far. */ text: string; /** The other device's version, while they haven't chosen. */ clash: EntryClash | null; refused: string | null; unsent: boolean };
 
 /** A day as it should show. `known` undefined: this device has never seen it. */
 export function dayView(known: JournalEntry | null | undefined, changes: Change[], date: DateKey): DayView {
@@ -63,6 +63,7 @@ export function dayView(known: JournalEntry | null | undefined, changes: Change[
     : null;
   return {
     entry,
+    text,
     clash: change?.held?.why === 'clash' ? (change.held.clash as EntryClash) : null,
     refused: change?.held?.why === 'refused' ? change.held.message : null,
     unsent: !!change,
