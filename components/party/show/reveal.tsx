@@ -4,7 +4,7 @@
 // points) and a hold that keeps the score strip still until the points beat lands, so the
 // strip never gives the result away. Games pick their own timeline; the page owns nothing.
 
-import { useEffect, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 
 /** Someone who asked the system for less motion sees every beat at once. */
 export function prefersReducedMotion(): boolean {
@@ -83,4 +83,29 @@ export function useHoldScores(key: string | null, ms: number) {
 
 export function useScoresHeld(): boolean {
   return useSyncExternalStore(subscribe, () => held, () => false);
+}
+
+/** How long the TV takes to land this result's outcome (0: nothing to wait for). */
+export function revealHoldMs(hd: { revealMs?: unknown; revealTimeline?: unknown } | null | undefined): number {
+  if (typeof hd?.revealMs === 'number') return Math.max(0, hd.revealMs);
+  const beats = Array.isArray(hd?.revealTimeline) ? hd.revealTimeline : [];
+  const last = beats[beats.length - 1];
+  return typeof last === 'number' ? Math.max(0, last) : 0;
+}
+
+/**
+ * A phone's own score, kept on the old number until the TV's reveal has landed: the header used to
+ * jump the moment the results phase began and give the outcome away.
+ */
+export function HeldScore({ score, holdMs, revealKey }: { score: number; holdMs: number; revealKey: string }) {
+  const [shown, setShown] = useState(score);
+  const key = holdMs > 0 ? revealKey : null;
+  const began = useRef<{ key: string | null; at: number }>({ key: null, at: 0 });
+  useEffect(() => {
+    if (began.current.key !== key) began.current = { key, at: Date.now() };
+    const wait = key === null || prefersReducedMotion() ? 0 : holdMs - (Date.now() - began.current.at);
+    const id = setTimeout(() => setShown(score), Math.max(0, wait));
+    return () => clearTimeout(id);
+  }, [score, key, holdMs]);
+  return <>{shown}</>;
 }

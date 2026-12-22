@@ -8,7 +8,7 @@ import { GAME_GUIDES } from '@/lib/party/guides';
 import { gamesForRoom } from '@/lib/party/catalog';
 import { GameType } from '@/lib/party/types';
 
-function safeVibrate(pattern: number | number[]) {
+export function safeVibrate(pattern: number | number[]) {
   try {
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
       navigator.vibrate(pattern);

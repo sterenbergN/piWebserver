@@ -3,6 +3,7 @@ import { isVipPlayer, startBlockedBy } from './engine';
 import { canPause } from './pause';
 import { computeWaitingOnNames } from './progress';
 import { nextGameVote } from './next-game';
+import { liveDialsOf } from './live-dials';
 import { GameState } from './types';
 
 /**
@@ -168,9 +169,10 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
     case 'wavelength':
       if (hd.psychicId) out.psychicId = hd.psychicId;
       if (typeof hd.multiplier === 'number') out.multiplier = hd.multiplier;
+      // Everyone's spot so far (the TV shows them too), for the faint team needle on each phone.
+      if (phase === 'DIALING') out.live = liveDialsOf(state);
       if (phase === 'ROUND_RESULTS') {
-        out.results = hd.results;
-        out.revealMs = hd.revealMs;
+        for (const k of ['results', 'revealMs', 'needle', 'teamZone', 'teamPoints', 'heroes']) out[k] = hd[k];
         if (hd.voided) {
           out.voided = true;
           out.voidReason = hd.voidReason;

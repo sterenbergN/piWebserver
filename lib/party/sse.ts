@@ -60,7 +60,9 @@ export const PING_MS = 15_000;
  *
  * `events` adds named events outside the room file: the emitter channel
  * `<name>-<roomCode>` sends `event: <name>` with whatever the function returns (the
- * TV's reactions, which are kept in memory, not saved with the room).
+ * TV's reactions, which are kept in memory, not saved with the room). `live` is the same for
+ * things that change several times a second (Mind Meter's needle): while the connection is
+ * backed up they aren't queued, and it gets the newest one when it recovers.
  */
 export function roomEventStream(
   request: Request,
@@ -70,11 +72,14 @@ export function roomEventStream(
     onOpen?: () => void | Promise<void>;
     onClose?: () => void | Promise<void>;
     events?: Record<string, () => unknown>;
+    live?: Record<string, () => unknown>;
     /** For tests: how often to ping. */
     pingMs?: number;
   } = {},
 ) {
   let cleanup = () => {};
+  /** Live events waiting for the connection to take more, by name. */
+  const waiting = new Map<string, () => void>();
 
   const stream = new ReadableStream({
     async start(controller) {
@@ -102,6 +107,10 @@ export function roomEventStream(
         const handler = () => { try { send(`event: ${name}\ndata: ${JSON.stringify(payload())}\n\n`); } catch { /* skip one */ } };
         return { channel: `${name}-${roomCode}`, handler };
       });
+      for (const [name, payload] of Object.entries(hooks.live || {})) {
+        const now = () => { try { send(`event: ${name}\ndata: ${JSON.stringify(payload())}\n\n`); } catch { /* skip one */ } };
+        extra.push({ channel: `${name}-${roomCode}`, handler: () => { if ((controller.desiredSize ?? 0) > 0) now(); else waiting.set(name, now); } });
+      }
       const heartbeat = setInterval(() => send(`event: ping\ndata: ${Date.now()}\n\n`), hooks.pingMs ?? PING_MS);
       cleanup = () => {
         clearInterval(heartbeat);
@@ -119,6 +128,12 @@ export function roomEventStream(
 
       await push();
       if (!closed) await hooks.onOpen?.();
+    },
+    // The connection has room again.
+    pull() {
+      const ready = [...waiting.values()];
+      waiting.clear();
+      ready.forEach((sendNow) => sendNow());
     },
     cancel() {
       cleanup();

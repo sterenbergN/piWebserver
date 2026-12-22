@@ -47,7 +47,10 @@ test('the herd lands last after a longer pause, then its points, then the Pink C
   assert.ok(split.beats.split! > split.beats.groups[1] && split.beats.points === null, 'a split herd gets its moment and no points');
 });
 
-test('results last as long as their reveal plus reading time', async () => {
+test('results last as long as their reveal plus reading time', async (t) => {
+  // Every look at the clock is a millisecond later: reading it twice put the timer and the move apart.
+  let clock = Date.now();
+  t.mock.method(Date, 'now', () => clock++);
   for (const answers of [
     ['Ranch', 'Ranch', 'Ranch', 'BBQ', 'BBQ', 'Mayo'],
     ['A', 'A', 'B', 'B'],
@@ -68,7 +71,7 @@ test('the TV builds up: rows wait for their beat, the herd card is last, the Pin
   const html = renderToStaticMarkup(createElement(views.HerdMentalityHost, { state, secondsLeft: 5, pct: 50, seated: [], sendAction: async () => true }));
   assert.match(html, /reveal-wait party-card herd-row herd-lone/);
   assert.match(html, /reveal-wait party-card herd-row herd-group herd"/);
-  assert.match(html, /reveal-wait herd-banner cow/);
+  assert.match(html, /reveal-wait herd-banner duck/);
   assert.doesNotMatch(html, /host-timer-bar"/, 'no countdown until the reveal is done');
 });
 
@@ -79,7 +82,7 @@ test('phones wait for the TV, then lead with your own outcome; a locked answer u
   assert.match(render(payload.publicData), /Eyes on the TV/);
   const after = render({ ...payload.publicData, revealMs: 0 });
   assert.ok(after.indexOf('You said') < after.indexOf('player-prompt-box'), 'your answer and outcome first');
-  assert.match(after, /Pink Cow/);
+  assert.match(after, /Odd Duck/);
 
   const s2 = makeState('herd-mentality', 3);
   await herd.herdMentalityLogic.onStart(s2);

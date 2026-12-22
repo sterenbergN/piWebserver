@@ -20,8 +20,9 @@ const cases: { name: string; state: Parameters<typeof onPhase>[0]; secret: strin
   { name: 'Quip forfeit', state: room('quip-clash', 'ROUND_RESULTS', { tally: { p1: 1, p2: 0 }, revealTimeline: [300, 1100, 1800] }), secret: 'Ann', at: 1100 },
   { name: 'Quip Final Round', state: room('quip-clash', 'FINAL_ROUND_RESULTS', { winners: ['p2'], revealTimeline: [400, 1200, 2000] }), secret: 'Bo', at: 2000 },
   { name: 'The Faker', state: room('the-faker', 'RESULTS', { fakerId: 'p3', fakerCaught: true, revealMs: 3500 }), secret: 'Cy', at: 3500 },
-  { name: 'Herd Pink Cow', state: room('herd-mentality', 'ROUND_RESULTS', { newPinkCowId: 'p2', revealMs: 6000 }), secret: 'Bo', at: 6000 },
-  { name: 'Wavelength target', state: room('wavelength', 'ROUND_RESULTS', { target: 73, results: { p1: {}, p2: {} } }), secret: '73' },
+  { name: 'Flock Odd Duck', state: room('herd-mentality', 'ROUND_RESULTS', { newPinkCowId: 'p2', revealMs: 6000 }), secret: 'Bo', at: 6000 },
+  { name: 'Mind Meter verdict', state: room('wavelength', 'ROUND_RESULTS', { teamZone: 0, heroes: [], results: { p1: {}, p2: {} } }), secret: 'Bullseye' },
+  { name: 'Mind Meter hero', state: room('wavelength', 'ROUND_RESULTS', { teamZone: 3, heroes: ['p2'], results: { p1: {}, p2: {} } }), secret: 'Bo' },
   { name: 'Killing Floor', state: room('trivia-death', 'KILLING_FLOOR_RESULTS', { dead: ['p3'], survived: ['p1'] }), secret: 'Cy' },
   { name: 'Bluff truth', state: room('bluff-clash', 'ROUND_RESULTS', { truth: 'emus', revealTimeline: [500, 1600, 2250, 3350, 4450, 5400] }), secret: 'emus', at: 3350 },
   { name: 'Bracket match', state: room('bracket-battles', 'MATCH_RESULT', { winner: { answer: 'Glitter' }, revealTimeline: [300, 960, 2060, 2760] }), secret: 'Glitter', at: 2060 },
@@ -45,7 +46,7 @@ test('the escalation moments are announced', () => {
   assert.match(onPhase(room('quip-clash', 'PROMPTING', { finalRound: true, multiplier: 3, round: 3 }), 'ROUND_RESULTS').card?.title || '', /Final Round/);
   assert.match(onPhase(room('quip-clash', 'PROMPTING', { multiplier: 2, round: 2 }), 'ROUND_RESULTS').say || '', /double/);
   assert.match(onPhase(room('bluff-clash', 'BLUFFING', { finalFib: true, multiplier: 3, round: 5 }), 'ROUND_RESULTS').say || '', /triple/);
-  assert.match(onPhase(room('wavelength', 'CLUE_GIVING', { multiplier: 2, round: 3 }), 'ROUND_RESULTS').card?.subtitle || '', /Double/);
+  assert.match(onPhase(room('wavelength', 'DIALING', { multiplier: 2, round: 3, clue: 'tea' }), 'ROUND_RESULTS').card?.subtitle || '', /Double/);
   assert.match(onPhase(room('bracket-battles', 'MATCHUP', { isFinal: true, answers: [{ answer: 'X' }, { answer: 'Y' }] }), 'MATCH_RESULT').card?.title || '', /Final/);
   assert.match(onPhase(room('trivia-death', 'QUESTION', { stake: 700, question: 'Q?' }), 'QUESTION_RESULTS').say || '', /^For 700 dollars: Q\?/);
 });
@@ -58,4 +59,16 @@ test('the score strip never catches up during render (a reveal sets its hold in 
   const calls = [...body.matchAll(/setShown\(/g)].map((m) => body.slice(Math.max(0, m.index! - 40), m.index!));
   assert.ok(calls.length > 0);
   for (const before of calls) assert.match(before, /setTimeout\(\(\) => $/, `setShown outside a timer: …${before}`);
+});
+
+test('a phone keeps its old score until the TV has landed the result', async () => {
+  const { revealHoldMs } = await import('../components/party/show/reveal');
+  assert.equal(revealHoldMs({ revealMs: 4200 }), 4200);
+  assert.equal(revealHoldMs({ revealTimeline: [0, 900, 2600] }), 2600, 'the last beat is the points');
+  assert.equal(revealHoldMs({}), 0, 'an ordinary screen has nothing to wait for');
+  assert.equal(revealHoldMs(null), 0);
+  // The header read the new score straight from the room, so it jumped before the TV said why.
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync(new URL('../app/party/player/[roomCode]/[playerId]/page.tsx', import.meta.url), 'utf8');
+  assert.match(page, /player-header-score">[^\n]*<HeldScore /);
 });

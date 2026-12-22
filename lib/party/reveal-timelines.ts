@@ -79,20 +79,21 @@ export function herdReveal(shape: HerdRevealShape) {
 
 export const herdResultsSeconds = (shape: HerdRevealShape) => revealSeconds(herdReveal(shape).timeline);
 
-// ─── Wavelength ────────────────────────────────────────────────────────────────
+// ─── Mind Meter ────────────────────────────────────────────────────────────────
 
-/** Everyone's guess lands on the dial, the target wedge sweeps in, the points, the Psychic's bonus. */
-export function wavelengthReveal(guesses: number) {
+/**
+ * The marks freeze, the lights sweep along the meter, the hidden zone lights up, then the verdict
+ * and what it pays. If someone's own spot beat the team's, they get the last beat.
+ */
+export function wavelengthReveal(heroes: boolean) {
   const b = new Beats();
-  const dial = b.add(0);
-  const marks = Array.from({ length: guesses }, (_, i) => b.add(i === 0 ? 700 : 350));
-  const wedge = b.add(1100);
-  const points = b.add(1200);
-  const psychic = b.add(900);
-  return { timeline: b.timeline, beats: { dial, marks, wedge, points, psychic } };
+  const freeze = b.add(0);
+  const sweep = b.add(900);
+  const target = b.add(1900);
+  const verdict = b.add(1100);
+  const hero = heroes ? b.add(1300) : null;
+  return { timeline: b.timeline, beats: { freeze, sweep, target, verdict, hero } };
 }
-
-export const wavelengthResultsSeconds = (guesses: number) => revealSeconds(wavelengthReveal(guesses).timeline);
 
 // ─── Trivia Death ──────────────────────────────────────────────────────────────
 

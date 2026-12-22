@@ -1,4 +1,5 @@
 import { getGameState, hostView, normalizeRoomCode, recentReactions } from '@/lib/party/engine';
+import { liveDialsEvent } from '@/lib/party/live-dials';
 import { roomEventStream } from '@/lib/party/sse';
 
 export const dynamic = 'force-dynamic';
@@ -21,5 +22,7 @@ export async function GET(request: Request) {
   }, {
     // Reactions are kept in memory, not in the room file: they arrive as their own small event.
     events: { reactions: () => (allowed ? recentReactions(roomCode) : []) },
+    // Mind Meter's needle, several times a second.
+    live: { dials: () => (allowed ? liveDialsEvent(roomCode) : null) },
   });
 }

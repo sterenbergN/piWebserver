@@ -15,6 +15,7 @@ import { ReadySetBetHost } from '@/components/party/games/ReadySetBetViews';
 import { SpyfallHost } from '@/components/party/games/SpyfallViews';
 import { HerdMentalityHost } from '@/components/party/games/HerdMentalityViews';
 import { WavelengthHost } from '@/components/party/games/WavelengthViews';
+import { publishLiveDials } from '@/components/party/games/liveMeter';
 import { BluffClashHost } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephoneHost } from '@/components/party/games/EmojiTelephoneViews';
 import { GameSwitcher } from '@/components/party/GamePicker';
@@ -132,7 +133,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
       setReactions(data.reactions);
     },
     // Reactions come on their own, without a room save behind them.
-    events: { reactions: (list) => setReactions(list) },
+    events: { reactions: (list) => setReactions(list), dials: publishLiveDials },
   });
 
   // The server fires timed phases itself; this is the fallback (retried, and re-armed on reconnect).
@@ -313,10 +314,10 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {/* ===== SPYFALL ===== */}
         {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
 
-        {/* ===== HERD MENTALITY ===== */}
+        {/* ===== FLOCK TOGETHER ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}
 
-        {/* ===== WAVELENGTH ===== */}
+        {/* ===== MIND METER ===== */}
         {state.gameType === 'wavelength' && <WavelengthHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
 
         {/* ===== BLUFF CLASH ===== */}

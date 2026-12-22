@@ -60,9 +60,9 @@ const PARTY_GAMES: NavItem[] = ([
   ['spyfall', 'Spyfall', '🕵️‍♀️', 'One spy doesn’t know the location'],
   ['bluff-clash', 'Bluff Clash', '🤥', 'Write fakes and fool your friends'],
   ['trivia-death', 'Trivia Death', '💀', 'Answer right or become a ghost'],
-  ['wavelength', 'Wavelength', '📡', 'One clue, dial in the bullseye'],
+  ['wavelength', 'Mind Meter', '🎚️', 'One clue, one shared needle'],
   ['clue-crew', 'Clue Crew', '🧩', 'Team word links, then see the AI’s clue'],
-  ['herd-mentality', 'Herd Mentality', '🐄', 'Think like the crowd'],
+  ['herd-mentality', 'Flock Together', '🦆', 'Think like the crowd'],
 ] as const).map(([id, label, icon, blurb]) => ({ href: `/party?tab=host&guide=${id}`, label, icon, blurb, keywords: 'party rules how to play' }));
 
 export function navGroups(isAdmin: boolean): NavGroup[] {

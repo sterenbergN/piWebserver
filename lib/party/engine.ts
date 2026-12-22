@@ -26,6 +26,7 @@ import { canPause, isKartRace, pauseGame, resumeGame } from './pause';
 import { getPrompts, listPacks, loadHouseholdSeen, rememberHouseholdSeen } from './prompts';
 import { DISCONNECT_GRACE_MS, claimVip, ensureVip, takeController } from './presence';
 import { doneMap } from './progress';
+import { dropLiveDials, isLiveDialAction, liveDialAction, liveDialsOf } from './live-dials';
 import { RULES_MS, nextGameVote, rulesMoment, suggestNextGames, wantsRules } from './next-game';
 
 const DATA_DIR = path.join(process.cwd(), '.data', 'party');
@@ -568,6 +569,7 @@ export function hostView(state: GameState) {
     ...rest,
     gameData: tvGameData,
     reactions: recentReactions(state.roomCode),
+    ...(state.gameType === 'wavelength' ? { liveDials: liveDialsOf(state) } : {}),
     pausable: canPause(state),
     startBlocked: state.phase === 'LOBBY' ? startBlockedBy(state) : null,
     done: state.phase === 'LOBBY' ? {} : doneMap(state),
@@ -683,6 +685,8 @@ async function submitReaction(code: string, actorKey: string, emoji: unknown): P
     else from = resolveAudienceKey(state, actorKey);
   }
   if (!from) return { success: false, error: 'You are not in this room' };
+  // Mind Meter: a 🔥 or 💀 from the clue-giver would say hot or cold. They have their own (SUBMIT_SQUIRM).
+  if (state.gameType === 'wavelength' && state.phase === 'DIALING' && from === state.gameData?.psychicId) return { success: true };
   // Rate-limited; a dropped reaction isn't an error worth showing.
   if (addReaction(code, from, emoji)) partyEmitter.emit(`reactions-${code}`);
   return { success: true };
@@ -881,6 +885,8 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
   // Reactions are kept in memory and never touch the room file or its lock, so a burst of
   // taps can't hold up anyone's answer.
   if (action.type === 'SUBMIT_REACTION') return submitReaction(code, actorKey, action.emoji);
+  // Nor do Mind Meter's thumbs, which send several moves a second each.
+  if (isLiveDialAction(action.type)) return liveDialAction(code, actorKey, action, { read: getGameState, resolveKey: resolvePlayerKey });
 
   return withRoomLock(code, async () => {
     const state = await loadLocked(code);
@@ -961,6 +967,7 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
           timers.delete(state.roomCode);
         }
         memory.reactions.delete(state.roomCode);
+        dropLiveDials(state.roomCode);
         memory.seenSaved.delete(state.roomCode);
         await fs.unlink(roomPath(state.roomCode)).catch(() => {});
         emitStateUpdate(state.roomCode);

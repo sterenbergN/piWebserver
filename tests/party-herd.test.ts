@@ -114,7 +114,7 @@ test('whoever ends with the Pink Cow loses points, and the final screen says so'
   assert.equal(state.players.p2.score, 2500 - herd.PINK_COW_PENALTY);
   assert.equal(state.hostData.pinkCowPenalty, herd.PINK_COW_PENALTY);
   const html = renderToStaticMarkup(createElement(views.HerdMentalityHost, { state: { ...state, done: {} }, secondsLeft: null, pct: 100, seated: [], sendAction: async () => true }));
-  assert.ok(html.includes('Pink Cow') && html.includes('1,000'));
+  assert.ok(html.includes('Odd Duck') && html.includes('1,000'));
 });
 
 test('the rounds setting is used, with 5 by default', async () => {

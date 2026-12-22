@@ -1,425 +1,514 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { EmojiText } from './shared';
+import { useLiveDials, useLiveSender } from './liveMeter';
+import { safeVibrate } from '@/components/party/PhoneExtras';
 import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
-import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 import { Reveal, useHoldScores, useRevealStep } from '@/components/party/show/reveal';
 import { useBeatSfx } from '@/components/party/show/useBeatSfx';
 import { wavelengthReveal } from '@/lib/party/reveal-timelines';
+import { MISS, ZONES, spotWords, teamNeedle, zoneLabel, zoneOf } from '@/lib/party/mind-meter';
 
-// Wavelength's screens: the spectrum on the TV, and on the phone the psychic's
-// clue box, the dial and the results.
-// The game itself is lib/party/games/wavelength.ts.
+// Mind Meter's screens (game id `wavelength`): one wide meter that fills the TV, with the team's
+// needle and everyone's face moving on it live, and a big thumb pad with the same meter on each phone.
+// The game is lib/party/games/wavelength.ts; the live spots are lib/party/live-dials.ts.
 
-/** Stacks avatars that sit close together on the dial into rows, so none hides another. */
-function markRows(entries: [string, any][]): Record<string, number> {
-  const rows: Record<string, number> = {};
-  const lastAt: number[] = [];
-  for (const [pid, r] of [...entries].sort((a, b) => a[1].value - b[1].value)) {
-    let row = 0;
-    while (row < 3 && lastAt[row] !== undefined && r.value - lastAt[row] < 6) row++;
-    rows[pid] = Math.min(row, 2);
-    lastAt[rows[pid]] = r.value;
-  }
-  return rows;
-}
+// ─── The meter ─────────────────────────────────────────────────────────────────
 
-/** "Double points!" on the last round. */
-function DoubleBadge({ hd }: { hd: any }) {
-  if (!(hd.multiplier > 1)) return null;
-  return <div className="wl-double">⚡ Double points! Last round</div>;
+const BARS = 56;
+const mix = (a: number[], b: number[], t: number) => `rgb(${a.map((v, i) => Math.round(v + (b[i] - v) * t)).join(',')})`;
+const COLD = [34, 211, 238], MID = [168, 85, 247], WARM = [251, 146, 60];
+/** Each bar's place on the meter, colour and height (a gentle uneven skyline, the same every time). */
+const BAR_LOOK = Array.from({ length: BARS }, (_, i) => {
+  const t = i / (BARS - 1);
+  return {
+    value: t * 100,
+    style: {
+      '--c': t < 0.5 ? mix(COLD, MID, t * 2) : mix(MID, WARM, t * 2 - 1),
+      '--h': (0.56 + 0.2 * Math.sin(i * 0.62) * Math.sin(i * 0.23 + 1)).toFixed(3),
+      '--i': i,
+    } as CSSProperties,
+  };
+});
+
+/** idle: a slow wave. live: steady. frozen: dimmed, holding its breath. sweep: lights run along it. lit: the hidden zone. */
+export type MeterMode = 'idle' | 'live' | 'frozen' | 'sweep' | 'lit';
+
+export function Meter({ mode, target, needle, faint, small, children }: {
+  mode: MeterMode;
+  /** Shown only when lit. */
+  target?: number;
+  needle?: number | null;
+  /** The needle as a hint rather than the main thing (a guesser's own phone). */
+  faint?: boolean;
+  small?: boolean;
+  children?: ReactNode;
+}) {
+  const lit = mode === 'lit' && typeof target === 'number';
+  return (
+    <div className={`mm-meter mm-${mode}${small ? ' small' : ''}`} aria-hidden>
+      <div className="mm-track">
+        <div className="mm-bars">
+          {BAR_LOOK.map((b, i) => (
+            <span key={i} className={lit ? `z${zoneOf(b.value, target)}` : undefined} style={b.style} />
+          ))}
+        </div>
+        {lit && [...ZONES].reverse().map((z, i) => {
+          const from = Math.max(0, target - z.within);
+          return <div key={z.within} className={`mm-zone z${ZONES.length - 1 - i}`} style={{ left: `${from}%`, width: `${Math.min(100, target + z.within) - from}%` }} />;
+        })}
+        {typeof needle === 'number' && (
+          <div className={`mm-at mm-needle${faint ? ' faint' : ''}`} style={{ transform: `translateX(${needle}%)` }}><i /></div>
+        )}
+        {lit && <div className="mm-at mm-bull" style={{ transform: `translateX(${target}%)` }}><i>🎯</i></div>}
+        {children}
+      </div>
+      <div className="mm-ticks">{Array.from({ length: 21 }, (_, i) => <span key={i} className={i % 5 === 0 ? 'big' : undefined} />)}</div>
+    </div>
+  );
 }
 
 /**
- * The TV's results, in beats (lib/party/reveal-timelines.ts): everyone's guess lands on the
- * dial, the target wedge sweeps in, each player's points by zone, then the Psychic's bonus.
- * The score strip waits for the bonus.
+ * Where each face sits: its own spot, on the first row where it doesn't cover another. Once every
+ * row is full there, faces fan out sideways a little rather than hide each other (back towards the
+ * middle at the right-hand end).
  */
-function WavelengthReveal({ state, hd }: { state: any; hd: any }) {
-  const order: string[] = state.playerOrder || [];
-  const entries = Object.entries(hd.results || {}).sort((a, b) => order.indexOf(a[0]) - order.indexOf(b[0])) as [string, any][];
-  const { timeline, beats } = wavelengthReveal(entries.length);
-  const key = hd.voided ? null : `wl-${hd.round}`;
-  const step = useRevealStep(key, timeline);
-  useHoldScores(key, timeline[beats.psychic]);
-  useBeatSfx(key, step, {
-    ...Object.fromEntries(beats.marks.map((b) => [b, 'pop' as const])),
-    [beats.wedge]: 'whoosh',
-    [beats.points]: entries.some(([, r]) => r.points > 0) ? 'ding' : 'boo',
-    [beats.psychic]: hd.psychicBonus > 0 ? 'cheer' : undefined,
+export function stackFaces(spots: Record<string, number>, rows: number, gap: number): Record<string, { x: number; row: number }> {
+  const lines: { pid: string; x: number }[][] = Array.from({ length: rows }, () => []);
+  const end = (line: { x: number }[]) => (line.length ? line[line.length - 1].x : -Infinity);
+  for (const [pid, value] of Object.entries(spots).sort((a, b) => a[1] - b[1] || (a[0] < b[0] ? -1 : 1))) {
+    const line = lines.find((l) => value - end(l) >= gap) || lines.reduce((a, b) => (end(b) < end(a) ? b : a));
+    line.push({ pid, x: value - end(line) >= gap ? value : Math.max(value, end(line) + gap / 2) });
+  }
+  const out: Record<string, { x: number; row: number }> = {};
+  lines.forEach((line, row) => {
+    let limit = 100;
+    for (const f of [...line].reverse()) {
+      const x = Math.min(f.x, limit);
+      out[f.pid] = { x, row };
+      limit = x - gap / 2;
+    }
   });
-  const rows = markRows(entries);
-  const target = Number(hd.target) || 0;
-  // Widest first, so the bullseye sits on top.
-  const zones: { within: number; points: number }[] = [...(hd.zones || [])].sort((a, b) => b.within - a.within);
-  const ranked = [...entries].sort((a, b) => b[1].points - a[1].points || a[1].diff - b[1].diff);
-  const psychic = state.players[hd.psychicId];
+  return out;
+}
 
+function Faces({ state, spots, rows, gap, heroes }: { state: any; spots: Record<string, number>; rows: number; gap: number; heroes?: string[] }) {
+  const at = stackFaces(spots, rows, gap);
+  // In seat order, so React moves the faces instead of rebuilding them.
   return (
     <>
-      <div className="party-card wl-dial-card">
-        <div className="wl-dial-ends">
-          <span style={{ color: 'var(--party-cyan)' }}>⬅️ {hd.spectrum?.[0]}</span>
-          <span style={{ color: 'var(--party-orange, #f97316)' }}>{hd.spectrum?.[1]} ➡️</span>
-        </div>
-        <div className="wl-marks" style={{ height: `${(Math.max(0, ...Object.values(rows)) + 1) * 2.7}rem` }}>
-          {entries.map(([pid, r], i) => {
-            const p = state.players[pid];
+      {(state.playerOrder as string[]).filter((pid) => at[pid]).map((pid) => {
+        const p = state.players[pid];
+        const cls = `mm-face${state.done?.[pid] ? ' locked' : ''}${heroes?.includes(pid) ? ' hero' : ''}`;
+        return (
+          <div key={pid} className="mm-at" style={{ transform: `translateX(${at[pid].x}%)` }}>
+            <span className={cls} style={{ borderColor: p?.avatarColor, '--row': at[pid].row } as CSSProperties}>{p?.avatar || p?.name?.charAt(0)}</span>
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
+/** Long text gets smaller type, so it stays on its line or two. */
+const sizeOf = (text: string | undefined, big: number, mid: number) => ((text?.length ?? 0) <= big ? 'xl' : (text?.length ?? 0) <= mid ? 'lg' : 'md');
+
+const DoubleBadge = () => <span className="mm-double">⚡ Double points! Last round</span>;
+
+const HERO_LINES = ['You were right. They should have listened!', 'You had it. They talked right over you!'];
+
+// ─── TV ────────────────────────────────────────────────────────────────────────
+
+/** Everyone writes at once: a fader each, which slides up as their clue comes in. */
+function WritingStage({ state, secondsLeft, pct, seated }: { state: any; secondsLeft: number | null; pct: number; seated: any[] }) {
+  const inCount = seated.filter((p) => state.done?.[p.id]).length;
+  return (
+    <div className={`mm-stage phase-enter${seated.length > 9 ? ' crowded' : ''}`}>
+      <div className="host-phase-title mm-write-title"><EmojiText text="🎚️ Everyone, write your clue!" /></div>
+      <p className="mm-write-sub">Your phone has a secret spot between two ends. Say something that sits right on it. No numbers!</p>
+      <div className="mm-desk">
+        <Meter mode="idle" />
+        <div className="mm-faders">
+          {seated.map((p) => {
+            const done = Boolean(state.done?.[p.id]);
             return (
-              <Reveal key={pid} step={step} at={beats.marks[i]} effect="land" className="wl-mark" style={{ left: `${r.value}%`, bottom: `${rows[pid] * 2.7}rem` }}>
-                <span className="wl-mark-face" style={{ borderColor: p?.avatarColor }}>{p?.avatar || p?.name?.charAt(0)}</span>
-              </Reveal>
+              <div key={p.id} className={`mm-fader${done ? ' up' : ''}`}>
+                <div className="mm-slot"><span className="mm-knob" style={{ borderColor: p.avatarColor }}>{p.avatar || p.name?.charAt(0)}</span></div>
+                <span className="mm-fader-name">{p.name}</span>
+              </div>
             );
           })}
         </div>
-        <div className="wl-bar">
-          <Reveal step={step} at={beats.wedge} effect="fill" className="wl-wedge">
-            {zones.map((z, i) => {
-              const from = Math.max(0, target - z.within);
-              const to = Math.min(100, target + z.within);
-              return <div key={z.within} className={`wl-zone wl-zone-${zones.length - 1 - i}`} style={{ left: `${from}%`, width: `${to - from}%` }} />;
-            })}
-            <div className="wl-target" style={{ left: `${target}%` }} />
-          </Reveal>
-          {entries.map(([pid, r], i) => (
-            <Reveal key={pid} step={step} at={beats.marks[i]} effect="fade" className="wl-pin" style={{ left: `${r.value}%`, background: state.players[pid]?.avatarColor || '#fff' }} />
-          ))}
-        </div>
-        <Reveal step={step} at={beats.wedge} effect="pop" className="wl-target-label">
-          🎯 Target: {target}%
-          {zones.length > 0 && (
-            <span className="wl-zone-key">
-              {[...zones].reverse().map((z, i) => <span key={z.within} className={`wl-key wl-zone-${i}`}>±{z.within} = {z.points}</span>)}
-            </span>
-          )}
-        </Reveal>
       </div>
-      <Reveal step={step} at={beats.points} effect="land" className="wl-results">
-        {ranked.map(([pid, r]) => (
-          <div key={pid} className={`wl-result${r.points > 0 ? ' scored' : ''}`}>
-            <span className="wl-result-name">{state.players[pid]?.avatar} {state.players[pid]?.name}</span>
-            <span className="wl-result-label">{r.label} · {r.value}%</span>
-            <span className="wl-result-points">+{r.points}</span>
-          </div>
-        ))}
-      </Reveal>
-      <Reveal step={step} at={beats.psychic} effect="slam" className="wl-psychic">
-        🔮 {psychic?.avatar} {hd.psychicName} (Psychic) +{hd.psychicBonus || 0}{hd.multiplier > 1 ? ' · double points!' : ''}
-      </Reveal>
-    </>
+      <Clock secondsLeft={secondsLeft} pct={pct} note={`${inCount} of ${seated.length} clues in`} />
+    </div>
+  );
+}
+
+function Clock({ secondsLeft, pct, note }: { secondsLeft: number | null; pct: number; note?: string }) {
+  if (secondsLeft === null) return null;
+  return (
+    <div className="mm-clock">
+      {note && <span className="mm-clock-note">{note}</span>}
+      <div className="mm-clock-bar"><span style={{ transform: `scaleX(${Math.max(0, Math.min(100, pct)) / 100})` }} /></div>
+      <span className="mm-clock-num">{Math.ceil(secondsLeft)}s</span>
+    </div>
+  );
+}
+
+/**
+ * One clue, from the argument to the answer. The same meter carries straight on into the results, so
+ * the faces freeze where they were; then the lights sweep, the hidden zone lights up, and the verdict
+ * lands (the beats in lib/party/reveal-timelines.ts). The score strip waits for the last of them.
+ */
+function RoundStage({ state, hd, secondsLeft, pct }: { state: any; hd: any; secondsLeft: number | null; pct: number }) {
+  const results = state.phase === 'ROUND_RESULTS';
+  const live = useLiveDials(state.liveDials, hd.round);
+  const heroes: string[] = hd.heroes || [];
+  const { timeline, beats } = wavelengthReveal(heroes.length > 0);
+  const key = results ? `mm-${hd.round}` : null;
+  const reached = useRevealStep(key, timeline);
+  const step = results ? reached : -1;
+  useHoldScores(key, timeline[timeline.length - 1]);
+  useBeatSfx(key, step, {
+    [beats.sweep]: 'whoosh',
+    [beats.target]: 'slam',
+    [beats.verdict]: hd.teamZone === 0 ? 'cheer' : hd.teamZone === MISS ? 'boo' : 'ding',
+    ...(beats.hero !== null ? { [beats.hero]: 'pop' as const } : {}),
+  });
+
+  const spots: Record<string, number> = results
+    ? Object.fromEntries(Object.entries(hd.results || {}).map(([pid, r]: [string, any]) => [pid, r.value]))
+    : live?.spots || {};
+  const needle: number | null = results ? hd.needle ?? null : live?.needle ?? null;
+  const mode: MeterMode = !results ? 'live' : step >= beats.target ? 'lit' : step >= beats.sweep ? 'sweep' : 'frozen';
+  const ends: string[] = hd.spectrum || [];
+  const giver = state.players[hd.psychicId];
+  const guessers = (state.playerOrder as string[]).filter((pid) => pid !== hd.psychicId && state.players[pid] && !state.players[pid].left);
+  const missing = guessers.filter((pid) => spots[pid] === undefined);
+  const locked = guessers.filter((pid) => state.done?.[pid]).length;
+  const crowded = guessers.length > 8;
+  const endSize = sizeOf(ends.reduce((a, b) => (b.length > a.length ? b : a), ''), 12, 22);
+
+  return (
+    <div className={`mm-stage phase-enter${crowded ? ' crowded' : ''}`}>
+      <div className="mm-head">
+        <span className="mm-giver">
+          <span className="mm-giver-face" style={{ borderColor: giver?.avatarColor }}>
+            {giver?.avatar || giver?.name?.charAt(0)}
+            {!results && (live?.squirms ?? 0) > 0 && <i key={live!.squirms} className="mm-squirm">😬</i>}
+          </span>
+          <span className="mm-giver-name">{hd.psychicName}’s clue</span>
+        </span>
+        {hd.multiplier > 1 && <DoubleBadge />}
+        {!results && <Clock secondsLeft={secondsLeft} pct={pct} />}
+      </div>
+      <div className={`mm-clue ${sizeOf(hd.clue, 16, 34)}`}><span>{hd.clue}</span></div>
+      <Meter mode={mode} target={hd.target} needle={needle}>
+        <Faces state={state} spots={spots} rows={crowded ? 5 : 4} gap={crowded ? 3.4 : 4.3} heroes={beats.hero !== null && step >= beats.hero ? heroes : undefined} />
+      </Meter>
+      <div className={`mm-ends ${endSize}`}>
+        <span className="mm-end left">{ends[0]}</span>
+        <div className="mm-middle">
+          {!results && (
+            <div className="mm-readout">
+              <span>{needle === null ? 'Grab the needle!' : 'The team says'}</span>
+              <strong>{needle === null ? 'Drag on your phone' : spotWords(needle, ends)}</strong>
+            </div>
+          )}
+          {results && (
+            <Reveal step={step} at={beats.verdict} effect="slam" className={`mm-verdict z${hd.teamZone}`}>
+              <strong>{needle === null ? 'Nobody moved it' : zoneLabel(hd.teamZone)}</strong>
+              <span>{hd.teamPoints > 0 ? `+${hd.teamPoints} for everyone` : `It was ${spotWords(hd.target, ends)}`}</span>
+            </Reveal>
+          )}
+        </div>
+        <span className="mm-end right">{ends[1]}</span>
+      </div>
+      <div className="mm-foot">
+        {!results && (
+          <>
+            {hd.noClue?.length > 0 && <span className="mm-note">No clue from {hd.noClue.join(', ')}, so {hd.noClue.length > 1 ? 'they miss their turns' : 'they miss their turn'}.</span>}
+            {missing.length > 0
+              ? <span className="mm-note">Not on the meter yet: {missing.map((pid) => <b key={pid} className="mm-note-face" title={state.players[pid]?.name}>{state.players[pid]?.avatar || state.players[pid]?.name}</b>)}</span>
+              : <span className="mm-note">🔒 {locked} of {guessers.length} locked in</span>}
+          </>
+        )}
+        {results && beats.hero !== null && (
+          <Reveal step={step} at={beats.hero} effect="pop" className="mm-heroes">
+            <span className="mm-heroes-say">🙌 They were closer. You should have listened!</span>
+            {heroes.slice(0, 4).map((pid) => (
+              <span key={pid} className="mm-hero">{state.players[pid]?.avatar} {state.players[pid]?.name} <b>+{hd.results[pid].bonus}</b></span>
+            ))}
+            {heroes.length > 4 && <span className="mm-hero">+{heroes.length - 4} more</span>}
+          </Reveal>
+        )}
+      </div>
+    </div>
   );
 }
 
 export function WavelengthHost({ state, secondsLeft, pct, seated }: { state: any; secondsLeft: number | null; pct: number; seated: any[] }) {
   const hd = state.hostData || {};
-  const results = state.phase === 'ROUND_RESULTS' && !hd.voided;
+  if (state.phase === 'CLUE_GIVING') return <WritingStage state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />;
+  if (state.phase === 'ROUND_RESULTS' && hd.voided) {
+    return (
+      <div className="mm-stage mm-void phase-enter">
+        <div className="host-phase-title"><EmojiText text="🎚️ Not a word!" /></div>
+        <p className="mm-write-sub">{hd.voidReason}, so nobody scores.</p>
+        <Meter mode="idle" />
+      </div>
+    );
+  }
+  // One element for both phases, so the meter and its faces stay put as the reveal begins.
+  if (state.phase === 'DIALING' || state.phase === 'ROUND_RESULTS') return <RoundStage key={hd.round} state={state} hd={hd} secondsLeft={secondsLeft} pct={pct} />;
+  return null;
+}
+
+// ─── Phone ─────────────────────────────────────────────────────────────────────
+
+const PhoneEnds = ({ ends }: { ends?: string[] }) => (
+  <div className="mm-phone-ends"><span>◀&nbsp;{ends?.[0]}</span><span>{ends?.[1]}&nbsp;▶</span></div>
+);
+
+/** Writing: your scale, your secret spot lit up on it, and a box. */
+function ClueForm({ state, pd, sendAction }: { state: any; pd: any; sendAction: (action: any) => Promise<boolean> }) {
+  const [text, setText] = useState('');
+  const [sending, setSending] = useState(false);
+  const [editing, setEditing] = useState(false);
+  // Same rule as the server (clueHasNumber in lib/party/games/wavelength.ts).
+  const hasNumber = /[\p{N}%٪％]/u.test(text);
+  const send = async () => {
+    const clue = text.trim();
+    if (!clue || hasNumber) return;
+    setSending(true);
+    if (await sendAction({ type: 'SUBMIT_CLUE', clue })) setEditing(false);
+    setSending(false);
+  };
+  const sent = pd.clueSent && !editing;
   return (
-    <>
-      {(state.phase === 'CLUE_GIVING' || state.phase === 'DIALING' || state.phase === 'ROUND_RESULTS') && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '900px', width: '100%' }}>
-          {state.phase !== 'ROUND_RESULTS' && <DoubleBadge hd={hd} />}
-          {/* The clue is free text (up to 120 chars), so it gets a smaller size than a fixed title. */}
-          <div className="host-phase-title" style={state.phase === 'CLUE_GIVING' ? undefined : { fontSize: 'clamp(1.8rem, 3.5vw, 3rem)', overflowWrap: 'anywhere' }}>
-            <EmojiText text={state.phase === 'CLUE_GIVING'
-              ? `🔮 ${state.players[hd.psychicId]?.name} is the Psychic!`
-              : hd.voided
-              ? '📡 No clue this round'
-              : `📡 Clue: "${hd.clue}"`} />
-          </div>
-          {hd.voided && (
-            <p className="host-prompting-sub">{hd.voidReason}, so this round is skipped. Nobody scores.</p>
-          )}
-          {secondsLeft !== null && !results && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0.5rem auto' }}>
-              <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-cyan)' }} /></div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
-            </div>
-          )}
-          {results ? <WavelengthReveal state={state} hd={hd} /> : (
-            <div className="party-card wl-dial-card">
-              <div className="wl-dial-ends">
-                <span style={{ color: 'var(--party-cyan)' }}>⬅️ {hd.spectrum?.[0]}</span>
-                <span style={{ color: 'var(--party-orange, #f97316)' }}>{hd.spectrum?.[1]} ➡️</span>
-              </div>
-              <div className="wl-bar" />
-            </div>
-          )}
-          {state.phase === 'DIALING' && (
-            <PlayerStatusGrid players={seated.filter((p: any) => p.id !== hd.psychicId)} done={state.done} />
-          )}
-        </div>
+    <div className="mm-phone">
+      <div className="mm-phone-title">Your secret spot</div>
+      <div>
+        <PhoneEnds ends={pd.spectrum} />
+        <Meter mode="lit" target={pd.target} small />
+      </div>
+      <div className="mm-phone-say">It’s <strong>{spotWords(pd.target, pd.spectrum)}</strong>.</div>
+      {sent ? (
+        <>
+          <PhoneWaiting
+            title="Clue sent ✓"
+            detail={<>“{pd.clueSent}”</>}
+            waitingOn={state.waitingOn}
+            meId={state.me?.id}
+            tip="Everyone’s clue gets its own round. Keep yours to yourself until it’s up!"
+          />
+          <button type="button" className="party-btn party-btn-outline" onClick={() => { setText(pd.clueSent); setEditing(true); }}>✏️ Change my clue</button>
+        </>
+      ) : (
+        <form className="mm-phone-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+          <label className="mm-phone-hint" htmlFor="mm-clue">What sits right there? The room has to find it from your clue.</label>
+          <input id="mm-clue" type="text" value={text} onChange={(e) => setText(e.target.value)} className="party-input mm-phone-input" placeholder="Type your clue…" maxLength={60} autoComplete="off" enterKeyHint="send" />
+          {(hasNumber || pd.clueError) && <div role="alert" className="mm-phone-error">No numbers in your clue. Describe it in words!</div>}
+          <button type="submit" disabled={!text.trim() || hasNumber || sending} className="party-btn party-btn-primary">Send my clue 🎚️</button>
+        </form>
       )}
-    </>
+    </div>
   );
 }
 
-export function WavelengthPhone({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
-  const [voted, setVoted] = useState(false);
-  const [inputValue, setInputValue] = useState('');
-  const [dialValue, setDialValue] = useState(50);
+const PAD_EDGE = 26;
 
-  // A new screen starts fresh.
-  useEffect(() => {
-    setVoted(false);
-    setInputValue('');
-    setDialValue(50);
-  }, [
-    state?.phase,
-    state?.data?.phase,
-    state?.data?.question,
-    state?.data?.prompt,
-    state?.data?.clue,
-    state?.data?.mathQuestion,
-    state?.data?.miniGame,
-    state?.data?.propBet,
-    state?.data?.round,
-  ]);
+/** A guesser's thumb pad: drag anywhere on it, nudge, lock in, and change your mind until time runs out. */
+function DialPad({ state, pd, hd, sendAction, roomCode, playerKey }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean>; roomCode?: string; playerKey?: string }) {
+  const meId: string = state.me?.id;
+  const live = useLiveDials(hd.live, hd.round);
+  // Back where this phone had it after a refresh.
+  const [mine, setMine] = useState<number | null>(() => pd.lockedDial ?? hd.live?.spots?.[meId] ?? null);
+  const [busy, setBusy] = useState(false);
+  const pad = useRef<HTMLDivElement>(null);
+  const dragging = useRef(false);
+  const locked = typeof pd.lockedDial === 'number';
+  const frozen = locked || busy || Boolean(state.paused);
+  const sender = useLiveSender(roomCode, playerKey, !locked && !state.paused);
+  const shown: number | null = locked ? pd.lockedDial : mine;
 
-  const submitOnce = async (action: any) => {
-    setVoted(true);
-    if (!(await sendAction(action))) setVoted(false);
+  // The needle with this phone's own spot as it is now, not as the server last heard it.
+  const spots: Record<string, number> = { ...(live?.spots || {}), ...(shown !== null ? { [meId]: shown } : {}) };
+  const needle = teamNeedle(Object.values(spots));
+
+  const move = (to: number) => {
+    if (frozen) return;
+    const value = Math.max(0, Math.min(100, Math.round(to)));
+    if (value === mine) return;
+    // A tick under the thumb at every mark on the scale.
+    if (Math.floor(value / 5) !== Math.floor((mine ?? -5) / 5)) safeVibrate(6);
+    setMine(value);
+    sender?.move(value);
   };
-
-  // Same rule as the server (clueHasNumber in lib/party/games/wavelength.ts).
-  const clueHasNumber = /[\p{N}%٪％]/u.test(inputValue);
-  // The server refused the clue: let the Psychic fix it.
-  const clueError: string | undefined = pd?.clueError;
-  const clueRejected: number = pd?.clueRejected || 0;
-  useEffect(() => {
-    if (clueRejected) setVoted(false);
-  }, [clueRejected]);
+  const toPointer = (e: PointerEvent) => {
+    const box = pad.current?.getBoundingClientRect();
+    if (!box) return;
+    move(((e.clientX - box.left - PAD_EDGE) / (box.width - PAD_EDGE * 2)) * 100);
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const by = ({ ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1, PageDown: -10, PageUp: 10 } as Record<string, number>)[e.key];
+    if (!by) return;
+    e.preventDefault();
+    move((mine ?? 50) + by);
+  };
+  const act = async (action: any) => {
+    setBusy(true);
+    await sendAction(action);
+    setBusy(false);
+  };
+  const phonesOnly = Boolean(state.settings?.phonesOnly);
+  const others = Object.fromEntries(Object.entries(spots).filter(([pid]) => pid !== meId));
+  const waiting = (state.waitingOn || []).filter((n: string) => n !== state.me?.name);
 
   return (
-    <>
-      {pd?.phase === 'CLUE_GIVING' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, justifyContent: 'center' }}>
-          <div className="party-card" style={{ padding: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1.05rem', marginBottom: '0.5rem' }}>
-              <span style={{ color: 'var(--party-cyan)' }}>⬅️ {pd.spectrum?.[0]}</span>
-              <span style={{ color: 'var(--party-orange, #f97316)' }}>{pd.spectrum?.[1]} ➡️</span>
-            </div>
-            <div style={{ position: 'relative', height: '24px', borderRadius: '999px', background: 'linear-gradient(90deg, #06b6d4, #a855f7, #f97316)', overflow: 'hidden' }}>
-              {pd.isPsychic && pd.target !== null && pd.target !== undefined && (
-                <div
-                  style={{
-                    position: 'absolute',
-                    top: 0,
-                    bottom: 0,
-                    left: `calc(${pd.target}% - 6px)`,
-                    width: '12px',
-                    background: '#fff',
-                    border: '2px solid #000',
-                    borderRadius: '4px',
-                    boxShadow: '0 0 12px #fff',
-                  }}
-                />
-              )}
-            </div>
-            {pd.isPsychic && pd.target !== null && pd.target !== undefined && (
-              <div style={{ textAlign: 'center', marginTop: '0.5rem', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '1.1rem' }}>
-                🎯 Secret Target: {pd.target}%
-              </div>
-            )}
-          </div>
-
-          {pd.isPsychic ? (
-            <form
-              style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (inputValue.trim() && !clueHasNumber) submitOnce({ type: 'SUBMIT_CLUE', clue: inputValue.trim() });
-              }}
-            >
-              <div style={{ textAlign: 'center', fontSize: '0.9rem', color: 'var(--party-text-muted)', fontWeight: 700 }}>
-                🔮 You are the Psychic! Give a clue that sits at <strong>{pd.target}%</strong> on this spectrum:
-              </div>
-              <input
-                type="text"
-                value={inputValue}
-                onChange={(e) => setInputValue(e.target.value)}
-                className="party-input"
-                placeholder="Type your clue…"
-                maxLength={60}
-                autoFocus
-                enterKeyHint="send"
-                style={{ textAlign: 'center', fontSize: '1.15rem', padding: '1rem' }}
-              />
-              {(clueHasNumber || (clueError && !voted)) && (
-                <div role="alert" style={{ textAlign: 'center', color: 'var(--party-red)', fontWeight: 800, fontSize: '0.9rem' }}>
-                  No numbers or % in your clue. Describe it in words!
-                </div>
-              )}
-              <button type="submit" disabled={!inputValue.trim() || clueHasNumber || voted} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
-                Broadcast Clue 📡
-              </button>
-            </form>
-          ) : (
-            <PhoneWaiting
-              title={`🔮 ${pd.psychicName || state.players[hd.psychicId]?.name} is the Psychic`}
-              detail="Waiting for their clue on the spectrum…"
-              waitingOn={state.waitingOn}
-              players={state.players}
-              meId={state.me?.id}
-              tip={(pd.multiplier || hd.multiplier) > 1 ? 'Last round: every point counts double!' : 'Think about where they’d put things on this spectrum.'}
-            />
-          )}
+    <div className="mm-phone">
+      {(hd.multiplier ?? 1) > 1 && <div className="mm-phone-center"><DoubleBadge /></div>}
+      <div>
+        <div className="mm-phone-title">{pd.psychicName}’s clue</div>
+        <div className={`mm-phone-clue ${sizeOf(pd.clue, 16, 34)}`}>{pd.clue}</div>
+      </div>
+      <div>
+        <PhoneEnds ends={pd.spectrum} />
+        <div
+          ref={pad}
+          className={`mm-pad${locked ? ' locked' : ''}${shown === null ? ' untouched' : ''}`}
+          role="slider" tabIndex={0} aria-label={`Where the clue sits, from ${pd.spectrum?.[0]} to ${pd.spectrum?.[1]}`}
+          aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown ?? 50} aria-valuetext={shown === null ? 'not placed yet' : spotWords(shown, pd.spectrum)} aria-disabled={frozen}
+          onKeyDown={onKey}
+          onPointerDown={(e) => { dragging.current = true; e.currentTarget.setPointerCapture?.(e.pointerId); toPointer(e); }}
+          onPointerMove={(e) => { if (dragging.current) toPointer(e); }}
+          onPointerUp={() => { dragging.current = false; }}
+          onPointerCancel={() => { dragging.current = false; }}
+        >
+          <Meter mode="live" needle={needle} faint small>
+            {phonesOnly && <Faces state={{ ...state, done: undefined }} spots={others} rows={3} gap={8} />}
+            {shown !== null && <div className="mm-at mm-mine" style={{ transform: `translateX(${shown}%)` }}><i style={{ borderColor: state.me?.avatarColor }}>{locked ? '🔒' : state.me?.avatar || '●'}</i></div>}
+          </Meter>
+          {shown === null && <span className="mm-pad-hint">👆 Drag here</span>}
         </div>
+      </div>
+      <div className="mm-phone-say">
+        {shown === null ? 'Put yourself on the meter to pull the team’s needle.' : <>You: <strong>{spotWords(shown, pd.spectrum)}</strong>{needle !== null && Object.keys(others).length > 0 && <> · Team: {spotWords(needle, pd.spectrum)}</>}</>}
+      </div>
+      {locked ? (
+        <>
+          <button type="button" className="party-btn party-btn-outline" disabled={busy} onClick={() => act({ type: 'SUBMIT_DIAL_UNLOCK' })}>🔓 Unlock and move</button>
+          <div className="mm-phone-hint" role="status">Locked in ✓ {waiting.length ? `Waiting on ${waiting.length > 3 ? `${waiting.slice(0, 3).join(', ')} +${waiting.length - 3}` : waiting.join(', ')}` : ''}</div>
+        </>
+      ) : (
+        <>
+          <div className="mm-nudge">
+            <button type="button" className="party-btn party-btn-outline" disabled={frozen} aria-label={`Nudge towards ${pd.spectrum?.[0]}`} onClick={() => move((mine ?? 50) - 1)}>◀ Nudge</button>
+            <button type="button" className="party-btn party-btn-outline" disabled={frozen} aria-label={`Nudge towards ${pd.spectrum?.[1]}`} onClick={() => move((mine ?? 50) + 1)}>Nudge ▶</button>
+          </div>
+          <button type="button" className="party-btn party-btn-primary" disabled={frozen || mine === null} onClick={() => act({ type: 'SUBMIT_DIAL', value: mine })}>🔒 Lock in</button>
+          <div className="mm-phone-hint">No lock? Wherever you leave it counts.</div>
+        </>
       )}
-      {pd?.phase === 'DIALING' && (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, justifyContent: 'center' }}>
-          {(pd.multiplier || hd.multiplier) > 1 && <DoubleBadge hd={{ multiplier: pd.multiplier || hd.multiplier }} />}
-          <div style={{ textAlign: 'center', fontSize: '0.8rem', fontWeight: 800, color: 'var(--party-text-muted)', textTransform: 'uppercase' }}>
-            🔮 {pd.psychicName || state.players[hd.psychicId]?.name}'s Clue:
-          </div>
-          <div className="player-prompt-box" style={{ fontSize: '1.4rem', marginBottom: '0.25rem' }}>
-            "{pd.clue}"
-          </div>
-
-          <div className="party-card" style={{ padding: '1.1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 900, fontSize: '1rem', marginBottom: '0.6rem' }}>
-              <span style={{ color: 'var(--party-cyan)' }}>0% · {pd.spectrum?.[0]}</span>
-              <span style={{ color: 'var(--party-orange, #f97316)' }}>{pd.spectrum?.[1]} · 100%</span>
-            </div>
-
-            <div style={{ position: 'relative', height: '28px', borderRadius: '999px', background: 'linear-gradient(90deg, #06b6d4, #a855f7, #f97316)', marginBottom: '0.75rem' }}>
-              <div
-                style={{
-                  position: 'absolute',
-                  top: '-4px',
-                  bottom: '-4px',
-                  left: `calc(${(pd.isPsychic ? pd.target : (pd.lockedDial ?? dialValue))}% - 5px)`,
-                  width: '10px',
-                  background: '#fff',
-                  border: '2px solid #000',
-                  borderRadius: '4px',
-                }}
-              />
-            </div>
-
-            {!pd.isPsychic && pd.lockedDial === null && !voted && (
-              <>
-                <input
-                  type="range"
-                  min={0}
-                  max={100}
-                  value={dialValue}
-                  onChange={(e) => setDialValue(Number(e.target.value))}
-                  style={{ width: '100%', accentColor: 'var(--party-cyan)', height: '2rem', cursor: 'pointer' }}
-                />
-                <div style={{ textAlign: 'center', fontFamily: 'monospace', fontWeight: 900, fontSize: '1.5rem', color: 'var(--party-yellow)', marginTop: '0.25rem' }}>
-                  {dialValue}%
-                </div>
-              </>
-            )}
-          </div>
-
-          {pd.isPsychic ? (
-            <PhoneWaiting
-              title="Clue sent ✓"
-              detail={<>“{pd.clue}” · target {pd.target}%</>}
-              waitingOn={state.waitingOn}
-              players={state.players}
-              meId={state.me?.id}
-              tip="Poker face! You score 60% of your team’s average."
-            />
-          ) : pd.lockedDial !== null || voted ? (
-            <PhoneWaiting
-              title="Locked in ✓"
-              detail={<>📡 {pd.lockedDial ?? dialValue}% on “{pd.clue}”</>}
-              waitingOn={state.waitingOn}
-              players={state.players}
-              meId={state.me?.id}
-              tip={(pd.multiplier || hd.multiplier) > 1 ? 'Last round: double points!' : 'Within 4% is a bullseye: 800 points.'}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => submitOnce({ type: 'SUBMIT_DIAL', value: dialValue })}
-              className="party-btn party-btn-primary"
-              style={{ padding: '1rem', fontSize: '1.15rem' }}
-            >
-              Lock In {dialValue}% 📡
-            </button>
-          )}
-        </div>
-      )}
-      {pd?.phase === 'ROUND_RESULTS' && pd.voided && (
-        <div className="player-waiting">
-          <div style={{ fontSize: '3rem' }}>📡</div>
-          <div className="player-waiting-title">Round skipped</div>
-          <p className="player-waiting-sub">{pd.message}</p>
-        </div>
-      )}
-      {pd?.phase === 'ROUND_RESULTS' && !pd.voided && (
-        <PhoneRevealGate revealKey={`wl-${hd.round}`} revealMs={hd.revealMs} tip="Everyone’s dial lands first, then the target.">
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem' }}>
-          {pd.message && (
-            <div className="party-card mind-my-outcome" style={{ color: (pd.myResult?.points || pd.psychicBonus) ? 'var(--party-green)' : 'var(--party-text-muted)', border: `2px solid ${(pd.myResult?.points || pd.psychicBonus) ? 'var(--party-green)' : 'var(--party-border)'}` }}>
-              {pd.message}
-            </div>
-          )}
-          <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.05rem', color: 'var(--party-yellow)' }}>
-            🎯 Target: {pd.target}% — Clue: "{pd.clue}"
-          </div>
-          <div className="party-card" style={{ padding: '1rem' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontWeight: 800, fontSize: '0.85rem', marginBottom: '0.5rem' }}>
-              <span style={{ color: 'var(--party-cyan)' }}>{pd.spectrum?.[0]}</span>
-              <span style={{ color: 'var(--party-orange, #f97316)' }}>{pd.spectrum?.[1]}</span>
-            </div>
-            <div style={{ position: 'relative', height: '28px', borderRadius: '999px', background: 'linear-gradient(90deg, #06b6d4, #a855f7, #f97316)' }}>
-              <div
-                title={`Target: ${pd.target}%`}
-                style={{
-                  position: 'absolute',
-                  top: '-5px',
-                  bottom: '-5px',
-                  left: `calc(${pd.target}% - 6px)`,
-                  width: '12px',
-                  background: 'var(--party-green)',
-                  border: '2px solid #fff',
-                  borderRadius: '4px',
-                  zIndex: 3,
-                }}
-              />
-              {Object.entries(hd.results || {}).map(([pid, r]: [string, any]) => (
-                <div
-                  key={pid}
-                  title={`${state.players[pid]?.name}: ${r.value}%`}
-                  style={{
-                    position: 'absolute',
-                    top: '2px',
-                    bottom: '2px',
-                    left: `calc(${r.value}% - 4px)`,
-                    width: '8px',
-                    background: state.players[pid]?.avatarColor || '#fff',
-                    border: '1px solid #000',
-                    borderRadius: '999px',
-                    zIndex: 2,
-                  }}
-                />
-              ))}
-            </div>
-          </div>
-          {Object.entries(hd.results || {}).map(([pid, r]: [string, any]) => (
-            <div key={pid} className="party-card" style={{ padding: '0.65rem 0.9rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '0.5rem' }}>
-                <span style={{ fontWeight: 800, color: state.players[pid]?.avatarColor, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                  {state.players[pid]?.avatar} {state.players[pid]?.name}
-                </span>
-                <span style={{ fontWeight: 900, whiteSpace: 'nowrap', color: r.points > 0 ? 'var(--party-green)' : 'var(--party-text-muted)' }}>
-                  +{r.points}
-                </span>
-              </div>
-              <div style={{ fontSize: '0.8rem', color: 'var(--party-text-muted)', fontWeight: 700, marginTop: '0.15rem' }}>
-                {r.label} · guessed {r.value}% (off by {r.diff})
-              </div>
-            </div>
-          ))}
-        </div>
-        </PhoneRevealGate>
-      )}
-    </>
+    </div>
   );
+}
+
+const SQUIRM_WAIT_MS = 2_600;
+
+/** The clue-giver watches the needle, says nothing, and may squirm. */
+function SquirmPad({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
+  const live = useLiveDials(hd.live, hd.round);
+  const [resting, setResting] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const squirm = () => {
+    safeVibrate(15);
+    setResting(true);
+    timer.current = setTimeout(() => setResting(false), SQUIRM_WAIT_MS);
+    sendAction({ type: 'SUBMIT_SQUIRM' });
+  };
+  return (
+    <div className="mm-phone">
+      {(hd.multiplier ?? 1) > 1 && <div className="mm-phone-center"><DoubleBadge /></div>}
+      <div>
+        <div className="mm-phone-title">Your clue is up. Not a word!</div>
+        <div className={`mm-phone-clue ${sizeOf(pd.clue, 16, 34)}`}>{pd.clue}</div>
+      </div>
+      <div>
+        <PhoneEnds ends={pd.spectrum} />
+        <Meter mode="lit" target={pd.target} needle={live?.needle} small>
+          {Boolean(state.settings?.phonesOnly) && <Faces state={{ ...state, done: undefined }} spots={live?.spots || {}} rows={3} gap={8} />}
+        </Meter>
+      </div>
+      <div className="mm-phone-say">{typeof live?.needle === 'number' ? 'That’s their needle, live. 🎯 is where you want it.' : 'Nobody has moved the needle yet…'}</div>
+      <button type="button" className="mm-squirm-btn" disabled={resting || Boolean(state.paused)} onClick={squirm}><span aria-hidden>😬</span> Squirm on the TV</button>
+      <div className="mm-phone-hint">You score what the team scores. Poker face!</div>
+    </div>
+  );
+}
+
+const GIVER_LINES = ['They read your mind!', 'So nearly in sync.', 'Same ballpark, at least.', 'What were they thinking?'];
+
+function PhoneResult({ state, pd, hd }: { state: any; pd: any; hd: any }) {
+  const r = pd.myResult;
+  const total = (hd.teamPoints || 0) + (r?.bonus || 0);
+  const double = (hd.multiplier ?? 1) > 1;
+  const line = pd.isPsychic
+    ? GIVER_LINES[hd.teamZone] ?? ''
+    : r?.bonus > 0
+    ? (Object.keys(hd.results || {}).length > 1 ? HERO_LINES[(hd.round || 0) % HERO_LINES.length] : 'Dead on. Take a bonus!')
+    : r ? `Your spot: ${r.label.toLowerCase().replace('!', '')}.` : 'You weren’t on the meter.';
+  return (
+    <div className="mm-phone">
+      <div className="party-card mind-my-outcome mm-outcome" data-good={total > 0 || undefined}>
+        <div className="mm-outcome-zone">{hd.needle === null ? 'Nobody moved it' : zoneLabel(hd.teamZone)}</div>
+        <div className="mm-outcome-points">+{total}{double && total > 0 ? ' (double points!)' : ''}</div>
+        {r?.bonus > 0 && <div className="mm-outcome-split">{hd.teamPoints} for the team + {r.bonus} for you</div>}
+        <div>{line}</div>
+      </div>
+      <div className={`mm-phone-clue ${sizeOf(pd.clue, 16, 34)}`}>{pd.clue}</div>
+      <div>
+        <PhoneEnds ends={pd.spectrum} />
+        <Meter mode="lit" target={pd.target} needle={hd.needle} small>
+          {r && <div className="mm-at mm-mine" style={{ transform: `translateX(${r.value}%)` }}><i style={{ borderColor: state.me?.avatarColor }}>{state.me?.avatar || '●'}</i></div>}
+        </Meter>
+      </div>
+      <div className="mm-phone-say">🎯 It was <strong>{spotWords(pd.target, pd.spectrum)}</strong>.</div>
+    </div>
+  );
+}
+
+export function WavelengthPhone({ state, pd, hd, sendAction, roomCode, playerKey }: {
+  state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean>;
+  /** For this phone's live moves, which go out on their own (see liveMeter.ts). */
+  roomCode?: string; playerKey?: string;
+}) {
+  if (pd?.phase === 'CLUE_GIVING') return <ClueForm key={`${pd.spectrum?.join('|')}-${pd.target}`} state={state} pd={pd} sendAction={sendAction} />;
+  if (pd?.phase === 'DIALING') {
+    return pd.isPsychic
+      ? <SquirmPad key={hd.round} state={state} pd={pd} hd={hd} sendAction={sendAction} />
+      : <DialPad key={hd.round} state={state} pd={pd} hd={hd} sendAction={sendAction} roomCode={roomCode} playerKey={playerKey} />;
+  }
+  if (pd?.phase === 'ROUND_RESULTS' && pd.voided) {
+    return (
+      <div className="player-waiting">
+        <div style={{ fontSize: '3rem' }}>🎚️</div>
+        <div className="player-waiting-title">Not a word!</div>
+        <p className="player-waiting-sub">{pd.message}</p>
+      </div>
+    );
+  }
+  if (pd?.phase === 'ROUND_RESULTS') {
+    return (
+      // With no TV there's nothing to wait for.
+      <PhoneRevealGate revealKey={`mm-${hd.round}`} revealMs={state.settings?.phonesOnly ? 0 : hd.revealMs} tip="The needle’s frozen. Watch where the lights stop.">
+        <PhoneResult state={state} pd={pd} hd={hd} />
+      </PhoneRevealGate>
+    );
+  }
+  return null;
 }

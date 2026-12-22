@@ -4,7 +4,7 @@ import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
 import { herdReveal, revealSeconds } from '../reveal-timelines';
 
-// Herd Mentality: everyone answers the same question and scores by matching the biggest
+// Flock Together (id `herd-mentality`; code still says herd and pinkCow): everyone answers the same question and scores by matching the biggest
 // group. Answers are grouped by meaning, not spelling (fries = fry, café = cafe, one typo
 // in a long word), then a short herd check lets the VIP (or the TV host) merge groups
 // the matcher missed. A tie for the biggest group means nobody scores. The Pink Cow goes
@@ -203,14 +203,15 @@ function startHerdRound(state: GameState) {
   const prompt = state.gameData.prompts[state.gameData.round - 1];
 
   state.phase = 'PROMPTING';
+  const now = Date.now();
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
     prompt,
     pinkCowHolder: state.gameData.pinkCowHolder,
-    timerStart: Date.now(),
+    timerStart: now,
     timerDuration: PROMPT_TIME,
-    autoAdvanceAt: Date.now() + PROMPT_TIME * 1000,
+    autoAdvanceAt: now + PROMPT_TIME * 1000,
     autoAdvanceAction: 'FORCE_HERD_RESULTS',
   };
 
@@ -292,6 +293,7 @@ function resolveHerdRound(state: GameState) {
   // The TV lands them one at a time (lib/party/reveal-timelines.ts); the phase lasts that long plus time to read.
   const reveal = herdReveal({ lone: lone.length, groups: shown.length, herd: Boolean(herd), splitHerd, newCow: Boolean(newPinkCowId) });
   const resultsTime = revealSeconds(reveal.timeline);
+  const now = Date.now();
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
@@ -304,9 +306,9 @@ function resolveHerdRound(state: GameState) {
     newPinkCowId,
     herdPoints: HERD_POINTS,
     revealMs: reveal.timeline[reveal.timeline.length - 1],
-    timerStart: Date.now(),
+    timerStart: now,
     timerDuration: resultsTime,
-    autoAdvanceAt: Date.now() + resultsTime * 1000,
+    autoAdvanceAt: now + resultsTime * 1000,
     autoAdvanceAction: 'NEXT_HERD_ROUND',
   };
 
@@ -320,12 +322,12 @@ function resolveHerdRound(state: GameState) {
       hasPinkCow: holder === pid,
       myAnswer: state.gameData.answers[pid] || 'No answer',
       message: gotCow
-        ? `🐄 MOO! You were the only odd one out — you have the Pink Cow (−${PINK_COW_PENALTY} at the end unless you pass it on)!`
+        ? `🦆 QUACK! You were the only odd one out, so you’re the Odd Duck (−${PINK_COW_PENALTY} at the end unless you pass it on)!`
         : inMajority
-        ? `🐄 You thought like the Herd! +${HERD_POINTS} pts!`
+        ? `🦆 You flocked together! +${HERD_POINTS} pts!`
         : splitHerd
-        ? '🤷 Split herd! Two groups tied for biggest, so nobody scores.'
-        : 'Out of the herd this round!',
+        ? '🤷 Split flock! Two groups tied for biggest, so nobody scores.'
+        : 'Out of the flock this round!',
     };
   }
 }
@@ -338,6 +340,6 @@ function endHerdGame(state: GameState) {
     state.players[holder].score -= penalty;
   }
   state.phase = 'FINAL_RESULTS';
-  state.hostData = { message: 'The Herd Has Spoken!', pinkCowHolder: holder, pinkCowPenalty: penalty };
+  state.hostData = { message: 'The Flock Has Spoken!', pinkCowHolder: holder, pinkCowPenalty: penalty };
   for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS', pinkCowPenalty: pid === holder ? penalty : 0 };
 }
