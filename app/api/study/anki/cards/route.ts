@@ -1,8 +1,10 @@
 import { randomUUID } from 'crypto';
 import { NextResponse } from 'next/server';
+import { clampToday } from '@/lib/daily/store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { addCard, addCards, cardFile, cardFileName, cardKey, deckSummary, editCard, editDeck, MAX_DECKS, newDeck, parseCardReply, unsentCards } from '@/lib/study/cards';
-import { readAnki, readPractice, updatePractice } from '@/lib/study/store';
+import { drillCounts, saveMarks } from '@/lib/study/drill';
+import { noteStudied, readAnki, readPractice, updatePractice } from '@/lib/study/store';
 import { StudyInputError } from '@/lib/study/study';
 
 // Flashcard decks her AI writes. Saving reads the reply again here rather than
@@ -16,7 +18,9 @@ const MISSING = 'That deck isn’t here any more.';
 export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
-    const wanted = new URL(request.url).searchParams.get('deck');
+    const params = new URL(request.url).searchParams;
+    const wanted = params.get('deck');
+    const today = clampToday(params.get('today'));
     const data = await readPractice(userId);
     if (wanted) {
       const deck = data.cardDecks.find((d) => d.id === wanted);
@@ -25,7 +29,7 @@ export async function GET(request: Request) {
     }
     const anki = await readAnki(userId);
     return json({
-      decks: data.cardDecks.map(deckSummary),
+      decks: data.cardDecks.map((deck) => ({ ...deckSummary(deck), ...drillCounts(deck.cards, today) })),
       // What she keeps forgetting in Anki, which is what's most worth rewriting.
       leeches: (anki?.leeches ?? []).slice(0, 40).map((card) => ({ front: card.front, back: card.back })),
     });
@@ -72,6 +76,18 @@ export async function POST(request: Request) {
           editCard(card, body);
         });
         return json({});
+      // Marks from drilling, saved as she goes. Sent again after a lost answer, they count once.
+      case 'drill': {
+        const marks = Array.isArray(body.marks) ? body.marks : [];
+        const today = clampToday(body.today);
+        const graded = await updatePractice(userId, (data) => {
+          const deck = data.cardDecks.find((d) => d.id === body.deckId);
+          if (!deck) throw new ApiError(404, MISSING);
+          return saveMarks(data, deck, marks, today);
+        });
+        if (graded) await noteStudied(userId, today);
+        return json({});
+      }
       case 'edit-deck':
       case 'add-card':
         await updatePractice(userId, (data) => {

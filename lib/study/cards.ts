@@ -1,9 +1,11 @@
 // Flashcards her AI writes from her notes, kept as decks here so each new batch knows
-// what's already been made, and handed to Anki as a file. Anki stays the scheduler:
-// nothing here reviews these cards. Pure, so the server, the browser and the tests
+// what's already been made, and handed to Anki as a file. Anki stays the scheduler;
+// drilling them here keeps its own simple one (drill.ts). Pure, so the server, the browser and the tests
 // share it.
 
+import type { DateKey } from '../habits/dates';
 import { ankiField, ankiTag } from './anki';
+import { dueFirst, type CardDrill } from './drill';
 import { readReply, readSystem, StudyInputError, type PanceSystem } from './study';
 
 export const CARD_COUNTS = [10, 20, 30, 50, 75, 100, 150, 200];
@@ -27,8 +29,10 @@ export type AnkiCard = {
   system?: PanceSystem;
   quote?: string;
   exportedAt?: string;
+  /** How drilling it here has gone, and when it's next due. */
+  drill?: CardDrill;
 };
-export type DraftCard = Omit<AnkiCard, 'id' | 'exportedAt'>;
+export type DraftCard = Omit<AnkiCard, 'id' | 'exportedAt' | 'drill'>;
 
 export type CardDeck = {
   id: string;
@@ -137,7 +141,8 @@ export function drillCardFaces(card: Pick<AnkiCard, 'kind' | 'front' | 'back'>):
 }
 
 export type DrillGrade = 'again' | 'hard' | 'good' | 'easy';
-export type DrillScope = 'all' | 'new';
+/** `due`: every card, the ones due first. */
+export type DrillScope = 'all' | 'new' | 'due';
 
 export type DrillState = {
   queue: string[];
@@ -150,11 +155,11 @@ export type DrillState = {
 
 /** Initialize a flashcard drill queue, optionally filtered to unsent ("new") cards or shuffled. */
 export function initDrillQueue(
-  cards: ReadonlyArray<Pick<AnkiCard, 'id' | 'exportedAt'>>,
-  options: { scope?: DrillScope; shuffle?: boolean; random?: () => number } = {},
+  cards: ReadonlyArray<Pick<AnkiCard, 'id' | 'exportedAt' | 'drill'>>,
+  options: { scope?: DrillScope; today?: DateKey; shuffle?: boolean; random?: () => number } = {},
 ): DrillState {
   const scope = options.scope ?? 'all';
-  const filtered = scope === 'new' ? cards.filter((c) => !c.exportedAt) : cards;
+  const filtered = scope === 'new' ? cards.filter((c) => !c.exportedAt) : scope === 'due' && options.today ? dueFirst(cards, options.today) : cards;
   const seen = new Set<string>();
   const ids: string[] = [];
   for (const card of filtered) {

@@ -9,6 +9,8 @@ import { SignedOut } from '@/components/study/api';
 import { CardFace } from '@/components/study/CardFace';
 import { Icon } from '@/components/study/Icon';
 import { Loading } from '@/components/study/Ui';
+import { localToday } from '@/lib/habits/dates';
+import { drillCounts } from '@/lib/study/drill';
 import { unsentCards, type AnkiCard, type CardDeck, type DrillScope } from '@/lib/study/cards';
 import { DrillView } from '../DrillView';
 import '../drill.css';
@@ -85,7 +87,8 @@ function DeckPageInner() {
   const [state, setState] = useState<'loading' | 'ready' | 'signed-out' | 'error'>('loading');
   const [deck, setDeck] = useState<CardDeck | null>(null);
   const [scope, setScope] = useState<'new' | 'all'>('new');
-  const [drillScope, setDrillScope] = useState<DrillScope>('all');
+  /** Null until she picks: due first when anything is. */
+  const [drillScope, setDrillScope] = useState<DrillScope | null>(null);
   const [drilling, setDrilling] = useState(false);
   const autoStartedRef = useRef(false);
   const [busy, setBusy] = useState(false);
@@ -111,7 +114,6 @@ function DeckPageInner() {
   useEffect(() => {
     if (drillParam && deck && deck.cards.length > 0 && !autoStartedRef.current) {
       autoStartedRef.current = true;
-      setDrillScope('all');
       setDrilling(true);
     }
   }, [drillParam, deck]);
@@ -194,7 +196,9 @@ function DeckPageInner() {
     await load();
   };
 
-  const activeDrillScope: DrillScope = unsent === 0 && drillScope === 'new' ? 'all' : drillScope;
+  const { due, undrilled } = drillCounts(deck.cards, localToday());
+  const drilledBefore = undrilled < deck.cards.length;
+  const activeDrillScope: DrillScope = !drillScope || (unsent === 0 && drillScope === 'new') ? (drilledBefore ? 'due' : 'all') : drillScope;
 
   return (
     <div className="sd sd-narrow animate-fade-in">
@@ -204,11 +208,17 @@ function DeckPageInner() {
           {back}
           <h1>{deck.title}</h1>
           <p>{[deck.course, `${deck.cards.length} card${deck.cards.length === 1 ? '' : 's'}`].filter(Boolean).join(' · ')}</p>
+          {drilledBefore && <p className="cd-due-line"><strong>{due ? `${due} due to drill` : 'Nothing due to drill today'}</strong>{undrilled ? ` · ${undrilled} not drilled yet` : ''}</p>}
         </div>
         <div className="cd-head-actions">
           {!drilling && deck.cards.length > 0 && (
             <>
               <div className="sd-segments cd-scope-pick" role="radiogroup" aria-label="Drill scope">
+                {drilledBefore && (
+                  <button type="button" role="radio" aria-checked={activeDrillScope === 'due'} onClick={() => setDrillScope('due')}>
+                    Due first
+                  </button>
+                )}
                 <button
                   type="button"
                   role="radio"
@@ -244,7 +254,7 @@ function DeckPageInner() {
         <DrillView
           deck={deck}
           initialScope={activeDrillScope}
-          onClose={() => setDrilling(false)}
+          onClose={(saved) => { setDrilling(false); void saved.then(load).catch(() => {}); }}
           onSaveCard={saveDrillCard}
         />
       ) : (

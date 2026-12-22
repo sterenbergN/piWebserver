@@ -63,9 +63,11 @@ export type PracticeData = {
   plays: Record<string, DiffPlay>;
   /** Flashcard decks for Anki. Their logic is in cards.ts. */
   cardDecks: CardDeck[];
+  /** How many cards were drilled each day, for XP. */
+  drilled: Record<DateKey, number>;
 };
 
-export const emptyPractice = (): PracticeData => ({ grids: [], cases: [], puzzles: [], plays: {}, cardDecks: [] });
+export const emptyPractice = (): PracticeData => ({ grids: [], cases: [], puzzles: [], plays: {}, cardDecks: [], drilled: {} });
 export function normalizePractice(raw: Partial<PracticeData> | null | undefined): PracticeData {
   return {
     grids: listOf(raw?.grids) as CompareGrid[],
@@ -73,6 +75,7 @@ export function normalizePractice(raw: Partial<PracticeData> | null | undefined)
     puzzles: listOf(raw?.puzzles) as DiffCase[],
     plays: isRecord(raw?.plays) ? (raw.plays as Record<string, DiffPlay>) : {},
     cardDecks: listOf(raw?.cardDecks) as CardDeck[],
+    drilled: isRecord(raw?.drilled) ? (raw.drilled as Record<DateKey, number>) : {},
   };
 }
 
