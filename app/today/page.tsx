@@ -28,7 +28,7 @@ import { TRACK_LABEL } from '@/lib/daily/types';
 import type { ProgressCardData, QuestionCardData, WorkoutCardData } from '@/lib/today-cards';
 import { readTodayHidden, type TodayCard } from '@/lib/today-prefs';
 import { dayProgress, type SkillsDay, type StudyDay } from '@/lib/today-progress';
-import { CoffeeCard, JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
+import { CoffeeCard, FollowUpsCard, JournalCard, KitchenCard, QuickNotesCard, ReaderCard, SkillsCard, StudyCard, TicketRepliesCard } from './DayCards';
 import '../habits/habits.css';
 import '../chores/chores.css';
 import '../study/study.css';
@@ -279,6 +279,8 @@ export default function TodayPage() {
           {showSkills && <SkillsCard onDay={setSkills} />}
 
           <JournalCard today={today} signedIn={signedIn} onWritten={setJournalWritten} />
+
+          <FollowUpsCard today={today} signedIn={signedIn} />
 
           {showNotes && <QuickNotesCard />}
 

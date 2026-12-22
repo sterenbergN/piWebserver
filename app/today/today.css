@@ -22,6 +22,7 @@
   .td-chores { order: 3; }
   .td-skills { order: 4; }
   .td-journal { order: 5; }
+  .td-followups { order: 5; }
   .td-quick-notes { order: 6; }
   .td-workout { order: 7; }
   .td-kitchen { order: 8; }
@@ -78,6 +79,17 @@
 .td-moods button[aria-checked="true"] { filter: none; border-color: var(--accent-light); background: rgba(var(--accent-rgb), 0.22); }
 .td-prompt { font-style: italic; }
 .td-journal-preview { margin: 0; font-size: 0.9rem; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; }
+
+/* Follow-ups from the journal: a tick to do, the words open that day. The tick's a full thumb wide. */
+.td-follow { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 0.35rem; }
+.td-follow li { display: flex; align-items: stretch; border-radius: 12px; border: 1px solid var(--surface-border); background: var(--input-bg); }
+.td-follow a { flex: 1; min-width: 0; min-height: 44px; display: flex; flex-direction: column; justify-content: center; padding: 0.4rem 0.7rem 0.4rem 0; color: var(--foreground); text-decoration: none; }
+.td-follow a:hover strong { color: var(--accent-light); }
+.td-follow strong { font-weight: 600; overflow-wrap: anywhere; }
+.td-follow small { color: var(--muted); font-size: 0.78rem; }
+.td-follow-check { flex: 0 0 44px; display: grid; place-items: center; padding: 0; border: 0; background: none; cursor: pointer; }
+.td-follow-check span { width: 1.4rem; height: 1.4rem; border: 2px solid var(--muted); border-radius: 50%; }
+.td-follow-check:hover span { border-color: var(--accent-light); background: rgba(var(--accent-rgb), 0.2); }
 
 /* Kitchen: tonight's meals, and the list without leaving the page */
 .td-meals { list-style: none; margin: 0; padding: 0; align-self: stretch; display: flex; flex-direction: column; gap: 0.35rem; }

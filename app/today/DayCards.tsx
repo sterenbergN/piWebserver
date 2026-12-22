@@ -9,7 +9,7 @@ import { plateView } from '@/lib/study/plan';
 import { skillsDay, studyDay, type SkillsDay, type StudyDay } from '@/lib/today-progress';
 import { useKitchen } from '../recipes/useKitchen';
 import { localToday, type DateKey } from '@/lib/habits/dates';
-import { markdownToPlain, MOODS, promptFor, wordCount, type JournalSummary, type Mood } from '@/lib/journal/journal';
+import { markdownToPlain, MOODS, promptFor, wordCount, type JournalSummary, type Mood, type OpenFollowUp } from '@/lib/journal/journal';
 import { progressText, type BookMeta, type Progress } from '@/lib/reader/items';
 import { groceriesLeft, mealsToday, missingIngredients, recipesFor } from '@/lib/recipes/kitchen';
 import type { Recipe } from '@/lib/recipes/recipes';
@@ -19,10 +19,12 @@ import QuickNotesList, { QuickNoteInput } from '@/components/quick-notes/QuickNo
 import { useQuickNotes } from '@/components/quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
 import { normalizeCoffee } from '@/lib/coffee/model';
-import { journalCard, readerCard, skillsCard, type JournalCardData, type ReaderCardData, type SkillsCardData } from '@/lib/today-cards';
+import { followUpsCard, journalCard, readerCard, skillsCard, type FollowUpsData, type JournalCardData, type ReaderCardData, type SkillsCardData } from '@/lib/today-cards';
 import { coffeeCard, type CoffeeCardData } from '@/lib/today-coffee';
 import { covers, mealIdea, type CardRecipes } from '@/lib/today-kitchen';
 import { sharedJson, summaryPart } from '@/components/today/first-load';
+import { setFollowUp } from '@/components/today/follow-ups';
+import { useToast } from '@/components/ui/toast';
 import { openMyTickets, useUnreadTickets } from '@/components/tickets/unread';
 
 const MOOD_NAMES = ['Rough', 'Meh', 'Okay', 'Good', 'Great'];
@@ -316,6 +318,60 @@ export function JournalCard({ today, signedIn, onWritten }: { today: DateKey; si
           )}
         </>
       )}
+    </section>
+  );
+}
+
+const followUpId = (f: OpenFollowUp) => `${f.date}/${f.talkId}/${f.index}`;
+
+/** What you said you'd do, from the journal's talks: ticked here or there, it's the same tick. Out of the way when there's nothing. */
+export function FollowUpsCard({ today, signedIn }: { today: DateKey; signedIn: boolean }) {
+  const [data, setData] = useState<FollowUpsData | null>(null);
+  const toast = useToast();
+
+  useEffect(() => {
+    if (!signedIn) { setData(null); return; }
+    let cancelled = false;
+    void (async () => {
+      const part = await summaryPart('followUps') ?? await sharedJson<{ todo: OpenFollowUp[] }>(`/api/journal?today=${today}`).then((body) => body && followUpsCard(body.todo));
+      if (!cancelled && part) setData(part);
+    })().catch(() => {});
+    return () => { cancelled = true; };
+  }, [today, signedIn]);
+
+  if (!data?.total) return null;
+
+  const mark = async (f: OpenFollowUp, done: boolean) => {
+    const before = data;
+    if (done) setData({ shown: data.shown.filter((x) => followUpId(x) !== followUpId(f)), total: data.total - 1 });
+    try {
+      setData(followUpsCard(await setFollowUp(f, done)));
+      if (done) toast.show(`Done: ${f.text}`, { action: { label: 'Undo', run: () => void mark(f, false) } });
+    } catch (e) {
+      if (done) setData(before);
+      toast.show(e instanceof Error ? e.message : 'That didn’t save. Try again.');
+    }
+  };
+
+  const more = data.total - data.shown.length;
+  return (
+    <section className="td-card td-followups">
+      <div className="td-card-head">
+        <h2><span aria-hidden>📌</span> From your journal</h2>
+        <span className="td-chip">{data.total} to follow up</span>
+      </div>
+      <ul className="td-follow">
+        {data.shown.map((f) => (
+          <li key={followUpId(f)}>
+            <button type="button" className="td-follow-check" aria-label={`Done: ${f.text}`} onClick={() => void mark(f, true)}><span aria-hidden /></button>
+            <Link href={`/journal?date=${f.date}`}>
+              <strong>{f.text}</strong>
+              <small>{f.when ? `${f.when} · ` : ''}{new Date(`${f.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })}</small>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {more > 0 && <Link className="td-more" href="/journal">{more} more →</Link>}
     </section>
   );
 }
