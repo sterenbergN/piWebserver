@@ -19,6 +19,7 @@ import { SESSIONS_FILE, type SharedSession } from '@/lib/workout/shared-session'
 import { findWorkoutUser, toSafeUser } from '@/lib/workout/users';
 import { readJson } from '@/lib/json-store';
 import { ZipWriter } from '@/lib/zip-stream';
+import { ownHallResults } from '@/lib/party/hall-store';
 import { ticketsFile } from '@/lib/tickets/store';
 import { emptyTickets, normalizeTickets, toMine } from '@/lib/tickets/tickets';
 
@@ -132,6 +133,9 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
   // Tickets are one shared file: just this account's, as they see them (no admin-only note).
   const myTickets = normalizeTickets(await readJson(ticketsFile(), emptyTickets())).tickets.filter((t) => t.userId === userId).map(toMine);
 
+  // Party games: this account's own places and awards, not who else played.
+  const partyResults = await ownHallResults(userId);
+
   // Skills: prefer the per-user folder layout (.data/skills/<userId>/skills.json), falling back to legacy <userId>.json.
   const skillsDir = skillsFolder(userId);
   const skillsDataFile = path.join(skillsDir, 'skills.json');
@@ -173,6 +177,7 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     { entry: 'reminders.json', file: perUserFile('reminders', userId) },
     { entry: 'food/diary.json', file: perUserFile(path.join('food', 'logs'), userId) },
     ...(myTickets.length ? [{ entry: 'tickets.json', json: { tickets: myTickets } }] : []),
+    ...(partyResults.length ? [{ entry: 'party-results.json', json: { results: partyResults } }] : []),
     { entry: 'daily/answers.json', json: daily },
     ...(feedback.length ? [{ entry: 'daily/feedback.json', json: { entries: feedback } }] : []),
     { entry: 'loop-lab-notebook.json', file: perUserFile('loop-lab', userId) },

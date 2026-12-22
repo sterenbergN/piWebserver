@@ -174,6 +174,7 @@ const AREAS: [string, string[]][] = [
   ['Recipes, meal plans & grocery lists', ['.data/recipes/', 'public/uploads/recipes/']],
   ['Loop Lab notebooks and saved diagrams', ['.data/loop-lab/']],
   ['Golf & disc golf rounds, courses and bags', ['.data/golf/', '.data/golf-saved-games']],
+  ['Party hall of fame', ['.data/party-hall/']],
   ['Watched movies', ['.data/movies-watched']],
   ['Home page & resume', ['public/content/']],
   ['Blog posts', ['public/uploads/blog/']],
