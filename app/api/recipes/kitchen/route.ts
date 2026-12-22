@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { readJson, updateJson } from '@/lib/json-store';
 import { describeHousehold, householdFor } from '@/lib/chores/households';
+import { changeKitchen, settleMeals } from '@/lib/chores/meal-sync';
+import { clampToday } from '@/lib/daily/store';
 import { getAuthenticatedWorkoutUserId, isAdminAuthenticated } from '@/lib/security/server-auth';
 import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
 import { foldKitchen, householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
@@ -30,6 +32,7 @@ async function openKitchen() {
 export async function GET() {
   try {
     const { file, userId, household } = await openKitchen();
+    if (household) await settleMeals(household, clampToday(null));
     const stored = await readJson<KitchenState | null>(file, null);
     return NextResponse.json({
       success: true,
@@ -47,7 +50,7 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
-    const { file, userId } = await openKitchen();
+    const { file, userId, household } = await openKitchen();
     const body = await readJsonObject(request);
     const text = typeof body.add === 'string' ? body.add.trim() : '';
     const actions: KitchenAction[] = text ? [{ type: 'list-item', id: newKitchenId(), text }] : Array.isArray(body.actions) ? body.actions : [];
@@ -55,15 +58,16 @@ export async function POST(request: Request) {
     if (actions.length > MAX_ACTIONS) throw new ApiError(400, 'Too many changes at once.');
 
     const created = (await readJson<KitchenState | null>(file, null)) === null;
-    const kitchen = await updateJson<KitchenState, KitchenState>(file, emptyKitchen(), (stored) => {
-      let next = normalizeKitchen(stored);
-      for (const action of actions) {
-        // Whoever is signed in added it, whatever the browser says.
-        next = normalizeKitchen(applyKitchenAction(next, action?.type === 'list-item' ? { ...action, by: userId ?? undefined } : action));
-      }
-      Object.assign(stored, next);
-      return next;
-    });
+    const change = (kitchen: KitchenState) => actions.reduce(
+      // Whoever is signed in added it, whatever the browser says.
+      (next, action) => normalizeKitchen(applyKitchenAction(next, action?.type === 'list-item' ? { ...action, by: userId ?? undefined } : action)),
+      kitchen,
+    );
+    if (household) {
+      const { kitchen, linked } = await changeKitchen(household, { by: userId, date: clampToday(body.today) }, change);
+      return NextResponse.json({ success: true, created, kitchen, ...(linked ? { linked } : {}) });
+    }
+    const kitchen = await updateJson<KitchenState, KitchenState>(file, emptyKitchen(), (stored) => Object.assign(stored, change(normalizeKitchen(stored))));
     return NextResponse.json({ success: true, created, kitchen });
   } catch (error) {
     return handleApiError(error, 'Save kitchen failed');

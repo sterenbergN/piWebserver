@@ -31,6 +31,8 @@ export type Chore = {
   /** The household member it's for; null means anyone. */
   assignee: string | null;
   notes: string;
+  /** The meal on the plan this is the cooking of: they're ticked, undone, moved and taken off together (see meals.ts). */
+  meal?: { week: DateKey; id: string };
   createdOn: DateKey;
   /** A one-off that's been done (or a chore put away) leaves the list on this day. */
   archivedOn?: DateKey;
@@ -65,6 +67,8 @@ export type ChoreAction =
   | { type: 'import'; data: ChoresData; by?: string | null };
 
 export const MAX_CHORES = 80;
+/** Finished one-offs stay (their history and XP hang on them), so this is far more than can be open. */
+const MAX_STORED = 3000;
 export const MAX_LOG = 5000;
 /** How far back a chore can be marked done. */
 export const DONE_WINDOW_DAYS = 7;
@@ -135,6 +139,11 @@ function normalizeRepeat(value: any): ChoreRepeat {
   return { every: clampInt(value.every, 1, unit === 'day' ? 365 : unit === 'week' ? 52 : 24, 1), unit };
 }
 
+function cleanMeal(value: unknown): Chore['meal'] {
+  const meal = value as { week?: unknown; id?: unknown } | null | undefined;
+  return isDateKey(meal?.week) && typeof meal?.id === 'string' && meal.id && meal.id.length <= 40 ? { week: meal.week, id: meal.id } : undefined;
+}
+
 /** A clean chore from user input, keeping `id` and the dates of an existing one. */
 export function normalizeChore(input: ChoreInput, existing: Chore | undefined, id: string, today: DateKey, usedColors: number[] = []): Chore {
   const name = text(input.name, 60);
@@ -143,6 +152,8 @@ export function normalizeChore(input: ChoreInput, existing: Chore | undefined, i
   const freeColor = Array.from({ length: COLOR_SLOTS }, (_, i) => i + 1).find((c) => !usedColors.includes(c)) ?? 1;
   // A repeating chore always has a due date; with none given it's due today.
   const due = reasonableDate(input.due, today) ?? (repeat ? existing?.due ?? today : null);
+  // One meal, cooked once: a chore made to repeat is no longer about it.
+  const meal = repeat ? undefined : cleanMeal(input.meal) ?? existing?.meal;
   return {
     id,
     name,
@@ -154,6 +165,7 @@ export function normalizeChore(input: ChoreInput, existing: Chore | undefined, i
     effort: clampInt(input.effort, 1, 3, 2) as ChoreEffort,
     assignee: typeof input.assignee === 'string' && ID.test(input.assignee) ? input.assignee : null,
     notes: text(input.notes, 300),
+    ...(meal ? { meal } : {}),
     createdOn: existing?.createdOn ?? today,
     ...(existing?.archivedOn ? { archivedOn: existing.archivedOn } : {}),
   };
@@ -173,7 +185,7 @@ export function normalizeChoresData(raw: unknown, today: DateKey): ChoresData {
       data.chores.push(chore);
       seen.add(c.id);
     } catch { /* skip a nameless chore */ }
-    if (data.chores.length >= MAX_CHORES * 2) break;
+    if (data.chores.length >= MAX_STORED) break;
   }
   const ids = new Set<string>();
   for (const e of Array.isArray(source.log) ? source.log : []) {
@@ -197,6 +209,11 @@ export function normalizeChoresData(raw: unknown, today: DateKey): ChoresData {
 export function latestEntry(data: ChoresData, choreId: string): ChoreEntry | undefined {
   for (let i = data.log.length - 1; i >= 0; i--) if (data.log[i].choreId === choreId) return data.log[i];
   return undefined;
+}
+
+/** A one-off that's off the list because it was done, not put away (or its meal taken off the plan). */
+export function isChoreDone(data: ChoresData, chore: Chore) {
+  return !!chore.archivedOn && latestEntry(data, chore.id)?.date === chore.archivedOn;
 }
 
 /**
@@ -226,6 +243,8 @@ export function applyChoreAction(data: ChoresData, action: ChoreAction, today: D
     case 'skip': {
       const chore = find(action.id);
       if (!chore) throw new ChoreInputError('That chore no longer exists.');
+      // The same tick sent twice (its answer got lost): it's in already.
+      if (action.entryId && data.log.some((e) => e.id === action.entryId && e.choreId === chore.id)) return data;
       if (!isOpen(chore)) throw new ChoreInputError('That one’s already done.');
       if (!isDateKey(action.date) || action.date > today || action.date < addDays(today, -DONE_WINDOW_DAYS)) {
         throw new ChoreInputError(`Pick a day in the last ${DONE_WINDOW_DAYS} days.`);

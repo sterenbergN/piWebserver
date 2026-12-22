@@ -12,7 +12,7 @@ import { Plant } from '@/components/habits/Garden';
 import { habitColor } from '@/components/habits/HabitCard';
 import { xpElsewhere } from '@/components/progress/otherXp';
 import { addDays, type DateKey } from '@/lib/habits/dates';
-import { applyChoreAction, isOpen, type Chore, type ChoreInput, type ChoresData } from '@/lib/chores/chores';
+import { applyChoreAction, isChoreDone, isOpen, type Chore, type ChoreInput, type ChoresData } from '@/lib/chores/chores';
 import { byUrgency, choreXp, chorePlant, dueStatus, entryXp, recentEntries, weekBoard, type DueStatus } from '@/lib/chores/stats';
 import { levelOf, noXp, type XpSources } from '@/lib/progress/sources';
 import LevelInfo from '@/components/progress/LevelInfo';
@@ -102,7 +102,8 @@ export default function ChoresPage() {
   const open = data.chores.filter(isOpen);
   const shown = mineOnly ? open.filter((x) => !x.assignee || x.assignee === me) : open;
   const groups = GROUPS.map((g) => ({ ...g, chores: byUrgency(shown.filter((x) => g.status.includes(dueStatus(x, today).status))) })).filter((g) => g.chores.length);
-  const finished = data.chores.filter((x) => !isOpen(x) && !x.repeat).sort((a, b) => (b.archivedOn ?? '').localeCompare(a.archivedOn ?? ''));
+  // A meal taken off the plan takes its chore with it, undone.
+  const finished = data.chores.filter((x) => !isOpen(x) && !x.repeat && !(x.meal && !isChoreDone(data, x))).sort((a, b) => (b.archivedOn ?? '').localeCompare(a.archivedOn ?? ''));
   const overdue = open.filter((x) => dueStatus(x, today).status === 'overdue').length;
   const board = useMemo(() => weekBoard(data, today, members.map((m) => m.id)), [data, today, members]);
   const nameOf = (id: string | null) => (id === me ? 'You' : members.find((m) => m.id === id)?.name ?? 'Someone');

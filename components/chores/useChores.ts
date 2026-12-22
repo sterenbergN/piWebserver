@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { localToday, type DateKey } from '@/lib/habits/dates';
+import { CHORES_CHANGED, KITCHEN_CHANGED } from '@/lib/recipes/events';
 import { applyChoreAction, ChoreInputError, emptyChoresData, normalizeChoresData, type ChoreAction, type ChoresData } from '@/lib/chores/chores';
 
 /** `account`: the signed-in household's list. `device`: signed out, saved in this browser. */
@@ -90,9 +91,12 @@ export function useChores() {
       refresh();
     };
     document.addEventListener('visibilitychange', onVisible);
+    // A meal ticked on the plan does its chore too.
+    window.addEventListener(CHORES_CHANGED, refresh);
     const timer = setInterval(refresh, REFRESH_MS);
     return () => {
       document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener(CHORES_CHANGED, refresh);
       clearInterval(timer);
     };
   }, [load]);
@@ -126,6 +130,8 @@ export function useChores() {
         });
         const body = await res.json().catch(() => ({}));
         if (!body.success) throw new Error(body.message || 'Couldn’t save that change.');
+        // The chore was a meal's: the plan has changed too.
+        if (body.linked) window.dispatchEvent(new Event(KITCHEN_CHANGED));
         if (pending.current === 1) commit(normalizeChoresData(body.data, today));
       } catch (e) {
         setError(e instanceof Error ? e.message : 'Couldn’t save that change.');

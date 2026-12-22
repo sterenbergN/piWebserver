@@ -1,12 +1,13 @@
 import { readPref, savePref } from '../workout/device-prefs';
+import { KITCHEN_CHANGED } from './events';
 import { addListItem, emptyKitchen, newKitchenId, normalizeKitchen, type KitchenAction, type KitchenState } from './kitchen';
 
 // The grocery list from outside the recipes page (the launcher, the Today page),
 // and the changes waiting to be sent. The page's useKitchen hears KITCHEN_CHANGED
 // and picks the change up.
 
+export { KITCHEN_CHANGED };
 export const KITCHEN_PREF = 'recipes:kitchen';
-export const KITCHEN_CHANGED = 'kitchen:changed';
 /** The last recipes seen, so the list and plan still work with no signal at the store. */
 export const RECIPES_COPY = 'recipes:copy';
 

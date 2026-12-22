@@ -6,7 +6,8 @@ import { applyKitchenAction, emptyKitchen, madeItem, newKitchenId, normalizeKitc
 import { canonicalEquipment, type Amount, type Recipe } from '@/lib/recipes/recipes';
 import { clearSentChanges, isEmptyKitchen as isEmpty, KITCHEN_CHANGED, KITCHEN_PREF, queueChange, readLocalKitchen as readLocal, readOutbox } from '@/lib/recipes/grocery-client';
 import type { HouseholdInfo } from '@/components/chores/useChores';
-import type { DateKey } from '@/lib/habits/dates';
+import { localToday, type DateKey } from '@/lib/habits/dates';
+import { CHORES_CHANGED } from '@/lib/recipes/events';
 
 const SYNC_DELAY_MS = 800;
 /** How often an open page checks for what the rest of the household did: quick enough to split up at the store. */
@@ -54,7 +55,7 @@ export function useKitchen(signedIn: boolean) {
       const res = await fetch('/api/recipes/kitchen', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actions: batch.map((q) => q.action) }),
+        body: JSON.stringify({ actions: batch.map((q) => q.action), today: localToday() }),
         keepalive: true,
       });
       // Refused as nonsense would only be refused again; anything else waits to be retried.
@@ -63,6 +64,8 @@ export function useKitchen(signedIn: boolean) {
         clearSentChanges(batch);
         saves.current += 1;
         const body = await res.json().catch(() => null);
+        // A meal's chore was ticked, moved or taken off with it.
+        if (body?.linked) window.dispatchEvent(new Event(CHORES_CHANGED));
         if (body?.kitchen) show(withUnsent(normalizeKitchen(body.kitchen)));
       }
     } catch {
@@ -209,6 +212,11 @@ export function useKitchen(signedIn: boolean) {
       dispatch({ type: 'plan-add', week, entry: { id: newKitchenId(), recipeId, servings, day } }),
     updateEntry: (week: DateKey, id: string, patch: Partial<PlanEntry>) => dispatch({ type: 'plan-change', week, ids: [id], patch }),
     removeEntry: (week: DateKey, id: string) => dispatch({ type: 'plan-remove', week, id }),
+    /** Put a removed meal back where it was: before `beforeId`, or last. */
+    restoreEntry: (week: DateKey, entry: PlanEntry, beforeId?: string) => {
+      dispatch({ type: 'plan-add', week, entry });
+      if (beforeId) dispatch({ type: 'plan-reorder', week, entryId: entry.id, targetDay: entry.day, beforeEntryId: beforeId });
+    },
     movePlanEntry: (week: DateKey, entryId: string, targetDay: number | null, beforeEntryId?: string | null) =>
       dispatch({ type: 'plan-reorder', week, entryId, targetDay, beforeEntryId }),
     copyWeek: (from: DateKey, to: DateKey) =>
