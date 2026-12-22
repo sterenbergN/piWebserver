@@ -10,7 +10,7 @@ import { dayOnDevice } from '@/components/journal/kept';
 import { changesHere, known, load } from '@/components/offline/outbox';
 import { choresView, habitsView, type KnownChores } from '@/lib/offline/views';
 import type { XpSource, XpSources } from '@/lib/progress/sources';
-import { deviceXp, xpElsewhere } from '@/components/progress/otherXp';
+import { deviceXp, keepXp, xpElsewhere } from '@/components/progress/otherXp';
 import { choresDue, habitCount, progressCard, questionCard, workoutCard, type ProgressCardData, type QuestionCardData, type WorkoutCardData } from '@/lib/today-cards';
 import { shared, sharedJson, summaryPart } from './first-load';
 
@@ -94,5 +94,10 @@ export async function loadJournalOpen(who = ''): Promise<boolean> {
   return got ? !got.ok.entry : here.seen && !here.entry;
 }
 
-/** XP from everywhere but `mine`, which the page works out itself. A visitor's is all on this device. */
-export const loadXp = async (account: boolean, ...mine: XpSource[]): Promise<XpSources> => (account ? (await summaryPart('xp')) ?? xpElsewhere(...mine) : deviceXp());
+/** XP from everywhere but `mine`, which the page works out itself. A visitor's is all on this device. Null: it couldn't be had. */
+export async function loadXp(account: boolean, ...mine: XpSource[]): Promise<XpSources | null> {
+  if (!account) return deviceXp();
+  const part = await summaryPart('xp');
+  if (part) keepXp(part);
+  return part ?? xpElsewhere(...mine);
+}

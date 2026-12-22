@@ -19,7 +19,7 @@ import { habitColor } from '@/components/habits/HabitCard';
 import type { DateKey } from '@/lib/habits/dates';
 import type { Habit, HabitLog } from '@/lib/habits/habits';
 import type { Chore, ChoresData } from '@/lib/chores/chores';
-import { levelOf, noXp } from '@/lib/progress/sources';
+import { levelOf, noXp, type XpSources } from '@/lib/progress/sources';
 import { loadProgress, loadQuestion, loadWorkout, loadXp } from '@/components/today/cards';
 import { summaryHasAccount, summaryPart, useSummaryVisit } from '@/components/today/first-load';
 import LevelInfo from '@/components/progress/LevelInfo';
@@ -72,7 +72,7 @@ export default function TodayPage() {
   /** Undefined while they load; null when there's no question, or no telling how it stands; 'offline' when the question couldn't be had. */
   const [question, setQuestion] = useState<QuestionCardData | null | 'offline' | undefined>(undefined);
   const [standing, setStanding] = useState<ProgressCardData | null | undefined>(undefined);
-  const [workout, setWorkout] = useState<WorkoutCardData | null>(null);
+  const [workout, setWorkout] = useState<WorkoutCardData | 'offline' | null>(null);
   /** The level panel, opened from the level badge (or /today#level). */
   const [showLevel, setShowLevel] = useState(false);
   const [journalWritten, setJournalWritten] = useState(false);
@@ -136,20 +136,20 @@ export default function TodayPage() {
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    loadWorkout().then((w) => { if (!cancelled && w) setWorkout(w); }).catch(() => { /* the card just stays empty */ });
+    loadWorkout().catch(() => null).then((w) => { if (!cancelled) setWorkout(w ?? 'offline'); });
     return () => { cancelled = true; };
   }, [signedIn]);
 
-  const [otherXp, setOtherXp] = useState(noXp);
+  const [otherXp, setOtherXp] = useState<XpSources | null>(null);
   useEffect(() => {
     if (!signedIn) return;
     let cancelled = false;
-    loadXp(true, 'questions', 'habits', 'chores').then((xp) => { if (!cancelled) setOtherXp(xp); }).catch(() => { /* the level goes by what's here */ });
+    loadXp(true, 'habits', 'chores').then((xp) => { if (!cancelled) setOtherXp(xp); }).catch(() => { /* no level shown */ });
     return () => { cancelled = true; };
   }, [signedIn]);
 
   const frozen = useMemo(() => freezeState(data, today).frozen, [data, today]);
-  const xpSources = { ...otherXp, questions: standing?.xp ?? 0, habits: habitXp(data, today), chores: choreXp(ch.data, me) };
+  const xpSources = { ...(otherXp ?? noXp()), questions: standing?.xp ?? otherXp?.questions ?? 0, habits: habitXp(data, today), chores: choreXp(ch.data, me) };
   const level = levelOf(xpSources);
   // Chores due in the next week, overdue first (yours or anyone's), plus chores completed today.
   const openChores = ch.data.chores.filter(choreOpen);
@@ -192,7 +192,7 @@ export default function TodayPage() {
     study: showStudy ? study : null,
     skills: showSkills ? skills : null,
     // A workout habit already shows it.
-    workedOut: !!workout?.today && !daily.some((x) => x.link === 'workout'),
+    workedOut: workout !== 'offline' && !!workout?.today && !daily.some((x) => x.link === 'workout'),
   });
 
   return (
@@ -202,7 +202,7 @@ export default function TodayPage() {
           <h1>{greeting()}</h1>
           <p>{dateText}</p>
         </div>
-        {h.mode !== 'loading' && h.mode !== 'error' && (
+        {h.mode !== 'loading' && h.mode !== 'error' && (!signedIn || otherXp) && (
           <button type="button" className="hb-level hb-level-btn" aria-expanded={showLevel} aria-controls="level"
             title={`${level.xp} XP total. Tap for what your level means.`} onClick={() => setShowLevel((v) => !v)}>
             <span className="hb-level-badge">Lv {level.level}</span>
@@ -304,14 +304,19 @@ export default function TodayPage() {
           <section className="td-card td-workout">
             <div className="td-card-head">
               <h2><span aria-hidden>🏋️</span> Workout</h2>
-              {workout && <span className="td-chip">{workout.thisWeek} this week</span>}
+              {workout && workout !== 'offline' && <span className="td-chip">{workout.thisWeek} this week</span>}
             </div>
             {!signedIn ? (
               <>
                 <p className="hb-hint">Sign in to track workouts here. Without an account the tracker runs as a demo.</p>
                 <Link className="btn btn-secondary" href="/workout">Try the tracker</Link>
               </>
-            ) : !workout ? <p className="hb-hint">Loading…</p> : (
+            ) : !workout ? <p className="hb-hint">Loading…</p> : workout === 'offline' ? (
+              <>
+                <p className="hb-hint">Couldn’t load your history. You can still log a workout: it’s sent when you’re back online.</p>
+                <Link className="btn btn-primary" href="/workout">Start a workout</Link>
+              </>
+            ) : (
               <>
                 <p className="td-status">
                   {workout.last ? <>Last: <strong>{workout.last.name}</strong>, {when(workout.last.at)}</> : 'No workouts logged yet.'}

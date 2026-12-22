@@ -371,6 +371,8 @@ export function KitchenCard({ today, signedIn, known }: { today: DateKey; signed
   /** The few recipes the page's first answer sent, until the kitchen needs one that isn't among them. */
   const [sent, setSent] = useState<CardRecipes | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** The recipes couldn't be had, so what's planned can't be named. */
+  const [noBook, setNoBook] = useState(false);
   const [newItem, setNewItem] = useState('');
   /** Meals ticked here just now, to offer to the food log. */
   const [justCooked, setJustCooked] = useState<string[]>([]);
@@ -385,6 +387,7 @@ export function KitchenCard({ today, signedIn, known }: { today: DateKey; signed
       if (cancelled) return;
       if (part) setSent(part);
       if (Array.isArray(all)) setRecipes(all);
+      setNoBook(!Array.isArray(all));
       setLoaded(true);
     })();
     return () => { cancelled = true; };
@@ -436,7 +439,7 @@ export function KitchenCard({ today, signedIn, known }: { today: DateKey; signed
             </li>
           ))}
         </ul>
-      ) : idea ? (
+      ) : noBook ? <p className="hb-hint">Couldn’t load today’s meals. They need a connection. The grocery list still works.</p> : idea ? (
         <p className="hb-hint">Nothing planned today. How about <Link className="td-inline" href={`/recipes?recipe=${encodeURIComponent(idea.slug)}`}>{idea.title}</Link>{kitchen.state.have.length ? `? You’d need ${ideaMissing} more thing${ideaMissing === 1 ? '' : 's'}.` : '?'}</p>
       ) : <p className="hb-hint">Nothing planned today.</p>}
       {tonight.filter(({ entry }) => entry.cooked && justCooked.includes(entry.id)).map(({ entry, recipe }) => (

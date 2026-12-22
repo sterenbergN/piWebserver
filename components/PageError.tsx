@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { autoTicketsOn, reportProblem } from './AutoErrorReporter';
 
 export type PageErrorProps = { error: Error & { digest?: string }; unstable_retry: () => void };
@@ -22,13 +22,24 @@ export function useReportPageError(error: PageErrorProps['error']) {
 export default function PageError({ error, unstable_retry }: PageErrorProps) {
   useReportPageError(error);
   const stale = needsReload(error);
+  // Its code can't be fetched after an update, but also with no connection: ask before saying which.
+  const [offline, setOffline] = useState(false);
+  useEffect(() => {
+    if (!stale) return;
+    let left = false;
+    fetch('/api/health', { cache: 'no-store' }).then(() => false, () => true).then((none) => { if (!left) setOffline(none); });
+    return () => { left = true; };
+  }, [stale]);
+  const [title, text] = offline ? ['No connection', 'This page has to be opened once with a connection before it works without one.']
+    : stale ? ['The site has been updated', 'This page is from before the update. Reload it to carry on.']
+      : ['Something went wrong here', 'This page ran into a problem. Try it again, or go somewhere else for now.'];
   return (
     <div className="page-error" role="alert">
-      <div className="page-error-icon" aria-hidden>🛠️</div>
-      <h1>{stale ? 'The site has been updated' : 'Something went wrong here'}</h1>
-      <p>{stale ? 'This page is from before the update. Reload it to carry on.' : 'This page ran into a problem. Try it again, or go somewhere else for now.'}</p>
+      <div className="page-error-icon" aria-hidden>{offline ? '📡' : '🛠️'}</div>
+      <h1>{title}</h1>
+      <p>{text}</p>
       <div className="page-error-actions">
-        <button type="button" className="btn btn-primary" onClick={() => (stale ? window.location.reload() : unstable_retry())}>{stale ? 'Reload' : 'Try again'}</button>
+        <button type="button" className="btn btn-primary" onClick={() => (stale ? window.location.reload() : unstable_retry())}>{stale && !offline ? 'Reload' : 'Try again'}</button>
         <Link href="/" className="btn btn-secondary">Home</Link>
         <Link href="/today" className="btn btn-secondary">Today</Link>
       </div>

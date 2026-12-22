@@ -89,8 +89,9 @@ export function listView(known: KnownList, changes: Change[], knownDay: (date: D
       : (({ entry }) => (entry ? summarize(date, entry) : null))(dayView(day, changes, date));
     entries = putSummary(entries, date, summary);
   }
-  const done = new Set(ticksOf(changes).filter((t) => t.done).map((t) => `${t.talkId}:${t.followUp}`));
-  return { ...known, entries, todo: known.todo.filter((f) => !done.has(`${f.talkId}:${f.index}`)) };
+  // The last tick counts: one taken back before it was sent is still to do.
+  const done = new Map(ticksOf(changes).map((t) => [`${t.talkId}:${t.followUp}`, t.done]));
+  return { ...known, entries, todo: known.todo.filter((f) => !done.get(`${f.talkId}:${f.index}`)) };
 }
 
 export function putSummary(entries: JournalSummary[], date: DateKey, summary: JournalSummary | null) {

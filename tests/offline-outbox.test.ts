@@ -432,6 +432,17 @@ test('journal: marks tell texts apart, and the list shows unsent days', () => {
   assert.deepEqual(view.entries.map((e) => [e.date, e.words]), [[TODAY, 3]]);
 });
 
+test('journal: a follow-up ticked and unticked with no signal is still to do', () => {
+  const store = phone();
+  const known = { entries: [], questions: [], todo: [{ date: TODAY, talkId: 't1', topic: 'Home', index: 0, text: 'Call the plumber' }] };
+  const mark = (done: boolean) => addChange(store, 'ann', { lane: 'journal', day: TODAY, label: 'Follow-up', body: { op: 'tick', date: TODAY, talkId: 't1', followUp: 0, done } });
+  const left = () => listView(known, listChanges(store, 'ann'), () => undefined).todo.length;
+  mark(true);
+  assert.equal(left(), 0);
+  mark(false);
+  assert.equal(left(), 1);
+});
+
 test('storage: a full phone gives up its copies first, then holds changes in memory and says so', () => {
   const real = phone(700);
   const store = deviceStore(real);

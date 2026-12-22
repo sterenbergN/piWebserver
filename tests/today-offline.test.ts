@@ -172,3 +172,17 @@ test('the hooks take their first answer from the page’s, and nothing on these 
   assert.match("fetch('/api/journal', {\n      method: 'PUT'", direct);
   for (const file of files) assert.doesNotMatch(readFileSync(file, 'utf-8'), direct, file);
 });
+
+// With no connection the level went by what was on the page alone: "Lv 1", then "Level up!" once back.
+test('the level holds with no connection, and is left out when it was never known', async () => {
+  const { cards, outbox } = await visit('/today');
+  outbox.signedIn('ann');
+  net.up = false;
+  assert.equal(await cards.loadXp(true, 'habits', 'chores'), null);
+  (await import('../components/progress/otherXp')).keepXp({ questions: 40, workouts: 300, study: 5, skills: 0 });
+  await visit('/today');
+  assert.deepEqual(await cards.loadXp(true, 'habits', 'chores'), { questions: 40, habits: 0, chores: 0, workouts: 300, study: 5, skills: 0 });
+  outbox.forgetAccount();
+  assert.deepEqual(copies(), []);
+  net.up = true;
+});

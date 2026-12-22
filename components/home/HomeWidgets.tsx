@@ -16,14 +16,15 @@ type DailyState = {
   question: QuestionCardData | null | undefined;
   streak: number;
   habits: { done: number; due: number };
-  level: ReturnType<typeof levelOf>;
+  /** Null: the XP couldn't be had. */
+  level: ReturnType<typeof levelOf> | null;
 };
 
 const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: '🟡 Partly right', wrong: '❌ Answered', studied: '📖 Studied' };
 
 async function loadDaily(today: string, signedIn: boolean): Promise<DailyState> {
   const [question, progress, habits, xp] = await Promise.all([loadQuestion(today).catch(() => undefined), loadProgress(today, signedIn), loadHabitCount('', signedIn), loadXp(signedIn)]);
-  return { question, streak: progress?.streak ?? 0, habits, level: levelOf(xp) };
+  return { question, streak: progress?.streak ?? 0, habits, level: xp && levelOf(xp) };
 }
 
 /**
@@ -52,7 +53,7 @@ export default function HomeWidgets({ signedIn }: { signedIn: boolean }) {
         <header className="home-widget-head">
           <span className="home-widget-icon" aria-hidden>☀️</span>
           <h2><Link href="/today" className="home-widget-link">Daily</Link></h2>
-          {daily && <span className="home-widget-level" title={`${daily.level.xp} XP`}>Lv {daily.level.level} · {daily.level.title}</span>}
+          {daily?.level && <span className="home-widget-level" title={`${daily.level.xp} XP`}>Lv {daily.level.level} · {daily.level.title}</span>}
         </header>
         <div className="home-widget-main">
           <small>Today’s question</small>
