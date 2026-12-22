@@ -1,10 +1,18 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { AI_FOLDER } from './ai/settings';
+import { CALENDAR_FOLDER } from './calendar/store';
+import { PUSH_FOLDER } from './push/store';
 
 /** Holds the FatSecret secret, which stays on the server like the AI key. */
 const FOOD_SETTINGS = '.data/food/settings.json';
 import { ZipWriter, extractZipEntry, readZipEntries, readZipEntry } from './zip-stream';
+
+/**
+ * Never in a backup, and never put back from one: API keys, the push keys with the phones'
+ * push addresses, and private calendar addresses (an old one may have been switched off since).
+ */
+const isSecret = (file: string) => [AI_FOLDER, PUSH_FOLDER, CALENDAR_FOLDER].some((folder) => file.startsWith(folder)) || file === FOOD_SETTINGS;
 
 // Backups of everything the site stores: private data (.data), home-page
 // content (public/content) and the uploads metadata (album lists, blog posts
@@ -133,8 +141,8 @@ export async function collectBackupFiles(includeMedia: boolean): Promise<string[
     // Party rooms are throwaway; tmp files are half-written. Reader books count as media:
     // they can be huge, and notes and reading positions (in .data/reader) are always kept.
     // The same goes for the PDFs, pictures and recordings in .data/notes-files, and the ink in .data/notes.
-    // The AI connection and the food settings hold API keys, so they never leave the server in a backup.
-    .filter((p) => !p.startsWith('.data/party/') && !p.startsWith(AI_FOLDER) && p !== FOOD_SETTINGS && !p.endsWith('.tmp') && !p.endsWith('.incoming') && (includeMedia || (!p.startsWith('.data/reader-books/') && !p.startsWith('.data/notes-files/'))));
+    // Files that work like passwords never leave the server in a backup.
+    .filter((p) => !p.startsWith('.data/party/') && !isSecret(p) && !p.endsWith('.tmp') && !p.endsWith('.incoming') && (includeMedia || (!p.startsWith('.data/reader-books/') && !p.startsWith('.data/notes-files/'))));
   const content = (await walk(path.join(root(), 'public', 'content'))).map(rel);
   const uploads = (await walk(path.join(root(), 'public', 'uploads')))
     .map(rel)
@@ -154,6 +162,7 @@ const AREAS: [string, string[]][] = [
   ['Work log ties', ['.data/worklog/']],
   ['Food diary & library', ['.data/food/']],
   ['Wishlists', ['.data/wishlist/']],
+  ['Reminder settings', ['.data/reminders/']],
   ['Tickets', ['.data/tickets/']],
   ['Chores', ['.data/chores/']],
   ['Daily questions', ['.data/daily/']],
@@ -283,8 +292,7 @@ export function isRestorablePath(entry: string) {
     && !normalized.split('/').includes('..')
     && RESTORE_PREFIXES.some((prefix) => normalized.startsWith(prefix))
     && normalized !== '.data/backup-settings.json'
-    && !normalized.startsWith(AI_FOLDER)
-    && normalized !== FOOD_SETTINGS;
+    && !isSecret(normalized);
 }
 
 /**

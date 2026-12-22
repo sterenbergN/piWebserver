@@ -7,7 +7,7 @@
 // here can reach another account's.
 
 import { advance, isOpen, type ChoresData } from '@/lib/chores/chores';
-import { addDays, eachDay, type DateKey } from '@/lib/habits/dates';
+import { addDays, eachDay, isDateKey, type DateKey } from '@/lib/habits/dates';
 import { isActive, type HabitLink, type HabitsData } from '@/lib/habits/habits';
 import { dayStatus, doneOn, habitStarts, isDueOn, isWeekly } from '@/lib/habits/stats';
 import type { KitchenState } from '@/lib/recipes/kitchen';
@@ -189,7 +189,8 @@ export function buildAgenda(sources: AgendaSources, wanted: AgendaRange): Agenda
     ...(sources.wishlist ? wishlistItems(sources.wishlist, range) : []),
     ...(sources.workouts ? workoutItems(sources.workouts, range) : []),
     ...(sources.golf ? golfItems(sources.golf, range) : []),
-  ];
+    // A damaged row with no real date costs itself, not the whole agenda.
+  ].filter((i) => isDateKey(i.day));
   const rank = (i: AgendaItem) => AGENDA_KINDS.indexOf(i.kind);
   return items.sort((a, b) => a.day.localeCompare(b.day) || (a.time ?? '').localeCompare(b.time ?? '') || rank(a) - rank(b) || a.title.localeCompare(b.title) || a.id.localeCompare(b.id));
 }

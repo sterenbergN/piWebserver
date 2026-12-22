@@ -5,6 +5,7 @@ import { calcAverage1RM } from '@/lib/workout/analytics';
 import { getPossibleWeights, snapToPossibleWeight } from '@/lib/workout/equipment';
 import { exerciseKey, exerciseName, lastSessionForLift } from '@/lib/workout/exercises';
 import { restTargetSeconds } from '@/lib/workout/session-insights';
+import { watchRest } from '@/lib/push/rest-client';
 import { isLoadStation } from '@/lib/workout/types';
 import { alertIsTooLate, audioIsRunning, playBeep, readPref, savePref, subscribeAudioState, unlockAudio, vibrate, watchAudioUnlock } from '@/lib/workout/device-prefs';
 import { relatedStartingWeight } from '@/lib/workout/related-exercises';
@@ -120,6 +121,11 @@ export function useRestTimer({ lastSetAt, reps, defaultSeconds, enabled, liftKey
     const handle = setTimeout(notify, wait);
     return () => clearTimeout(handle);
   }, [enabled, lastSetAt, target]);
+
+  // Off screen this page can't beep, so the server sends a notification instead (if they turned that on).
+  useEffect(() => {
+    if (enabled && syncToServer && lastSetAt) return watchRest(lastSetAt + target * 1000);
+  }, [enabled, syncToServer, lastSetAt, target]);
 
   // Every tap re-unlocks the shared audio context, which iPhones suspend when
   // the screen locks or another app plays sound — otherwise the next beep is

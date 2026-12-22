@@ -133,3 +133,19 @@ test('a daily check is due only after 23 hours', () => {
   assert.equal(checkIsDue(new Date(NOW.getTime() - 22 * 3_600_000).toISOString(), NOW), false);
   assert.equal(checkIsDue(new Date(NOW.getTime() - 24 * 3_600_000).toISOString(), NOW), true);
 });
+
+test('price drops: real ones, on their own lists only', async () => {
+  const drops: unknown[] = [];
+  const onDrops = async (falls: unknown[]) => { drops.push(...falls); };
+  const s = store([{ url: 'https://shop.example/a', price: 30, currency: 'USD' }, { url: 'https://shop.example/b', price: 25.2, currency: 'USD' }, { url: 'https://shop.example/c', price: 20, currency: 'USD' }, { url: 'https://shop.example/d', price: 90, currency: 'EUR' }, { url: 'https://shop.example/e' }]);
+  const fetchPage = async (url: string) => ({ body: page('25'), finalUrl: url });
+  await checkPricesFor('u1', s.deps({ fetchPage, onDrops }));
+  assert.deepEqual(drops, [{ title: 'Item 0', from: 30, to: 25, currency: 'USD' }]);
+  // Checked again at the same price, there's nothing new to say.
+  await checkPricesFor('u1', s.deps({ fetchPage, onDrops, force: true }));
+  assert.equal(drops.length, 1);
+  const gifts = normalizeWishlist({ lists: [{ id: 'G', name: 'For Sam', kind: 'for', items: [{ id: 'g', title: 'Secret', url: 'https://shop.example/g', price: 50, currency: 'USD' }] }] });
+  await checkPricesFor('u1', { ...s.deps({ fetchPage, onDrops }), load: async () => structuredClone(gifts), edit: async (_id, fn) => { fn(gifts); } });
+  assert.equal(gifts.lists[0].items[0].price, 25);
+  assert.equal(drops.length, 1, 'a gift idea stays off the lock screen');
+});

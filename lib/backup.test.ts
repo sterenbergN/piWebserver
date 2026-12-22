@@ -43,6 +43,9 @@ test('create, list and restore a backup round trip', async () => {
     // The AI connection's key never goes into a backup.
     await fs.mkdir('.data/ai', { recursive: true });
     await fs.writeFile('.data/ai/settings.json', '{"apiKey":"sk-secret"}');
+    // Nor do the phones' push addresses, the push keys or anyone's private calendar address.
+    const secrets = ['.data/push/keys.json', '.data/push/users/u1.json', '.data/calendar/u1.json'];
+    for (const file of secrets) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, '{}'); }
     await fs.writeFile('public/uploads/gallery/albums.json', '[]');
     await fs.writeFile('public/uploads/gallery/photo.jpg', 'jpeg');
     const { createBackup, listBackups, restoreBackup, collectBackupFiles } = await import('./backup');
@@ -61,6 +64,8 @@ test('create, list and restore a backup round trip', async () => {
     await assert.rejects(() => restoreBackup('../../etc/passwd'));
     const { isRestorablePath } = await import('./backup');
     assert.equal(isRestorablePath('.data/ai/settings.json'), false, 'a backup can’t put an AI key in place');
+    for (const file of secrets) assert.equal(isRestorablePath(file), false, file);
+    assert.equal(isRestorablePath('.data/reminders/u1.json'), true);
   } finally {
     process.chdir(cwd);
   }

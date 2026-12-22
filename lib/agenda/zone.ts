@@ -42,3 +42,17 @@ export function readClock(value: unknown): number | null {
   const m = typeof value === 'string' ? /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value) : null;
   return m ? Number(m[1]) * 60 + Number(m[2]) : null;
 }
+
+/** The moment the clock on the wall in `timeZone` says `minutes` past midnight on `day`. */
+export function momentOf(day: DateKey, minutes: number, timeZone: string): Date {
+  const [y, m, d] = day.split('-').map(Number);
+  const wall = Date.UTC(y, m - 1, d, 0, minutes);
+  let at = wall;
+  // Twice: the first guess can land on the other side of a clock change.
+  for (let i = 0; i < 2; i++) {
+    const there = localMoment(at, timeZone);
+    const [ty, tm, td] = there.day.split('-').map(Number);
+    at += wall - Date.UTC(ty, tm - 1, td, 0, there.minutes);
+  }
+  return new Date(at);
+}

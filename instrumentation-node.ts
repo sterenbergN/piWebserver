@@ -34,6 +34,10 @@ export async function registerNode() {
       setInterval(() => void checkPrices().catch(() => {}), 60 * 60_000).unref();
     }
 
+    // Notifications: who should hear what, looked at every minute.
+    const { startReminders } = await import('./lib/push/schedule');
+    startReminders();
+
     // Try to prevent multiple intervals in dev mode HMR
     if (!(global as any)._statsCollectorStarted) {
       (global as any)._statsCollectorStarted = true;

@@ -8,6 +8,7 @@ import { loadUsersData, normalizeWorkoutUser, toSafeUser, updateUsersData } from
 import { ApiError, handleApiError, readJsonObject } from '@/lib/workout/api';
 import { removeFromHousehold } from '@/lib/chores/households';
 import { deleteUserHealth } from '@/lib/workout/health-store';
+import { forgetReminders } from '@/lib/push/this-device';
 import { ensureStarterWorkoutTypes } from '@/lib/workout/starter-types';
 
 // Only system admins should be able to create, edit, and delete workout users.
@@ -115,6 +116,8 @@ export async function DELETE(request: Request) {
     // Their AI key (if the admin gave them one) and their place on the site's key go too.
     await forgetAiAccount(id);
     await forgetCatalog(id);
+    // Their phones stop getting notifications, and their calendar address stops working.
+    await forgetReminders(id);
 
     return NextResponse.json({ success: true });
   } catch (error) {

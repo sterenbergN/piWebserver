@@ -169,6 +169,8 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     { entry: 'worklog-ties.json', file: perUserFile('worklog', userId) },
     // The lists only: who's getting what (claims) belongs to the givers, not the list's owner.
     { entry: 'wishlist.json', file: perUserFile(path.join('wishlist', 'lists'), userId) },
+    // Which reminders and when. Not the devices' push addresses or the calendar's private one: those work like passwords.
+    { entry: 'reminders.json', file: perUserFile('reminders', userId) },
     { entry: 'food/diary.json', file: perUserFile(path.join('food', 'logs'), userId) },
     ...(myTickets.length ? [{ entry: 'tickets.json', json: { tickets: myTickets } }] : []),
     { entry: 'daily/answers.json', json: daily },

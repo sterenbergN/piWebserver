@@ -40,6 +40,9 @@ async function seed() {
     await write(data('study', id, 'plan.json'), { tasks: [{ title: `${marker}-plan` }] });
     await write(data('study', id, 'practice.json'), { grids: [{ title: `${marker}-grid` }] });
     await write(data('study', id, 'calendar-secret.json'), { url: `${marker}-SECRET-address` });
+    await write(data('calendar', `${id}.json`), { token: `${marker}-SECRET-token` });
+    await write(data('push', 'users', `${id}.json`), { devices: [{ endpoint: `${marker}-SECRET-device` }] });
+    await write(data('reminders', `${id}.json`), { timeZone: `${marker}-reminders` });
     await write(data('daily', 'attempts', `${id}.json`), { attempts: [{ note: `${marker}-answer` }] });
     await write(data('private-posts', id, 'posts.json'), [{ id: 'post-one', markdown: `${marker}-post` }]);
     await write(data('private-posts', id, 'images', 'picture-1.webp'), `${marker}-picture`);
@@ -201,6 +204,7 @@ test('every store of a user lands in their export', async () => {
     'manifest.json',
     'private-posts/images/picture-1.webp',
     'private-posts/posts.json',
+    'reminders.json',
     'study/anki.json',
     'study/map.json',
     'study/plan.json',
@@ -226,7 +230,7 @@ test('every store of a user lands in their export', async () => {
     'HOUSEHOLD-chore', 'HOUSEHOLD-kitchen', 'ALICE-username', 'ALICE-workout', 'ALICE-weight', 'ALICE-calibration', 'ALICE-gym', 'ALICE-type',
     'ALICE-program', 'ALICE-goal', 'ALICE-share', 'ALICE-health', 'ALICE-kind', 'ALICE-lift', 'ALICE-machine-photo',
   ]) assert.ok(everything.includes(marker), `missing ${marker}`);
-  assert.ok(!everything.includes('SECRET-address'), 'the calendar address stays out');
+  for (const secret of ['SECRET-address', 'SECRET-token', 'SECRET-device']) assert.ok(!everything.includes(secret), `${secret} stays out`);
 });
 
 test('one account never gets another account\'s data, in either direction', async () => {
