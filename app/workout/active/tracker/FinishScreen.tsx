@@ -99,7 +99,7 @@ export default function FinishScreen(props: FinishScreenProps) {
           <span>Volume</span>
           <strong>{Math.round(volume).toLocaleString()}</strong>
           {volumeChange !== null && (
-            <small style={{ color: volumeChange >= 0 ? 'var(--success)' : 'var(--warning)' }}>{volumeChange >= 0 ? '+' : ''}{volumeChange}% vs last {plan.type?.name || 'time'}</small>
+            <small style={{ color: volumeChange >= 0 ? 'var(--success-text)' : 'var(--warning-text)' }}>{volumeChange >= 0 ? '+' : ''}{volumeChange}% vs last {plan.type?.name || 'time'}</small>
           )}
         </div>
         <div>
@@ -114,7 +114,7 @@ export default function FinishScreen(props: FinishScreenProps) {
           {prList.map((pr) => (
             <div key={pr.name} className="workout-flex-between" style={{ fontSize: '0.85rem', padding: '0.15rem 0', gap: '0.5rem' }}>
               <span>🏆 {pr.name} — {pr.weight} × {pr.reps}</span>
-              <span style={{ color: 'var(--success)', flexShrink: 0 }}>+{Math.round(pr.e1rm - pr.previous)} lbs e1RM</span>
+              <span style={{ color: 'var(--success-text)', flexShrink: 0 }}>+{Math.round(pr.e1rm - pr.previous)} lbs e1RM</span>
             </div>
           ))}
           {props.goalsHit.map((goal) => (

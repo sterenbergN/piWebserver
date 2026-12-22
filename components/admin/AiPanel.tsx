@@ -154,7 +154,7 @@ function ConnectionEditor({ label, draft, onChange, saved, providers, catalog, b
       </label>
       <div className="adm-actions is-wide" style={{ flexWrap: 'wrap', alignItems: 'center' }}>
         <button type="button" className="btn btn-secondary adm-small-btn" disabled={busy || (!draft.apiKey.trim() && !savedKey) || !draft.model.trim()} onClick={onTest}>Test connection</button>
-        {notice && <span role="status" style={{ color: notice.kind === 'error' ? 'var(--danger)' : 'var(--success)', fontSize: '0.88rem' }}>{notice.text}</span>}
+        {notice && <span role="status" style={{ color: notice.kind === 'error' ? 'var(--danger-text)' : 'var(--success-text)', fontSize: '0.88rem' }}>{notice.text}</span>}
       </div>
     </div>
   );

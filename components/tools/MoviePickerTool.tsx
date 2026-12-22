@@ -2591,7 +2591,7 @@ export default function MoviePickerTool() {
                   <button
                     type="button"
                     className="tl-link-btn"
-                    style={{ color: 'var(--danger)' }}
+                    style={{ color: 'var(--danger-text)' }}
                     onClick={deleteReview}
                   >
                     Delete Review

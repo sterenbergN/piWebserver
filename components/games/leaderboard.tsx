@@ -120,7 +120,7 @@ export function LeaderboardPanel({ title, entries, empty }: { title: string; ent
                 <span style={{ fontWeight: 'bold', width: '20px', textAlign: 'right', color: 'var(--accent-light)', opacity: 0.7 }}>{(idx + 1).toString().padStart(2, '0')}</span>
                 <span style={{ fontWeight: '600', fontSize: '1.1rem', color: 'var(--foreground)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{entry.name}</span>
               </div>
-              <span style={{ fontFamily: 'monospace', fontSize: '1.3rem', fontWeight: 'bold', color: 'var(--accent)' }}>{entry.score}</span>
+              <span style={{ fontFamily: 'monospace', fontSize: '1.3rem', fontWeight: 'bold', color: 'var(--accent-light)' }}>{entry.score}</span>
             </li>
           ))}
         </ol>

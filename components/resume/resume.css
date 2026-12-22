@@ -13,7 +13,7 @@
 .resume-contact a { color: var(--accent-light, var(--accent)); text-decoration: none; }
 .resume-section { margin-top: 1.75rem; }
 .resume-section h2 {
-  font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent);
+  font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.12em; color: var(--accent-light);
   border-bottom: 1px solid var(--surface-border); padding-bottom: 0.35rem; margin: 0 0 0.9rem;
 }
 .resume-job { margin-bottom: 1.1rem; break-inside: avoid; }

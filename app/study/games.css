@@ -26,7 +26,7 @@
 .ns-coffee .is-gone { filter: grayscale(1); opacity: 0.25; }
 .ns-score { display: flex; flex-direction: column; align-items: flex-end; font-variant-numeric: tabular-nums; }
 .ns-score strong { font-size: 1.15rem; }
-.ns-score small { color: var(--warning); font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
+.ns-score small { color: var(--warning-text); font-size: 0.72rem; font-weight: 700; white-space: nowrap; }
 .ns-hours { grid-column: 1 / -1; display: flex; gap: 0.2rem; }
 .ns-hours span { flex: 1; height: 5px; border-radius: 3px; background: var(--surface-border); }
 .ns-hours .is-done { background: var(--accent-light); }
@@ -51,18 +51,18 @@
 .ns-big-icon { font-size: 3rem; line-height: 1.1; }
 .ns-room-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.3rem 0.75rem; }
 .ns-room-title { font-weight: 700; font-size: 0.92rem; }
-.ns-quick { font-size: 0.75rem; font-weight: 700; color: var(--warning); font-variant-numeric: tabular-nums; }
-.ns-second { margin: 0; font-style: italic; color: var(--warning); }
+.ns-quick { font-size: 0.75rem; font-weight: 700; color: var(--warning-text); font-variant-numeric: tabular-nums; }
+.ns-second { margin: 0; font-style: italic; color: var(--warning-text); }
 .ns-actions { margin-top: 0.1rem; }
 .ns-verdict { margin: 0; font-size: 1.25rem; font-weight: 800; }
 .ns-verdict span { display: block; font-size: 0.85rem; font-weight: 400; font-style: italic; color: var(--muted); }
-.ns-verdict.is-right { color: var(--success); }
-.ns-verdict.is-wrong { color: var(--danger); }
+.ns-verdict.is-right { color: var(--success-text); }
+.ns-verdict.is-wrong { color: var(--danger-text); }
 .ns-stage .sd-explain { background: var(--input-bg); }
 
 .ns-code { border-color: var(--danger); animation: ns-alarm 1.4s ease-in-out infinite; }
 @keyframes ns-alarm { 0%, 100% { box-shadow: 0 0 0 0 rgba(var(--danger-rgb), 0.15); } 50% { box-shadow: 0 0 22px 2px rgba(var(--danger-rgb), 0.4); } }
-.ns-code h2 { color: var(--danger); }
+.ns-code h2 { color: var(--danger-text); }
 .ns-code p { margin: 0; color: var(--foreground); }
 .ns-defib { position: relative; height: 3rem; border-radius: 10px; background: #0d1220; border: 1px solid var(--surface-border); overflow: hidden; }
 .ns-defib-zone { position: absolute; top: 0; bottom: 0; background: rgba(var(--success-rgb), 0.55); }
@@ -79,7 +79,7 @@
 .ns-recap { text-align: left; }
 .ns-recap summary { cursor: pointer; font-weight: 600; font-size: 0.92rem; }
 .ns-recap-item { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.75rem 0; border-top: 1px solid var(--surface-border); margin-top: 0.5rem; }
-.ns-recap-answer { margin: 0; font-weight: 700; color: var(--success); }
+.ns-recap-answer { margin: 0; font-weight: 700; color: var(--success-text); }
 .ns-recap .dq-md > :first-child { margin-top: 0; }
 
 @media (prefers-reduced-motion: reduce) { .ns-code { animation: none; } .ns-door { transition: none; } }

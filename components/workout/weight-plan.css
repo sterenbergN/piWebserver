@@ -15,8 +15,8 @@
   border: 1px solid var(--surface-border);
   color: var(--muted);
 }
-.wp-status.is-ahead, .wp-status.is-on-track { color: var(--success); border-color: rgba(var(--success-rgb), 0.4); background: rgba(var(--success-rgb), 0.12); }
-.wp-status.is-behind { color: var(--warning); border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 12%, transparent); }
+.wp-status.is-ahead, .wp-status.is-on-track { color: var(--success-text); border-color: rgba(var(--success-rgb), 0.4); background: rgba(var(--success-rgb), 0.12); }
+.wp-status.is-behind { color: var(--warning-text); border-color: color-mix(in srgb, var(--warning) 45%, transparent); background: color-mix(in srgb, var(--warning) 12%, transparent); }
 
 .wp-chart { height: 220px; width: 100%; }
 .wp-legend { display: flex; flex-wrap: wrap; gap: 0.35rem 0.9rem; font-size: 0.72rem; color: var(--muted); margin-top: -0.35rem; }

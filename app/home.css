@@ -171,7 +171,7 @@ a.premium-card:hover { background: var(--surface-hover); border-color: rgba(var(
 .exp-item.is-current::after { bottom: -1.1rem; }
 .exp-highlights { margin: 0.5rem 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; }
 .exp-highlights li { position: relative; padding-left: 1rem; color: var(--muted); font-size: 0.88rem; line-height: 1.5; }
-.exp-highlights li::before { content: '›'; position: absolute; left: 0; color: var(--accent); font-weight: 700; }
+.exp-highlights li::before { content: '›'; position: absolute; left: 0; color: var(--accent-light); font-weight: 700; }
 .exp-earlier { position: relative; padding-left: 1.5rem; }
 .exp-earlier::before { content: ''; position: absolute; left: 0; top: 0; bottom: 1.4rem; width: 2px; background: var(--surface-border); }
 .exp-earlier-label { display: block; margin-bottom: 0.4rem; color: var(--muted); font-size: 0.72rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
@@ -306,7 +306,7 @@ a.premium-card:hover { background: var(--surface-hover); border-color: rgba(var(
 /* Admin: edit / delete on each model, and the add form. */
 .home-cad-admin { position: absolute; right: 0.6rem; bottom: 0.6rem; display: flex; gap: 0.3rem; }
 .home-cad-admin button { width: 34px; height: 34px; border-radius: 9px; border: 1px solid var(--surface-border); background: var(--background); color: var(--foreground); cursor: pointer; font-size: 0.85rem; }
-.home-cad-admin button.is-danger { color: var(--danger); }
+.home-cad-admin button.is-danger { color: var(--danger-text); }
 .home-cad-cell:has(.home-cad-admin) > .home-cad-item { padding-bottom: 3.25rem; }
 .home-cad-add { margin-top: 0.75rem; border-radius: 30px; }
 .home-cad-onshape { flex-direction: row !important; align-items: center; gap: 0.5rem !important; color: var(--foreground) !important; }

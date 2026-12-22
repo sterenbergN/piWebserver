@@ -38,7 +38,7 @@
 /* SME checks */
 .sk-checks { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.92rem; color: var(--muted); }
 .sk-checks li.is-met { color: var(--foreground); }
-.sk-checks li.is-met > span:first-child { color: var(--success); font-weight: 700; }
+.sk-checks li.is-met > span:first-child { color: var(--success-text); font-weight: 700; }
 
 /* Topic map and topic list */
 .sk-summary { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 0.35rem; font-size: 0.9rem; }
@@ -49,7 +49,7 @@
 .sk-optional { color: var(--muted); font-size: 0.74rem; font-style: italic; }
 .sk-topic-bar { min-width: 0; padding: 0 0.1rem; }
 .sk-topic-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.7rem; }
-.sk-due { color: var(--sk-fading); font-size: 0.82rem; font-weight: 600; }
+.sk-due { color: var(--warning-text); font-size: 0.82rem; font-weight: 600; }
 @media (max-width: 720px) {
   .sk-topic-row { grid-template-columns: minmax(0, 1fr); }
 }

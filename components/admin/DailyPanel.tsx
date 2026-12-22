@@ -216,7 +216,7 @@ export default function DailyPanel() {
         <div className="adm-stats">
           <div className="adm-stat">
             <div className="adm-stat-label">Ready ahead</div>
-            <div className="adm-stat-value" style={summary && summary.buffer < 3 ? { color: 'var(--warning)' } : undefined}>{summary ? `${summary.buffer} days` : '…'}</div>
+            <div className="adm-stat-value" style={summary && summary.buffer < 3 ? { color: 'var(--warning-text)' } : undefined}>{summary ? `${summary.buffer} days` : '…'}</div>
             <div className="adm-stat-sub">{summary && summary.buffer < 3 ? 'Running low: run the generator' : 'from today, without a gap'}</div>
           </div>
           <div className="adm-stat"><div className="adm-stat-label">Days stored</div><div className="adm-stat-value">{summary?.days.length ?? '…'}</div></div>

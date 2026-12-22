@@ -342,7 +342,7 @@ export default function PlantEditor({ proc, params, onChange }: { proc: ProcessD
                     badges.push({
                       text: `τ ${eff.dTau > 0 ? '↑' : '↓'}`,
                       title: `Time constant ${eff.dTau > 0 ? 'increases (slower)' : 'decreases (faster)'}`,
-                      color: eff.dTau > 0 ? 'var(--warning)' : 'var(--success)',
+                      color: eff.dTau > 0 ? 'var(--warning-text)' : 'var(--success-text)',
                     });
                   }
                   if (Math.abs(eff.dK) >= 0.03) {
@@ -356,7 +356,7 @@ export default function PlantEditor({ proc, params, onChange }: { proc: ProcessD
                     badges.push({
                       text: `θ ${eff.dTheta > 0 ? '↑' : '↓'}`,
                       title: `Dead time ${eff.dTheta > 0 ? 'increases' : 'decreases'}`,
-                      color: eff.dTheta > 0 ? 'var(--danger)' : 'var(--success)',
+                      color: eff.dTheta > 0 ? 'var(--danger-text)' : 'var(--success-text)',
                     });
                   }
                 }

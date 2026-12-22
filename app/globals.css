@@ -1,5 +1,6 @@
 /* Arctic palette: cool blue-grays with one icy blue accent, flat surfaces.
-   --accent fills controls (white text on it); --accent-light is for accent text and links. */
+   --accent fills controls (white text on it); --accent-light is for accent text and links.
+   --danger, --success and --warning are fills, borders and icons; as text use their -text ones. */
 
 /* ── Dark Mode (default) ── */
 :root, [data-theme="dark"] {
@@ -29,6 +30,10 @@
   --success-rgb: 163, 190, 140;
   --success-light: #b8cfa4;
   --warning: #e09c85;
+  /* The same three as text: bright enough to read on every surface here (tests/contrast.test.ts). */
+  --danger-text: #ec949b;
+  --success-text: #a3be8c;
+  --warning-text: #e09c85;
   --info: #81a1c1;
   /* Inter is self-hosted through next/font (app/layout.tsx). */
   --font-sans: var(--font-inter, 'Inter'), -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji', 'Noto Color Emoji';
@@ -69,6 +74,9 @@
   --success-rgb: 74, 122, 58;
   --success-light: #3f6b30;
   --warning: #b0562c;
+  --danger-text: #b23a46;
+  --success-text: #3f6b30;
+  --warning-text: #9c4a24;
   --info: #3b6ea5;
   --habit-1: #2a78d6; --habit-2: #eb6834; --habit-3: #1baf7a; --habit-4: #eda100;
   --habit-5: #e87ba4; --habit-6: #008300; --habit-7: #6250d6; --habit-8: #e34948;
@@ -219,7 +227,7 @@ a:hover { color: var(--accent-light); }
 .signin-card h2 { margin: 0; font-size: 1.35rem; }
 .signin-sub, .signin-foot { margin: 0; font-size: 0.85rem; color: var(--muted); line-height: 1.45; }
 .signin-foot { text-align: center; }
-.signin-error { margin: 0; font-size: 0.85rem; color: var(--danger); }
+.signin-error { margin: 0; font-size: 0.85rem; color: var(--danger-text); }
 .signin-card .btn { width: 100%; }
 
 /* ── Forms ── */

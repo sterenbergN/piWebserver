@@ -239,7 +239,7 @@ export default function CadSection({
 
   const editor = editing && (
     <div className="home-cad-editor animate-fade-in">
-      {error && <p role="alert" style={{ color: 'var(--danger)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
+      {error && <p role="alert" style={{ color: 'var(--danger-text)', margin: 0, fontSize: '0.9rem' }}>{error}</p>}
       <label>Name<input value={editing.name} onChange={(e) => setEditing({ ...editing, name: e.target.value })} autoFocus /></label>
       <label>Link (e.g. Onshape)<input value={editing.link} onChange={(e) => { setEditing({ ...editing, link: e.target.value }); if (onshape && !modelFile && parseOnshapeLink(e.target.value) && e.target.value !== projects.find((p) => p.id === editing.id)?.link) setFromOnshape(true); }} placeholder="https://…" /></label>
       <label className="is-wide">Description<textarea value={editing.description} onChange={(e) => setEditing({ ...editing, description: e.target.value })} rows={3} /></label>

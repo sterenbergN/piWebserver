@@ -305,14 +305,14 @@ function WorkoutCalculatorsContent() {
       <PageHeader
         title="Calculators"
         subtitle={isSampleMode ? 'Sample mode: inputs are local only and are not saved.' : 'Inputs are saved to your profile; results stay on this page.'}
-        actions={!isSampleMode ? <span style={{ fontSize: '0.75rem', color: saving ? 'var(--accent)' : saveFailed ? 'var(--danger)' : 'var(--muted)' }}>{saving ? 'Saving…' : saveFailed ? 'Couldn’t save' : 'Saved'}</span> : undefined}
+        actions={!isSampleMode ? <span style={{ fontSize: '0.75rem', color: saving ? 'var(--accent-light)' : saveFailed ? 'var(--danger-text)' : 'var(--muted)' }}>{saving ? 'Saving…' : saveFailed ? 'Couldn’t save' : 'Saved'}</span> : undefined}
       />
 
       <div className="workout-tile" style={{ padding: '0.5rem', display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '0.5rem' }}>
-        <button className="btn btn-secondary" style={{ padding: '0.85rem', borderRadius: '12px', borderColor: activeTab === 'calorie' ? 'var(--accent)' : 'var(--surface-border)', color: activeTab === 'calorie' ? 'var(--accent)' : 'var(--foreground)' }} onClick={() => setActiveTab('calorie')}>
+        <button className="btn btn-secondary" style={{ padding: '0.85rem', borderRadius: '12px', borderColor: activeTab === 'calorie' ? 'var(--accent)' : 'var(--surface-border)', color: activeTab === 'calorie' ? 'var(--accent-light)' : 'var(--foreground)' }} onClick={() => setActiveTab('calorie')}>
           Calories
         </button>
-        <button className="btn btn-secondary" style={{ padding: '0.85rem', borderRadius: '12px', borderColor: activeTab === 'bodyFat' ? 'var(--accent)' : 'var(--surface-border)', color: activeTab === 'bodyFat' ? 'var(--accent)' : 'var(--foreground)' }} onClick={() => setActiveTab('bodyFat')}>
+        <button className="btn btn-secondary" style={{ padding: '0.85rem', borderRadius: '12px', borderColor: activeTab === 'bodyFat' ? 'var(--accent)' : 'var(--surface-border)', color: activeTab === 'bodyFat' ? 'var(--accent-light)' : 'var(--foreground)' }} onClick={() => setActiveTab('bodyFat')}>
           Body Fat
         </button>
       </div>
@@ -426,7 +426,7 @@ function WorkoutCalculatorsContent() {
                   </div>
                   <div style={{ background: 'var(--input-bg)', padding: '0.75rem', borderRadius: '10px' }}>
                     <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Target</div>
-                    <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent)' }}>{calorieMetrics.targetCalories}</div>
+                    <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-light)' }}>{calorieMetrics.targetCalories}</div>
                   </div>
                 </div>
               </div>
@@ -463,7 +463,7 @@ function WorkoutCalculatorsContent() {
                   const totalChange = points.reduce((sum, point) => sum + point.weeklyChangeLbs, 0);
                   return last ? (
                     <p style={{ margin: '0 0 0.75rem', fontSize: '0.9rem' }}>
-                      Ending at <strong style={{ color: 'var(--accent)' }}>{last.weightLbs.toFixed(1)} lbs</strong>
+                      Ending at <strong style={{ color: 'var(--accent-light)' }}>{last.weightLbs.toFixed(1)} lbs</strong>
                       {calorieForm.startDate ? ` by ${last.dateLabel}` : ` after ${points.length} weeks`}
                       {' '}({totalChange >= 0 ? '+' : ''}{totalChange.toFixed(1)} lbs).
                     </p>
@@ -596,7 +596,7 @@ function WorkoutCalculatorsContent() {
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '0.5rem', textAlign: 'center', marginBottom: '0.5rem' }}>
                 <div style={{ background: 'var(--input-bg)', padding: '0.75rem', borderRadius: '10px' }}>
                   <div style={{ fontSize: '0.7rem', color: 'var(--muted)' }}>Navy Body Fat</div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent)' }}>
+                  <div style={{ fontSize: '1.1rem', fontWeight: 700, color: 'var(--accent-light)' }}>
                     {typeof bodyFatMetrics.navy?.bodyFatPercentage === 'number' ? `${bodyFatMetrics.navy.bodyFatPercentage.toFixed(1)}%` : 'N/A'}
                   </div>
                 </div>

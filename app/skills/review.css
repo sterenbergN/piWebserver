@@ -50,4 +50,4 @@
 .sk-summary-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.3rem; }
 .sk-summary-group > ul > li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.2rem 0.75rem; font-size: 0.92rem; }
 .sk-summary-count { color: var(--muted); font-variant-numeric: tabular-nums; }
-.sk-summary-misses { flex-basis: 100%; padding-left: 0.8rem !important; color: var(--danger); font-size: 0.85rem; }
+.sk-summary-misses { flex-basis: 100%; padding-left: 0.8rem !important; color: var(--danger-text); font-size: 0.85rem; }

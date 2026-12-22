@@ -35,13 +35,13 @@ textarea.qn-edit { padding: 0.35rem 0.5rem; font-size: 0.95rem; line-height: 1.4
   opacity: 0.55; transition: opacity 0.15s, color 0.15s, background 0.15s;
 }
 .qn-row:hover .qn-clear, .qn-clear:focus-visible { opacity: 1; }
-.qn-clear:hover { color: var(--danger); background: rgba(var(--danger-rgb), 0.1); }
+.qn-clear:hover { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.1); }
 @media (hover: none) { .qn-clear { opacity: 0.8; } }
 
 .qn-empty { margin: 0; padding: 0.3rem 0.2rem; color: var(--muted); font-size: 0.9rem; }
 .qn-more { margin: 0; padding-left: 2.4rem; color: var(--muted); font-size: 0.8rem; }
 .qn-alert, .qn-undo { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; }
-.qn-alert { color: var(--danger); background: rgba(var(--danger-rgb), 0.12); }
+.qn-alert { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.12); }
 .qn-undo { color: var(--foreground); background: var(--surface-glass); border: 1px solid var(--surface-border); }
 .qn-link { padding: 0; border: 0; background: none; color: var(--accent-light); font: inherit; font-weight: 600; cursor: pointer; text-decoration: underline; }
 .qn-done { display: flex; flex-direction: column; gap: 0.3rem; padding-top: 0.35rem; border-top: 1px dashed var(--surface-border); }
@@ -49,7 +49,7 @@ textarea.qn-edit { padding: 0.35rem 0.5rem; font-size: 0.95rem; line-height: 1.4
 .qn-done-head .qn-link { color: var(--muted); text-decoration: none; font-size: 0.85rem; }
 .qn-done-head .qn-link:hover { color: var(--foreground); }
 .qn-pill { padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--surface-glass); color: var(--foreground); font: inherit; font-size: 0.78rem; font-weight: 600; cursor: pointer; }
-.qn-pill:hover { border-color: rgba(var(--danger-rgb), 0.6); color: var(--danger); }
+.qn-pill:hover { border-color: rgba(var(--danger-rgb), 0.6); color: var(--danger-text); }
 
 .qn-add { display: flex; align-items: flex-end; gap: 0.5rem; align-self: stretch; }
 .qn-add textarea { flex: 1; min-width: 0; min-height: 2.6rem; padding: 0.6rem 0.8rem; resize: none; field-sizing: content; max-height: 10rem; line-height: 1.4; }

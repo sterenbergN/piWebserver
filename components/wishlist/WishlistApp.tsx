@@ -2,8 +2,6 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
-import { useSitePopup } from '@/components/SitePopup';
-import { useToast } from '@/components/ui/toast';
 import type { Suggestion } from '@/lib/wishlist/ai';
 import { shoppingSearchUrl } from '@/lib/wishlist/ai';
 import {
@@ -17,6 +15,8 @@ import Menu from './Menu';
 import { IdeasSheet, ItemSheet, ListSheet, ShareSheet } from './Sheets';
 import { ReceivedSheet, TidySheet } from './Tidy';
 import { useWishlist } from './useWishlist';
+import { useSitePopup } from '@/components/SitePopup';
+import { useToast } from '@/components/ui/toast';
 import './wishlist.css';
 
 /** "2 hours ago", for when the daily check last read a price. */

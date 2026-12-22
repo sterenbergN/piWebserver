@@ -104,7 +104,7 @@ export function NotebookPanel({ notebook, onLoad, onCompare }: {
         {mode === 'error' && 'Couldn’t reach the server; showing what this browser has.'}
         {mode === 'loading' && 'Loading…'}
       </p>
-      {error && <p className="ll-small" style={{ color: 'var(--danger)' }}>{error}</p>}
+      {error && <p className="ll-small" style={{ color: 'var(--danger-text)' }}>{error}</p>}
       {!entries.length && mode !== 'loading' && <div className="ll-empty">Nothing saved yet. Run the tests, then “Save to notebook” keeps the setup and its scorecard.</div>}
       {entries.map((e) => {
         const proc = getProcess(e.experiment.process);

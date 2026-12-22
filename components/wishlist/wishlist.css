@@ -5,7 +5,7 @@
 .wl-sub { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.9rem; }
 .wl-note { margin: 0.4rem 0 0; font-size: 0.9rem; white-space: pre-wrap; }
 .wl-empty { color: var(--muted); margin: 0.5rem 0; }
-.wl-error { color: var(--danger); font-size: 0.9rem; margin: 0.25rem 0; }
+.wl-error { color: var(--danger-text); font-size: 0.9rem; margin: 0.25rem 0; }
 .wl-notice { margin: 0; padding: 0.5rem 0.7rem; border-radius: 8px; background: var(--surface-hover); font-size: 0.88rem; }
 .wl-hint { color: var(--muted); font-size: 0.82rem; margin: 0.25rem 0 0; }
 .wl-hint-list { color: var(--muted); font-size: 0.85rem; margin: 0.25rem 0 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.25rem; }
@@ -15,7 +15,7 @@
 .wl-row { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
 .wl-link { background: none; border: 0; padding: 0; color: var(--accent-light); text-decoration: underline; cursor: pointer; font-size: inherit; }
 .wl-link:disabled { color: var(--muted); cursor: default; text-decoration: none; }
-.wl-danger { color: var(--danger); }
+.wl-danger { color: var(--danger-text); }
 
 .wl-head { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; justify-content: space-between; align-items: flex-end; }
 .btn.wl-btn-sm { padding: 0.35rem 0.7rem; font-size: 0.85rem; }
@@ -124,9 +124,9 @@
 .wl-item-meta strong { color: var(--foreground); }
 .wl-item-desc { margin: 0; font-size: 0.85rem; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .wl-item-note { margin: 0; font-size: 0.85rem; }
-.wl-got { color: var(--success); }
+.wl-got { color: var(--success-text); }
 .wl-pri { font-size: 0.72rem; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--surface-border); white-space: nowrap; color: var(--muted); }
-.wl-pri-must { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.5); }
+.wl-pri-must { color: var(--danger-text); border-color: rgba(var(--danger-rgb), 0.5); }
 .wl-pri-love { color: var(--accent-light); border-color: rgba(var(--accent-rgb), 0.5); }
 .wl-item-actions { margin-top: 0.2rem; }
 .wl-icon { width: 2.1rem; height: 2.1rem; border-radius: 8px; border: 1px solid var(--surface-border); background: none; color: var(--foreground); cursor: pointer; }
@@ -135,7 +135,7 @@
 /* Claiming */
 .wl-claim { margin-top: 0.3rem; display: flex; flex-direction: column; gap: 0.4rem; align-items: flex-start; }
 .wl-claim p { margin: 0; font-size: 0.85rem; }
-.wl-claim-mine { color: var(--success); }
+.wl-claim-mine { color: var(--success-text); }
 .wl-claim-taken { color: var(--muted); }
 .wl-claim-form { display: flex; flex-direction: column; gap: 0.5rem; align-self: stretch; }
 .wl-claim-form label { display: flex; flex-direction: column; gap: 0.2rem; font-size: 0.82rem; color: var(--muted); }

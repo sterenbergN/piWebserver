@@ -56,7 +56,7 @@ export default function LoginPage() {
             />
           </div>
           
-          {error && <p role="alert" style={{ color: 'var(--danger)', fontSize: '0.875rem', margin: 0 }}>{error}</p>}
+          {error && <p role="alert" style={{ color: 'var(--danger-text)', fontSize: '0.875rem', margin: 0 }}>{error}</p>}
           
           <button type="submit" className="btn btn-primary" disabled={loading} style={{ width: '100%', marginTop: '0.5rem' }}>
             {loading ? 'Verifying...' : 'Authenticate'}

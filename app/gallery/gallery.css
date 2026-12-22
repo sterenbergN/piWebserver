@@ -305,7 +305,7 @@
 .gal-file input { background: transparent !important; border: none !important; padding: 0 !important; width: 100%; }
 .gal-notice { padding: 0.65rem 0.9rem; border-radius: 10px; font-size: 0.9rem; border: 1px solid; }
 .gal-notice.is-success { color: var(--success-light); border-color: rgba(var(--success-rgb), 0.6); background: rgba(var(--success-rgb), 0.08); }
-.gal-notice.is-error { color: var(--danger); border-color: rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); }
+.gal-notice.is-error { color: var(--danger-text); border-color: rgba(var(--danger-rgb), 0.6); background: rgba(var(--danger-rgb), 0.08); }
 
 /* Multi-select & bulk action bar */
 .gal-page.has-bulk-bar { padding-bottom: 8rem; }
@@ -359,7 +359,7 @@
 .gal-bulk-move { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
 .gal-bulk-select { width: auto !important; max-width: 200px; min-height: 38px; padding: 0.4rem 0.6rem !important; font-size: 0.85rem; }
 .gal-bulk-btn { padding: 0.48rem 0.85rem; font-size: 0.86rem; min-height: 38px; }
-.gal-bulk-danger { background: rgba(var(--danger-rgb), 0.16); color: var(--danger); border: 1px solid rgba(var(--danger-rgb), 0.45); }
+.gal-bulk-danger { background: rgba(var(--danger-rgb), 0.16); color: var(--danger-text); border: 1px solid rgba(var(--danger-rgb), 0.45); }
 .gal-bulk-danger:hover:not(:disabled) { background: rgba(var(--danger-rgb), 0.28); }
 .gal-bulk-danger:disabled { opacity: 0.45; cursor: default; }
 

@@ -4,9 +4,9 @@ export type IntensityLabel = { label: string; emoji: string; color: string };
 export function getIntensityLabel(value: number): IntensityLabel {
   if (value <= 0.6) return { label: 'Recovery', emoji: '🧘', color: 'var(--info)' };
   if (value <= 0.8) return { label: 'Light', emoji: '🌿', color: 'var(--success-light)' };
-  if (value <= 1.1) return { label: 'Standard', emoji: '⚖️', color: 'var(--success)' };
-  if (value <= 1.3) return { label: 'Push', emoji: '💪', color: 'var(--warning)' };
-  return { label: 'Max Push', emoji: '🔥', color: 'var(--danger)' };
+  if (value <= 1.1) return { label: 'Standard', emoji: '⚖️', color: 'var(--success-text)' };
+  if (value <= 1.3) return { label: 'Push', emoji: '💪', color: 'var(--warning-text)' };
+  return { label: 'Max Push', emoji: '🔥', color: 'var(--danger-text)' };
 }
 
 export const INTENSITY_MIN = 0.5;

@@ -40,7 +40,7 @@
 .tk-details { margin: 0; padding: 0.7rem; border-radius: 12px; background: var(--card-bg); border: 1px solid var(--surface-border); font-size: 0.8rem; display: grid; gap: 0.45rem; }
 .tk-details dt { color: var(--muted); font-weight: 700; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.05em; }
 .tk-details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.tk-error { margin: 0; color: var(--danger); font-size: 0.9rem; }
+.tk-error { margin: 0; color: var(--danger-text); font-size: 0.9rem; }
 .tk-ok { margin: 0; color: var(--success-light); }
 .tk-muted { color: var(--muted); font-size: 0.85rem; margin: 0; }
 
@@ -48,7 +48,7 @@
 .tk-ticket-top { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .tk-msg { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .tk-status { font-size: 0.75rem; font-weight: 700; padding: 0.15rem 0.6rem; border-radius: 999px; border: 1px solid var(--surface-border); }
-.tk-status.is-open { color: var(--warning); border-color: var(--warning); }
+.tk-status.is-open { color: var(--warning-text); border-color: var(--warning); }
 .tk-status.is-in_progress { color: var(--info); border-color: var(--info); }
 .tk-status.is-done { color: var(--success-light); border-color: var(--success); }
 .tk-reply { border-left: 3px solid var(--accent-light); padding-left: 0.7rem; }

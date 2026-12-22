@@ -30,7 +30,7 @@ function StatusLine({ label, status }: { label: string; status?: SourceStatus })
   return (
     <li>
       {label}: {status.lastOkAt ? `worked ${when(status.lastOkAt)}` : 'never worked yet'}
-      {failedLast && <> · <span style={{ color: 'var(--danger)' }}>failed {when(status.lastErrorAt)}: {status.lastError}</span></>}
+      {failedLast && <> · <span style={{ color: 'var(--danger-text)' }}>failed {when(status.lastErrorAt)}: {status.lastError}</span></>}
     </li>
   );
 }

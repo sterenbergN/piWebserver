@@ -228,7 +228,7 @@ function ActiveWorkoutContent() {
   }, [gymParam, typeId, liftCountParam, sharedMode, sharedSessionId, isDeload, isFreestyle, repeatId, programId, programDayParam, sharedWorkoutToken]);
 
   if (loading) return <div style={{ padding: '3rem', textAlign: 'center', color: 'var(--muted)' }} className="animate-fade-in">⚙️ Planning your workout…</div>;
-  if (error) return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--danger)' }} className="animate-fade-in">{error}</div>;
+  if (error) return <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--danger-text)' }} className="animate-fade-in">{error}</div>;
   if (workoutPlan && workoutPlan.lifts.length === 0 && isFreestyle) {
     return (
       <div className="animate-fade-in" style={{ paddingBottom: '2rem' }}>

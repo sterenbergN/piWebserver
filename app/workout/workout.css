@@ -157,7 +157,7 @@
   font-size: 0.78rem;
   cursor: pointer;
 }
-.tracker-chip.is-on { color: var(--accent); border-color: rgba(var(--accent-rgb), 0.5); }
+.tracker-chip.is-on { color: var(--accent-light); border-color: rgba(var(--accent-rgb), 0.5); }
 
 .tracker-superset {
   margin-top: 0.55rem;
@@ -188,8 +188,8 @@
 }
 .tracker-finish-lift { padding: 0.6rem 0.75rem; border-radius: 12px; background: var(--input-bg); }
 .tracker-change { flex-shrink: 0; font-size: 0.78rem; font-weight: 700; color: var(--muted); }
-.tracker-change.is-up { color: var(--success); }
-.tracker-change.is-down { color: var(--warning); }
+.tracker-change.is-up { color: var(--success-text); }
+.tracker-change.is-down { color: var(--warning-text); }
 
 /* Warm-up checklist */
 .tracker-warmups { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; margin: 0.4rem 0 0.2rem; }
@@ -297,7 +297,7 @@
 .workout-pill {
   display: inline-block;
   font-size: 0.7rem;
-  color: var(--accent);
+  color: var(--accent-light);
   border: 1px solid var(--accent);
   padding: 0.05rem 0.4rem;
   border-radius: 10px;
@@ -311,7 +311,7 @@
   gap: 0.3rem;
   font-size: 0.8rem;
   background: rgba(var(--accent-rgb), 0.15);
-  color: var(--accent);
+  color: var(--accent-light);
   padding: 0.2rem 0.6rem;
   border-radius: 12px;
 }
@@ -354,13 +354,13 @@
   border: none;
   padding: 0;
   cursor: pointer;
-  color: var(--accent);
+  color: var(--accent-light);
   font-size: 0.85rem;
 }
 
 .workout-text-btn.danger,
 .workout-error {
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .workout-error {
@@ -370,7 +370,7 @@
 
 .workout-btn-danger {
   background: transparent;
-  color: var(--danger);
+  color: var(--danger-text);
   border: 1px solid var(--danger);
   border-radius: 12px;
   padding: 0.65rem 0.9rem;
@@ -455,7 +455,7 @@
 }
 .tracker-toast.is-quiet { border-color: var(--surface-border); font-weight: 500; }
 /* Errors from sheets must show above them. */
-.tracker-toast.is-error { border-color: rgba(var(--danger-rgb), 0.7); color: var(--danger); z-index: 1100; }
+.tracker-toast.is-error { border-color: rgba(var(--danger-rgb), 0.7); color: var(--danger-text); z-index: 1100; }
 .tracker-toast-action {
   flex-shrink: 0;
   min-height: 36px;
@@ -799,7 +799,7 @@
   background: var(--primary-bg);
 }
 .workout-button.is-dashed { background: transparent; border: 1px dashed var(--accent); color: var(--accent-light); }
-.workout-button.is-danger { background: transparent; border-color: rgba(var(--danger-rgb), 0.6); color: var(--danger); }
+.workout-button.is-danger { background: transparent; border-color: rgba(var(--danger-rgb), 0.6); color: var(--danger-text); }
 .workout-button.is-block { width: 100%; }
 .workout-button.is-small { min-height: 36px; padding: 0.35rem 0.75rem; font-size: 0.85rem; }
 
@@ -1161,7 +1161,7 @@
   font-weight: 600;
   text-decoration: none;
 }
-.workout-back span { font-size: 1.2rem; line-height: 1; margin-top: -2px; color: var(--accent); }
+.workout-back span { font-size: 1.2rem; line-height: 1; margin-top: -2px; color: var(--accent-light); }
 .workout-back:hover { border-color: var(--accent); }
 .workout-page-title { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap; }
 .workout-page-title h1 { margin: 0; font-size: 1.5rem; line-height: 1.2; }

@@ -164,7 +164,7 @@ export function GameFrame({ game, score, stats, over, overTitle, onRestart, aspe
             {children}
             {over && (
               <Overlay>
-                <h2 style={{ color: 'var(--danger)', fontSize: 'clamp(1.5rem, 7vw, 2.2rem)', margin: 0 }}>{overTitle ?? 'Game over'}</h2>
+                <h2 style={{ color: 'var(--danger-text)', fontSize: 'clamp(1.5rem, 7vw, 2.2rem)', margin: 0 }}>{overTitle ?? 'Game over'}</h2>
                 <p style={{ margin: 0, fontSize: '1.15rem' }}>Score <span style={{ color: 'var(--accent-light)' }}>{score.toLocaleString()}</span></p>
                 {eligible ? (
                   <ScoreForm score={score} submitting={submitting} error={error} onSkip={onRestart}
