@@ -32,7 +32,13 @@ jobs:
           cache: npm
 
       - run: npm ci
-      - run: npm test
+      - name: Run npm test
+        id: test
+        shell: bash # named outright, so a failure still counts through the pipe
+        run: npm test 2>&1 | tee /tmp/npm-test.log
+      - name: Name the failing tests
+        if: failure() && steps.test.outcome == 'failure'
+        run: node scripts/ci-failed-tests.mjs /tmp/npm-test.log
       - run: npx eslint . --quiet
 
       - name: Build
