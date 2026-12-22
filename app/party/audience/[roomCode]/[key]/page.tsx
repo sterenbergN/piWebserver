@@ -1,4 +1,5 @@
 'use client';
+import { playsAsGuest } from '@/components/party/ResultsFor';
 import { useState, use } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -66,7 +67,7 @@ export default function AudiencePage({ params }: { params: Promise<{ roomCode: s
       const res = await fetch('/api/party/join', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ roomCode, fromAudience: key }),
+        body: JSON.stringify({ roomCode, fromAudience: key, asGuest: playsAsGuest() }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.playerId) {

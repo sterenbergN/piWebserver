@@ -454,7 +454,9 @@ export type FinalBeat =
   | { kind: 'tier'; place: number; names: string[] }
   | { kind: 'drumroll' }
   | { kind: 'winner'; names: string[]; escaped?: boolean }
-  | { kind: 'board' };
+  | { kind: 'board' }
+  /** A new season leader or a record, once everyone's points are up (lib/party/hall.ts writes the line). */
+  | { kind: 'hall'; line: string };
 
 const andList = (list: string[]) => (list.length > 1 ? `${list.slice(0, -1).join(', ')} and ${list[list.length - 1]}` : list[0] || '');
 
@@ -477,6 +479,8 @@ export function finalBeatCue(beat: FinalBeat): Cue {
     case 'winner':
       if (beat.names.length > 1) return { sfx: 'fanfare', say: `It’s a tie! ${andList(beat.names)} share the win!` };
       return { sfx: 'fanfare', say: beat.escaped ? `${beat.names[0]}! First out of the Crypt!` : `${beat.names[0]}!` };
+    case 'hall':
+      return { sfx: 'fanfare', say: beat.line };
     default:
       return {};
   }

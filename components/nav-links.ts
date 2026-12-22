@@ -160,6 +160,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       items: [
         { href: '/party', label: 'Party games', icon: '🎉', short: 'Party', blurb: 'Join friends with a room code', keywords: 'jackbox kart join group friends' },
         { href: '/party?tab=host', label: 'Host a party', icon: '📺', short: 'Host', blurb: 'On the TV, or phones only', keywords: 'jackbox start tv group friends' },
+        { href: '/party/hall', label: 'Hall of fame', icon: '🏛️', short: 'Hall', blurb: 'Party champions, records and rivalries', keywords: 'party standings season winners records awards head to head', account: true },
         { href: '/game', label: 'Arcade', icon: '🕹️', blurb: 'Solo games with leaderboards', keywords: 'games high score' },
       ],
       corners: [

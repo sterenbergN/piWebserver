@@ -16,6 +16,7 @@ import { GameSwitcher } from './GamePicker';
 import { GAME_INFO, MODE_PICKER, ROUND_PICKER, gameMode, gamePlayersLabel } from '@/lib/party/catalog';
 import { BOT_LEVELS, SPEED_CLASS_META, defaultKartLaps, speedClassLabel } from '@/lib/party/kart-shared';
 import { GAME_GUIDES } from '@/lib/party/guides';
+import type { LobbyHall } from '@/lib/party/hall';
 import type { GameType } from '@/lib/party/types';
 import { lowerKey } from '@/lib/keys';
 
@@ -55,6 +56,17 @@ export function wallLayout(count: number, width: number, height: number) {
     if (tile > best.tile + 1e-9) best = { cols, rows, tile };
   }
   return best;
+}
+
+/** The season's leader and who won the last party night, in whatever is left of the wall's heading: an item that doesn't fit isn't shown. */
+export function HallLine({ hall }: { hall?: LobbyHall | null }) {
+  if (!hall) return null;
+  return (
+    <span className="tv-wall-hall">
+      {hall.season && <span>🏆 {hall.season.label}: <b>{hall.season.names}</b></span>}
+      {hall.night && <span>🌙 Last party’s winner: <b>{hall.night.names}</b></span>}
+    </span>
+  );
 }
 
 // ─── Pieces ─────────────────────────────────────────────────────────────────────
@@ -435,6 +447,7 @@ export default function TvLobby({
             <span><b>{count}</b>/16 players{count >= 16 ? ' · full, others join the audience' : ''}</span>
             {state.audienceSize > 0 && <span className="tv-wall-audience">👀 {state.audienceSize} in the audience</span>}
             {vip && <span className="tv-wall-vip">🎮 {vip.name} has the controls</span>}
+            <HallLine hall={state.hall} />
           </div>
           <div
             className="tv-wall"
