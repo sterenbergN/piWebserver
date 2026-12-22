@@ -5,6 +5,7 @@
 // takes (`revealMs`, from lib/party/reveal-timelines.ts); until then the phone says to watch.
 
 import type { ReactNode } from 'react';
+import { useHasTv } from './hasTv';
 import { PhoneWaiting } from './PhoneWaiting';
 import { useRevealStep } from './reveal';
 
@@ -16,7 +17,8 @@ export function PhoneRevealGate({ revealKey, revealMs, tip, children }: {
   tip?: string;
   children: ReactNode;
 }) {
-  const wait = typeof revealMs === 'number' && revealMs > 0;
+  const hasTv = useHasTv();
+  const wait = hasTv && typeof revealMs === 'number' && revealMs > 0;
   const step = useRevealStep(wait ? revealKey : null, [wait ? revealMs : 0]);
   if (wait && step < 0) {
     return <PhoneWaiting title="👀 Eyes on the TV" detail="The reveal is happening now…" tip={tip} />;

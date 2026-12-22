@@ -1,5 +1,6 @@
 'use client';
 
+import { useWatchTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
@@ -87,6 +88,7 @@ function EmojiReveal({ state }: { state: any }) {
 
 export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
   const [sent, send] = useSent(`${state?.phase}-${pd?.round ?? ''}-${pd?.prompt ?? ''}`, sendAction);
+  const watchTv = useWatchTv();
   const waitProps = { waitingOn: state.waitingOn, players: state.players, meId: state.me?.id as string | undefined };
   if (String(state.phase).startsWith('CHAIN_')) return <ChainPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />;
 
@@ -95,7 +97,7 @@ export function EmojiTelephonePhone({ state, pd, hd, sendAction }: { state: any;
       {pd?.phase === 'TRANSLATE' && (pd.submitted || sent !== null) && (
         <PhoneWaiting
           {...waitProps}
-          title={pd.watching ? 'Watch the TV 📺' : 'Emojis sent ✓'}
+          title={pd.watching ? watchTv : 'Emojis sent ✓'}
           detail={pd.watching ? undefined : <><div className="comedy-wait-prompt">“{pd.prompt}”</div><div className="emoji-wait-emojis">{typeof pd.submitted === 'string' ? pd.submitted : sent}</div></>}
           tip="You score 250 for everyone who gets at least half of your phrase."
         />

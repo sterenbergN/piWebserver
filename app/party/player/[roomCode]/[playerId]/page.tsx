@@ -18,6 +18,7 @@ import { HerdMentalityPhone } from '@/components/party/games/HerdMentalityViews'
 import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
 import { HeldScore, phoneRevealHold } from '@/components/party/show/reveal';
 import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
+import { HasTv } from '@/components/party/show/hasTv';
 import { publishLiveDials } from '@/components/party/games/liveMeter';
 import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
@@ -212,6 +213,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
   const isKartRacing = state.gameType === 'kart-clash' && state.phase === 'RACING' && Boolean(pd?.isRacing);
 
   return (
+    <HasTv value={!state.settings?.phonesOnly}>
     <div
       style={{
         minHeight: isKartRacing ? undefined : '100vh',
@@ -384,5 +386,6 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         />
       )}
     </div>
+    </HasTv>
   );
 }

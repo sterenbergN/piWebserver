@@ -1,6 +1,6 @@
 'use client';
 
-// A sound on a reveal's beat: the moo when the Pink Cow lands, a slam when the Faker's name
+// A sound on a reveal's beat: the growl when the Odd Duck lands, a slam when the Faker's name
 // does. Plays only the beat just reached, so reduced motion (every beat at once) makes one
 // sound, not a pile of them.
 

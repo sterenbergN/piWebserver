@@ -4,6 +4,7 @@
 // waiting on, where you stand, and a tip. Every game uses it so waiting looks the same.
 
 import type { ReactNode } from 'react';
+import { useWatchTv } from './hasTv';
 
 type Seat = { id: string; name: string; avatar?: string; avatarColor?: string; score?: number; left?: boolean };
 
@@ -22,6 +23,7 @@ export function PhoneWaiting({ title = 'Locked in ✓', detail, waitingOn, playe
   /** Points to rank by when they aren't `score` (Trivia's money). */
   scoreOf?: (p: Seat) => number;
 }) {
+  const watchTv = useWatchTv();
   const me = meId ? players?.[meId] : undefined;
   const others = (waitingOn || []).filter((n) => n !== me?.name);
   const points = (p: Seat) => (scoreOf ? scoreOf(p) : p.score ?? 0);
@@ -45,7 +47,7 @@ export function PhoneWaiting({ title = 'Locked in ✓', detail, waitingOn, playe
           Waiting on {others.length > 3 ? `${others.slice(0, 3).join(', ')} +${others.length - 3}` : others.join(', ')}
         </div>
       ) : (
-        <div className="phone-wait-on">Watch the TV 📺</div>
+        <div className="phone-wait-on">{watchTv}</div>
       )}
       {shown.length > 1 && (
         <ol className="phone-wait-board" aria-label={myPlace ? `You are ${ordinal(myPlace)}` : 'Scores'}>

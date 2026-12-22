@@ -1,5 +1,11 @@
 # Party games review (2026-12-15)
 
+> **Status, 2026-12-21:** waves 1, 2 and 3 are done, and so are the renames from wave 4. What's left is
+> content (the owner's to add) and trying it all on real phones and a real TV. The findings below are as written
+> on the 15th and use the old names: Spyfall is now **Out of Place**, Wavelength **Mind Meter**, Herd Mentality
+> **Flock Together** (the Pink Cow is the Odd Duck), Ready Set Bet **Dice Derby**, and Trivia Death's Killing
+> Floor **the Crypt**. The ids in the code keep the old names.
+
 A full audit of all 13 party games plus the shared shell (lobby, streams, results). Findings were proven with
 scratch simulations against the real game logic and checked in the browser at 1080p (TV) and 390×844 (phone).
 The goal: nobody at the party says "let's just play the real one instead".
@@ -61,7 +67,7 @@ spectrums). The fixes below are grouped into waves.
 - **TV type scale and safe area** (overscan), avatars in status dots, accessibility (contrast, colour-blind-safe player colours, reduced motion, self-hosted fonts).
 - **Music per game** instead of one loop per mood all night.
 
-## Wave 3 — game redesigns (the "better than the real one" changes)
+## Wave 3 — game redesigns (the "better than the real one" changes) — done 2026-12-21
 
 - **The Faker**: tasks tagged by category shown to all (incl. the Faker); same Faker for 2–3 tasks; discussion after each freeze with the task shown; no elimination; identical phone cards; synced 3-2-1.
 - **Spyfall**: named accusations that need near-unanimity, one per player, none in the first minute; a caught spy gets a last-chance place guess; tracked question chain on the TV; spy rotation; 30–40 places, 20–24 per board.
@@ -75,6 +81,10 @@ spectrums). The fixes below are grouped into waves.
 - **Emoji Telephone**: precision+recall scoring with typo tolerance; speed bonus; staged reveal worst→best; optional true chain mode; emoji search.
 
 ## Wave 4 — content and names
+
+Still thin, as of 2026-12-21: Bracket Battles' classic pack has 15 prompts and a 16-player cup uses 17, so one can
+come up twice in a game; Out of Place's board holds 24 places and the classic pack has 16.
+
 
 - 3–5× content: Quip 150+ (varied formats, `{player}` prompts), Bluff 100+ obscure facts with decoys, Wavelength 60+ spectrums, Herd 150+ narrow questions, Emoji 80+ drawable phrases, Faker 60 category-tagged tasks, Spyfall 30–40 places, Trivia 150+ mixed-difficulty questions (drop the ambiguous ones).
 - Household-wide prompt memory (not per room), so next week's party doesn't repeat.

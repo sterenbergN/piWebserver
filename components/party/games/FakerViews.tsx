@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { PhoneRevealGate } from '@/components/party/show/PhoneRevealGate';
+import { useHasTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 import { Reveal, useHoldScores, useRevealStep } from '@/components/party/show/reveal';
@@ -326,6 +327,7 @@ function SecretCard({ pd }: { pd: any }) {
 
 export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: any; hd: any; me: any; sendAction: (action: any) => Promise<boolean> }) {
   const [voted, setVoted] = useState(false);
+  const hasTv = useHasTv();
   const now = useServerTick(pd?.phase === 'ACTION', state?.updatedAt);
 
   // A new screen starts fresh.
@@ -346,7 +348,7 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
       {pd?.phase === 'TASK_DELIVERY' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', alignItems: 'center' }}>
           <SecretCard pd={pd} />
-          <p style={{ textAlign: 'center', color: 'var(--party-text-muted)', fontWeight: 700 }}>Don’t say it out loud! When the TV says GO, do it and freeze.</p>
+          <p style={{ textAlign: 'center', color: 'var(--party-text-muted)', fontWeight: 700 }}>Don’t say it out loud! When {hasTv ? 'the TV' : 'your phone'} says GO, do it and freeze.</p>
         </div>
       )}
       {pd?.phase === 'ACTION' && (
@@ -367,7 +369,7 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
             <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>Everyone was told</div>
             <div style={{ fontSize: '1.15rem', fontWeight: 900, marginTop: '0.3rem' }}>{hd.categoryEmoji} {hd.task}</div>
           </div>
-          <p style={{ color: 'var(--party-text-muted)', fontWeight: 700, textAlign: 'center' }}>Talk it over — watch the TV.</p>
+          <p style={{ color: 'var(--party-text-muted)', fontWeight: 700, textAlign: 'center' }}>{hasTv ? 'Talk it over, and watch the TV.' : 'Talk it over. The vote is next.'}</p>
         </div>
       )}
       {pd?.phase === 'VOTING' && (

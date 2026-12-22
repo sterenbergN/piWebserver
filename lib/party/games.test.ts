@@ -1151,6 +1151,9 @@ test('Kart Clash: AI bots hold the road, and a hands-off human is kept going by 
       k.pendingItem = null;
     }
   }
+  // Let it land first: about 1 run in 35 had it in the air off a ramp right here, where no drift can start.
+  for (let i = 0; i < 90 && human.airTimer > 0; i++) stepKartSimulation(sim, 1 / 30);
+  assert.equal(human.airTimer, 0, 'the kart is back on the road');
   human.spinOutTimer = 0;
   human.speed = Math.max(30, human.speed);
   updateKartInput('TEST_AI', 'p1', { drift: true, steer: 0 });

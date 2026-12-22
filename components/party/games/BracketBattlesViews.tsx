@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { safetyQuip } from '@/components/party/PhoneExtras';
+import { useWatchTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal, useRevealStep } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
@@ -486,11 +487,12 @@ function Backing({ pd, players, sendAction }: { pd: any; players: Players; sendA
 
 /** Your own outcome, then the match. `step` holds it back until the reveal names the authors. */
 export function BracketPhoneResult({ pd, hd, players, step }: { pd: any; hd: any; players: Players; step: number }) {
+  const watchTv = useWatchTv();
   if (step < 2 || !hd.winner) {
     return (
       <div className="player-waiting">
         <div className="player-waiting-title bk-title">Counting the votes…</div>
-        <div className="player-waiting-sub">{pd.myVote ? 'Did you vote for the winner?' : 'Watch the TV 📺'}</div>
+        <div className="player-waiting-sub">{pd.myVote ? 'Did you vote for the winner?' : watchTv}</div>
       </div>
     );
   }

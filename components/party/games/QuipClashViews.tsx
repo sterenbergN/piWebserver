@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { safetyQuip } from '@/components/party/PhoneExtras';
+import { useHasTv, useWatchTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal } from '@/components/party/show/reveal';
 import { EmojiText } from './shared';
@@ -269,6 +270,8 @@ function FinalBallot({ pd, sendAction }: { pd: any; sendAction: (action: any) =>
 export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any; sendAction: (action: any) => Promise<boolean> }) {
   const [answers, setAnswers] = useState(['', '']);
   const [voted, setVoted] = useState<string | null>(null);
+  const hasTv = useHasTv();
+  const watchTv = useWatchTv();
 
   // New prompts (next Quip Clash round) start with empty answer boxes.
   const promptKey = JSON.stringify(state?.data?.prompts ?? null);
@@ -326,7 +329,7 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
             detail={Object.entries(pd.voted as Record<string, number>).map(([id, n]) => (
               <div key={id} className="comedy-wait-pair"><span>{pd.answers?.find((a: any) => a.id === id)?.answer || '?'}</span><span className="comedy-wait-pips">{'●'.repeat(n)}</span></div>
             ))}
-            tip="The answers are revealed fewest votes first. Watch the TV!"
+            tip={`The answers are revealed fewest votes first.${hasTv ? ' Watch the TV!' : ''}`}
           />
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem', flex: 1 }}>
@@ -365,7 +368,7 @@ export function QuipClashPhone({ state, pd, hd, sendAction }: { state: any; pd: 
             tip="Keep a straight face: nobody knows which answer is yours."
           />
         ) : (
-          <PhoneWaiting {...waitProps} title="Watch the TV 📺" detail={pd.message} />
+          <PhoneWaiting {...waitProps} title={watchTv} detail={pd.message} />
         )
       )}
       {state.phase === 'ROUND_RESULTS' && hd?.tally && (

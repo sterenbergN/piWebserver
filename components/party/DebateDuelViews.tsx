@@ -3,6 +3,7 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { VoterFaces } from './HostShow';
 import { CONVERT_POINTS, MAX_SWITCH_WORD, WINNING_SIDE_POINTS, cleanSwitchWord, floorSpot, isSwitchable, type FloorGroup } from '@/lib/party/debate-words';
+import { useHasTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { PlayerStatusGrid } from '@/components/party/show/PlayerStatusDots';
 
@@ -382,6 +383,7 @@ function HeckleFeed({ heckles }: { heckles: Heckle[] }) {
 
 export function HeckleBox({ speaker, proposition, onSend }: { speaker: string; proposition?: string; onSend: (text: string) => Promise<boolean> }) {
   const [text, setText] = useState('');
+  const hasTv = useHasTv();
   const [cooling, setCooling] = useState(false);
   const [sent, setSent] = useState(0);
 
@@ -407,7 +409,7 @@ export function HeckleBox({ speaker, proposition, onSend }: { speaker: string; p
           onChange={(e) => setText(e.target.value)} />
         <button type="submit" disabled={!text.trim() || cooling} className="party-btn party-btn-primary party-btn-inline">Send</button>
       </form>
-      {sent > 0 && <div className="player-waiting-sub" style={{ textAlign: 'center' }}>{cooling ? 'On the TV! Catch your breath…' : `${sent} heckle${sent === 1 ? '' : 's'} sent`}</div>}
+      {sent > 0 && <div className="player-waiting-sub" style={{ textAlign: 'center' }}>{cooling ? `${hasTv ? 'On the TV!' : 'Sent!'} Catch your breath…` : `${sent} heckle${sent === 1 ? '' : 's'} sent`}</div>}
     </div>
   );
 }
@@ -455,6 +457,7 @@ type PhoneProps = {
 };
 
 function PhoneScreen({ phase, pd, hd, players, meId, secondsLeft, sendAction, waitingOn }: PhoneProps) {
+  const hasTv = useHasTv();
   const [topic, setTopic] = useState('');
   const [line, setLine] = useState('');
   const [pickedWord, setPickedWord] = useState<number | null>(null);
@@ -709,7 +712,7 @@ function PhoneScreen({ phase, pd, hd, players, meId, secondsLeft, sendAction, wa
     }
     return (
       <PhoneWaiting
-        title="⚖️ Watch the TV"
+        title={hasTv ? '⚖️ Watch the TV' : '⚖️ Nearly there'}
         detail={mySide !== null ? 'The room is making up its mind…' : 'The debaters are rating the debate…'}
         waitingOn={waitingOn}
         players={players}

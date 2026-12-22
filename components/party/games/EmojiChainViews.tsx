@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { useWatchTv } from '@/components/party/show/hasTv';
 import { PhoneWaiting } from '@/components/party/show/PhoneWaiting';
 import { Reveal } from '@/components/party/show/reveal';
 import { SURVIVED_AT, type ChainStep } from '@/lib/party/games/emoji-chain-timing';
@@ -231,13 +232,14 @@ export function ChainPhone({ state, pd, hd, sendAction }: { state: any; pd: any;
   const [sent, send] = useSent(screen, sendAction);
   const wait = { waitingOn: state.waitingOn, players: state.players, meId: state.me?.id as string | undefined };
   const phonesOnly = Boolean(state.settings?.phonesOnly);
+  const watchTv = useWatchTv();
   const chain: ChainView | undefined = hd?.chain;
 
   switch (state.phase) {
     case 'CHAIN_DRAW':
     case 'CHAIN_READ': {
       const drawing = state.phase === 'CHAIN_DRAW';
-      if (!pd || pd.watching) return <PhoneWaiting {...wait} title="Watch the TV 📺" />;
+      if (!pd || pd.watching) return <PhoneWaiting {...wait} title={watchTv} />;
       if (pd.submitted || sent !== null) {
         return (
           <PhoneWaiting
@@ -271,7 +273,7 @@ export function ChainPhone({ state, pd, hd, sendAction }: { state: any; pd: any;
       return (
         <PhoneWaiting
           {...wait}
-          title={chain ? `🔗 Chain ${chain.number} of ${chain.total}` : 'Watch the TV 📺'}
+          title={chain ? `🔗 Chain ${chain.number} of ${chain.total}` : watchTv}
           detail={pd?.myStep ? `Step ${pd.myStep} is yours. Act natural.` : 'You’re not in this one. Sit back and judge.'}
           tip="Pick out the step where it went wrong: you vote for the funniest next."
         />

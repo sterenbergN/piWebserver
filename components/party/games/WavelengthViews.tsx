@@ -445,7 +445,8 @@ function SquirmPad({ state, pd, hd, sendAction }: { state: any; pd: any; hd: any
         </Meter>
       </div>
       <div className="mm-phone-say">{typeof live?.needle === 'number' ? 'That’s their needle, live. 🎯 is where you want it.' : 'Nobody has moved the needle yet…'}</div>
-      <button type="button" className="mm-squirm-btn" disabled={resting || Boolean(state.paused)} onClick={squirm}><span aria-hidden>😬</span> Squirm on the TV</button>
+      {/* The squirm is a wobble on the TV; without one there is nothing to see. */}
+      {!state.settings?.phonesOnly && <button type="button" className="mm-squirm-btn" disabled={resting || Boolean(state.paused)} onClick={squirm}><span aria-hidden>😬</span> Squirm on the TV</button>}
       <div className="mm-phone-hint">You score what the team scores. Poker face!</div>
     </div>
   );
