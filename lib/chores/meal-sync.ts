@@ -103,15 +103,18 @@ export function changeKitchen(household: Homes, who: { by: string | null; date: 
   });
 }
 
-/** Change the household's chores, and the plan for any meal's chore done or undone. `linked`: the plan changed too. */
-export function changeChores(household: Homes, today: DateKey, change: (chores: ChoresData) => void) {
+/**
+ * Change the household's chores, and the plan for any meal's chore done or undone. `linked`: the plan changed too.
+ * `change` gets the chores, and the file as stored for what's kept beside them.
+ */
+export function changeChores(household: Homes, today: DateKey, change: (chores: ChoresData, stored: object) => void) {
   return together(household, async () => {
     await tryFinish(household, today);
     let waiting = false;
     const data = await updateJson<ChoresFile, ChoresData>(choresFile(household.id), emptyChoresData(), (stored) => {
       const next = normalizeChoresData(stored, today);
       const before = structuredClone(next);
-      change(next);
+      change(next, stored);
       const ticks = mealTicks(before, next);
       Object.assign(stored, next);
       keepWaiting(stored, ticks);
