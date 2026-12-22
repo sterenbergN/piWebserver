@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import fs from 'fs/promises';
 import path from 'path';
 import { readJson, updateJson, writeJsonAtomic } from '@/lib/json-store';
+import { foldCooked, removeCooked } from '@/lib/recipes/cooked-store';
 import { emptyKitchen } from '@/lib/recipes/kitchen';
 import { foldKitchen, householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { generateId } from '@/lib/workout/data';
@@ -114,6 +115,7 @@ export async function joinHousehold(userId: string, rawCode: string, today: stri
     }
     await fs.rm(choresFile(result.mergeFrom), { force: true });
     await foldKitchen(householdKitchenFile(result.mergeFrom), householdKitchenFile(result.target.id));
+    await foldCooked(result.mergeFrom, result.target.id);
   }
   return result.target;
 }
@@ -156,6 +158,7 @@ export async function removeFromHousehold(userId: string) {
   if (result?.emptied) {
     await fs.rm(choresFile(result.householdId), { force: true });
     await fs.rm(householdKitchenFile(result.householdId), { force: true });
+    await removeCooked(result.householdId);
   } else if (result) {
     await unassignMemberChores(result.householdId, userId);
   }
