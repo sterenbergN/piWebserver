@@ -35,8 +35,8 @@ export const GAME_TITLES: Record<string, { title: string; tagline: string; color
   'bracket-battles': { title: 'Bracket Battles', tagline: 'Your answers fight to the death.', color: 'var(--party-cyan)' },
   'ready-set-bet': { title: 'Ready Set Bet', tagline: 'Bet big. Yell louder.', color: 'var(--party-green)' },
   'spyfall': { title: 'Spyfall', tagline: 'Everyone knows where we are… except The Spy.', color: 'var(--party-red)' },
-  'herd-mentality': { title: 'Herd Mentality', tagline: 'Think like the crowd, or get the Pink Cow.', color: 'var(--party-pink)' },
-  'wavelength': { title: 'Wavelength', tagline: 'Read your friends’ minds on the spectrum.', color: 'var(--party-cyan)' },
+  'herd-mentality': { title: 'Flock Together', tagline: 'Think like the crowd, or be the Odd Duck.', color: 'var(--party-orange)' },
+  'wavelength': { title: 'Mind Meter', tagline: 'One clue. One needle. Everybody pulls.', color: 'var(--party-cyan)' },
   'bluff-clash': { title: 'Bluff Clash', tagline: 'Fake the truth. Spot the liars.', color: 'var(--party-yellow)' },
   'emoji-telephone': { title: 'Emoji Telephone', tagline: 'Words to emojis to total chaos.', color: 'var(--party-green)' },
   'clue-crew': { title: 'Clue Crew', tagline: 'One word. Many links. Don’t touch the trap.', color: 'var(--party-cyan)' },
@@ -264,26 +264,35 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
     case 'spyfall:RESULTS':
       return { sfx: h.spyCaught ? 'cheer' : 'boo', say: h.headline || '' };
     case 'herd-mentality:PROMPTING':
-      return { card: intro || { title: `Question ${h.round || ''}` }, sfx: 'whoosh', say: h.prompt || 'Think like the herd!' };
+      return { card: intro || { title: `Question ${h.round || ''}` }, sfx: 'whoosh', say: h.prompt || 'Think like the flock!' };
     case 'herd-mentality:HERD_CHECK':
-      return { sfx: 'ding', say: line(['Herd check! Did anyone mean the same thing?', 'Any answers that should count together? Merge them now.']) };
+      return { sfx: 'ding', say: line(['Flock check! Did anyone mean the same thing?', 'Any answers that should count together? Merge them now.']) };
     case 'herd-mentality:ROUND_RESULTS': {
-      // HerdMentalityViews plays the beat sounds; the Pink Cow and split-herd banners land last (revealMs).
+      // HerdMentalityViews plays the beat sounds; the Odd Duck and split-flock banners land last (revealMs).
       const end = Number(h.revealMs) || 0;
       const later = h.newPinkCowId
-        ? [{ at: end, say: `Moo! ${state.players[h.newPinkCowId]?.name || 'Someone'} got the Pink Cow!` }]
-        : h.splitHerd ? [{ at: end, say: 'Split herd! A tie at the top means nobody scores.' }] : [];
-      return { say: 'Let’s see the herd!', later };
+        ? [{ at: end, say: `Quack! ${state.players[h.newPinkCowId]?.name || 'Someone'} is the Odd Duck!` }]
+        : h.splitHerd ? [{ at: end, say: 'Split flock! A tie at the top means nobody scores.' }] : [];
+      return { say: 'Let’s see the flock!', later };
     }
     case 'wavelength:CLUE_GIVING':
-      if ((h.multiplier ?? 1) > 1) return { card: { title: 'Last round!', subtitle: 'Double points!' }, sfx: 'slam', say: `Last round! Double points! ${h.psychicName || 'The Psychic'} is thinking of a clue.` };
-      return { card: intro || { title: `Round ${h.round || ''}` }, sfx: 'whoosh', say: `${h.psychicName || 'The Psychic'} is thinking of a clue.` };
-    case 'wavelength:DIALING':
-      return { sfx: 'slam', say: `The clue is: ${h.clue || ''}. Turn your dials!` };
+      return { card: intro || { title: 'New clues!', subtitle: 'Everyone writes one' }, sfx: 'whoosh', say: 'Everyone, look at your phone and write a clue for your secret spot. No numbers!' };
+    case 'wavelength:DIALING': {
+      const last = (h.multiplier ?? 1) > 1;
+      const clue = `${h.psychicName || 'The clue'} says: ${h.clue || ''}.`;
+      return last
+        ? { card: { title: 'Last round!', subtitle: 'Double points!' }, sfx: 'slam', say: `Last round! Double points! ${clue}` }
+        : { sfx: 'slam', say: `${clue} ${line(['Move that needle!', 'Where does it go?', 'Talk it out!'])}` };
+    }
     case 'wavelength:ROUND_RESULTS': {
-      // WavelengthViews lands the dials, then sweeps in the target: the number waits for the sweep.
-      const { timeline, beats } = wavelengthReveal(Object.keys(h.results || {}).length);
-      return { say: 'Let’s see your dials…', later: [{ at: timeline[beats.wedge], say: `The target was ${h.target} percent!` }] };
+      if (h.voided) return { sfx: 'buzzer', say: 'Not a single clue! Let’s move on.' };
+      // The lights sweep, then the zone lights up: the verdict waits for its own beat.
+      const heroes: string[] = h.heroes || [];
+      const { timeline, beats } = wavelengthReveal(heroes.length > 0);
+      const verdict = ['Bullseye! Points all round!', 'So close! That still pays.', 'In the area. A few points each.', 'Miles off! Nothing for the team.'][h.teamZone as number] || '';
+      const later = [{ at: timeline[beats.verdict], say: verdict }];
+      if (beats.hero !== null) later.push({ at: timeline[beats.hero] + 1200, say: heroes.length === 1 ? `${state.players[heroes[0]]?.name || 'Someone'} was closer. You should have listened!` : 'Some of you were closer. They should have listened!' });
+      return { say: line(['Hands off! Where is it hiding?', 'Needle’s frozen. Let’s see…']), later };
     }
     case 'bluff-clash:BLUFFING':
       if (h.finalFib && !intro) {

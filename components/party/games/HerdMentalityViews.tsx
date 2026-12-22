@@ -9,12 +9,13 @@ import { Reveal, useHoldScores, useRevealStep } from '@/components/party/show/re
 import { useBeatSfx } from '@/components/party/show/useBeatSfx';
 import { herdReveal } from '@/lib/party/reveal-timelines';
 
-// Herd Mentality's screens: the prompt, the herd check (where the TV host or the VIP merges
-// groups that mean the same thing), the results and the Pink Cow's cost at the end on the TV;
-// the answer box, the herd check and the results on the phone.
+// Flock Together's screens (game id `herd-mentality`): the prompt, the flock check (where the TV host or the VIP merges
+// groups that mean the same thing), the results and the Odd Duck's cost at the end on the TV;
+// the answer box, the flock check and the results on the phone.
 // The game itself is lib/party/games/herd-mentality.ts.
 
-const PINK = '#f472b6';
+/** The Odd Duck's orange. */
+const DUCK = '#fdba74';
 const nameOf = (state: any, pid: string) => state.players?.[pid]?.name || '?';
 
 /** Answer groups to merge: tap one, then another. Read-only for players who aren't hosting. */
@@ -55,7 +56,7 @@ function MergeBoard({ state, groups, canMerge, send, big }: { state: any; groups
   );
 }
 
-/** The results: groups smallest first so the herd lands last, lone answers folded into one row. */
+/** The results: groups smallest first so the flock lands last, lone answers folded into one row. */
 function Results({ state, hd, big }: { state: any; hd: any; big?: boolean }) {
   const groups: any[] = hd.groups || [];
   const lone: any[] = hd.loneWolves || [];
@@ -68,8 +69,8 @@ function Results({ state, hd, big }: { state: any; hd: any; big?: boolean }) {
           <div style={{ fontWeight: 900, fontSize: big ? '0.95rem' : '0.8rem', color: 'var(--party-text-muted)', textTransform: 'uppercase', marginBottom: '0.3rem' }}>🐺 Lone wolves ({lone.length})</div>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem 0.5rem' }}>
             {lone.map((l: any) => (
-              <span key={l.playerId} style={{ padding: '0.15rem 0.6rem', borderRadius: '999px', fontWeight: 800, fontSize: big ? '1rem' : '0.85rem', background: l.isPinkCow ? 'rgba(236,72,153,0.2)' : 'rgba(255,255,255,0.06)', border: `1px solid ${l.isPinkCow ? '#ec4899' : 'var(--party-border)'}`, color: l.isPinkCow ? PINK : undefined }}>
-                {l.isPinkCow ? '🐄🍓 ' : ''}"{l.label}" · {nameOf(state, l.playerId)}
+              <span key={l.playerId} style={{ padding: '0.15rem 0.6rem', borderRadius: '999px', fontWeight: 800, fontSize: big ? '1rem' : '0.85rem', background: l.isPinkCow ? 'rgba(251,146,60,0.2)' : 'rgba(255,255,255,0.06)', border: `1px solid ${l.isPinkCow ? '#fb923c' : 'var(--party-border)'}`, color: l.isPinkCow ? DUCK : undefined }}>
+                {l.isPinkCow ? '🦆 ' : ''}"{l.label}" · {nameOf(state, l.playerId)}
               </span>
             ))}
           </div>
@@ -87,7 +88,7 @@ function Results({ state, hd, big }: { state: any; hd: any; big?: boolean }) {
             </div>
           </div>
           <div style={{ fontSize: font, fontWeight: 900, whiteSpace: 'nowrap', flexShrink: 0, color: g.isMajority ? 'var(--party-green)' : undefined }}>
-            {g.playerIds.length} {g.isMajority ? '✅ HERD (+600)' : ''}
+            {g.playerIds.length} {g.isMajority ? '✅ FLOCK (+600)' : ''}
           </div>
         </div>
       ))}
@@ -102,8 +103,8 @@ const faces = (state: any, ids: string[]) => ids.map((pid) => `${state.players[p
 
 /**
  * The TV's results, in beats (lib/party/reveal-timelines.ts): the lone wolves, then each group
- * smallest → biggest, a pause, and the herd slamming in last (or the split-herd moment), the
- * herd's points, then the Pink Cow with a moo. The score strip waits for the points.
+ * smallest → biggest, a pause, and the flock slamming in last (or the split-flock moment), the
+ * flock's points, then the Odd Duck. The score strip waits for the points.
  */
 function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; secondsLeft: number | null; pct: number }) {
   const groups: any[] = hd.groups || [];
@@ -118,15 +119,15 @@ function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; seco
   beats.groups.forEach((b, i) => { sounds[b] = i === herdIndex ? 'slam' : 'pop'; });
   if (beats.split !== null) sounds[beats.split] = 'buzzer';
   if (beats.points !== null) sounds[beats.points] = 'cheer';
-  // The nearest thing to a moo in the synth: a falling growl.
+  // The nearest thing to a sad quack in the synth: a falling growl.
   if (beats.cow !== null) sounds[beats.cow] = 'boo';
   useBeatSfx(key, step, sounds);
   const last = timeline.length - 1;
   const points = hd.herdPoints ?? 600;
 
   return (
-    <div className="center-stack phase-enter herd-reveal">
-      <div className="host-phase-title herd-reveal-title"><EmojiText text="🐄 What did the herd say?" /></div>
+    <div className={`center-stack phase-enter herd-reveal flock-tv${state.playerOrder?.length > 9 ? ' crowded' : ''}`}>
+      <div className="host-phase-title herd-reveal-title"><EmojiText text="🦆 What did the flock say?" /></div>
       <p className="herd-reveal-prompt">"{hd.prompt}"</p>
       <div className="herd-reveal-rows">
         {lone.length > 0 && beats.lone !== null && (
@@ -134,7 +135,7 @@ function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; seco
             <div className="herd-row-label">🐺 Lone wolves ({lone.length})</div>
             <div className="herd-lone-chips">
               {lone.map((l: any) => (
-                <span key={l.playerId} className={`herd-chip${l.isPinkCow && step >= (beats.cow ?? last) ? ' cow' : ''}`}>
+                <span key={l.playerId} className={`herd-chip${l.isPinkCow && step >= (beats.cow ?? last) ? ' duck' : ''}`}>
                   {state.players[l.playerId]?.avatar} “{l.label}”
                 </span>
               ))}
@@ -152,7 +153,7 @@ function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; seco
               <div className="herd-group-count">
                 {g.playerIds.length}
                 {isHerd && beats.points !== null && (
-                  <Reveal step={step} at={beats.points} effect="pop" inline className="herd-points">HERD +{points}</Reveal>
+                  <Reveal step={step} at={beats.points} effect="pop" inline className="herd-points">FLOCK +{points}</Reveal>
                 )}
               </div>
             </Reveal>
@@ -161,16 +162,16 @@ function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; seco
         {hd.noAnswer?.length > 0 && <div className="herd-noanswer">No answer: {hd.noAnswer.map((pid: string) => nameOf(state, pid)).join(', ')}</div>}
       </div>
       {beats.split !== null && (
-        <Reveal step={step} at={beats.split} effect="slam" className="herd-banner split">🤷 Split herd! A tie at the top — nobody scores</Reveal>
+        <Reveal step={step} at={beats.split} effect="slam" className="herd-banner split">🤷 Split flock! A tie at the top, so nobody scores</Reveal>
       )}
       {beats.cow !== null && (
-        <Reveal step={step} at={beats.cow} effect="slam" className="herd-banner cow">
-          🐄🍓 MOO! {state.players[hd.newPinkCowId]?.avatar} {nameOf(state, hd.newPinkCowId)} gets the Pink Cow
-          <span className="herd-banner-sub"><CowRule /></span>
+        <Reveal step={step} at={beats.cow} effect="slam" className="herd-banner duck">
+          <span className="herd-duck-line"><i aria-hidden>🦆</i> QUACK! {state.players[hd.newPinkCowId]?.avatar} {nameOf(state, hd.newPinkCowId)} is the Odd Duck</span>
+          <span className="herd-banner-sub"><DuckRule /></span>
         </Reveal>
       )}
       {hd.pinkCowHolder && !hd.newPinkCowId && (
-        <Reveal step={step} at={last} effect="fade" className="herd-cow-note">🐄🍓 {nameOf(state, hd.pinkCowHolder)} still has the Pink Cow. <CowRule /></Reveal>
+        <Reveal step={step} at={last} effect="fade" className="herd-duck-note">🦆 {nameOf(state, hd.pinkCowHolder)} is still the Odd Duck. <DuckRule /></Reveal>
       )}
       {secondsLeft !== null && step >= last && (
         <div className="host-timer-bar-wrap" style={{ maxWidth: 300, height: '6px', margin: '0.6rem auto 0' }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-yellow)' }} /></div>
@@ -179,27 +180,28 @@ function HerdReveal({ state, hd, secondsLeft, pct }: { state: any; hd: any; seco
   );
 }
 
-function CowRule() {
-  return <span>Whoever holds the Pink Cow when the game ends loses up to 1,000 pts.</span>;
+function DuckRule() {
+  return <span>Whoever is the Odd Duck when the game ends loses up to 1,000 pts.</span>;
 }
 
 export function HerdMentalityHost({ state, secondsLeft, pct, seated, sendAction }: { state: any; secondsLeft: number | null; pct: number; seated: any[]; sendAction: (action: any) => Promise<boolean> }) {
   const hd = state.hostData || {};
+  const crowded = seated.length > 9 ? ' crowded' : '';
   return (
     <>
       {state.phase === 'PROMPTING' && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '760px', width: '100%' }}>
-          <div className="host-phase-title"><EmojiText text="🐄 Think Like The Herd!" /></div>
+        <div className={`center-stack phase-enter flock-ask flock-tv${crowded}`}>
+          <div className="host-phase-title"><EmojiText text="🦆 Think Like The Flock!" /></div>
           <div className="host-prompt-display" style={{ margin: '1rem 0' }}>
             <div className="host-prompt-text">"{hd.prompt}"</div>
           </div>
           {hd.pinkCowHolder && (
-            <div style={{ color: PINK, fontWeight: 900, marginBottom: '1rem' }}>
-              🐄🍓 Pink Cow Holder: {nameOf(state, hd.pinkCowHolder)}
+            <div style={{ color: DUCK, fontWeight: 900, fontSize: '1.4rem', marginBottom: '0.75rem' }}>
+              🦆 The Odd Duck: {nameOf(state, hd.pinkCowHolder)}
             </div>
           )}
           {secondsLeft !== null && (
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0 auto 1.5rem' }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '1rem', maxWidth: '500px', width: '100%', margin: '0 auto 0.75rem' }}>
               <div className="host-timer-bar-wrap" style={{ flex: 1, margin: 0 }}><div className="host-timer-bar" style={{ width: `${pct}%`, background: 'var(--party-yellow)' }} /></div>
               <div style={{ fontSize: '2rem', fontWeight: 900, fontFamily: 'monospace' }}>{Math.ceil(secondsLeft)}s</div>
             </div>
@@ -208,8 +210,8 @@ export function HerdMentalityHost({ state, secondsLeft, pct, seated, sendAction 
         </div>
       )}
       {state.phase === 'HERD_CHECK' && (
-        <div className="center-stack phase-enter" style={{ maxWidth: '1100px', width: '100%' }}>
-          <div className="host-phase-title" style={{ fontSize: '2.2rem' }}><EmojiText text="🐄 Herd Check" /></div>
+        <div className={`center-stack phase-enter flock-tv${crowded}`} style={{ maxWidth: '1100px', width: '100%' }}>
+          <div className="host-phase-title" style={{ fontSize: '2.2rem' }}><EmojiText text="🦆 Flock Check" /></div>
           <p className="text-muted" style={{ fontSize: '1.2rem', marginBottom: '0.5rem' }}>"{hd.prompt}"</p>
           <p style={{ fontWeight: 800, marginBottom: '0.75rem' }}>Same answer, different words? Tap two groups to merge them{state.vipId ? ' (or the VIP can on their phone)' : ''}.</p>
           {secondsLeft !== null && (
@@ -221,11 +223,11 @@ export function HerdMentalityHost({ state, secondsLeft, pct, seated, sendAction 
       )}
       {state.phase === 'ROUND_RESULTS' && <HerdReveal state={state} hd={hd} secondsLeft={secondsLeft} pct={pct} />}
       {state.phase === 'FINAL_RESULTS' && hd.pinkCowHolder && (
-        <div className="party-card" style={{ maxWidth: 760, width: '100%', margin: '0 auto 1.25rem', padding: '0.8rem 1.2rem', textAlign: 'center', border: '2px solid #ec4899', background: 'rgba(236,72,153,0.12)' }}>
-          <div style={{ fontWeight: 900, fontSize: '1.4rem', color: PINK }}>
-            🐄🍓 {nameOf(state, hd.pinkCowHolder)} ended with the Pink Cow: −{(hd.pinkCowPenalty || 0).toLocaleString()} pts
+        <div className="party-card" style={{ maxWidth: 760, width: '100%', margin: '0 auto 1.25rem', padding: '0.8rem 1.2rem', textAlign: 'center', border: '2px solid #fb923c', background: 'rgba(251,146,60,0.12)' }}>
+          <div style={{ fontWeight: 900, fontSize: '1.4rem', color: DUCK }}>
+            🦆 {nameOf(state, hd.pinkCowHolder)} ended as the Odd Duck: −{(hd.pinkCowPenalty || 0).toLocaleString()} pts
           </div>
-          <div className="text-muted" style={{ fontWeight: 700 }}><CowRule /></div>
+          <div className="text-muted" style={{ fontWeight: 700 }}><DuckRule /></div>
         </div>
       )}
     </>
@@ -252,17 +254,17 @@ export function HerdMentalityPhone({ state, pd, hd, me, sendAction }: { state: a
       {pd?.phase === 'PROMPTING' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem', flex: 1, justifyContent: 'center' }}>
           <div style={{ textAlign: 'center', fontWeight: 900, color: 'var(--party-yellow)', fontSize: '0.95rem', textTransform: 'uppercase', letterSpacing: '0.08em' }}>
-            🐄 Think Like The Herd!
+            🦆 Think Like The Flock!
           </div>
           {(pd.hasPinkCow || hd.pinkCowHolder === me.id) && (
-            <div style={{ background: 'rgba(236, 72, 153, 0.15)', border: '2px solid #ec4899', borderRadius: '12px', padding: '0.5rem 0.85rem', textAlign: 'center', color: PINK, fontWeight: 900, fontSize: '0.85rem' }}>
-              🐄🍓 You have the Pink Cow: it costs up to 1,000 pts at the end. It passes to the next lone odd answer.
+            <div style={{ background: 'rgba(251, 146, 60, 0.15)', border: '2px solid #fb923c', borderRadius: '12px', padding: '0.5rem 0.85rem', textAlign: 'center', color: DUCK, fontWeight: 900, fontSize: '0.85rem' }}>
+              🦆 You’re the Odd Duck: it costs up to 1,000 pts at the end. It passes to the next lone odd answer.
             </div>
           )}
           <div className="player-prompt-box">"{pd.prompt}"</div>
           {pd.submitted || voted ? (
             <PhoneWaiting
-              title="Moo! Locked in 🐄"
+              title="Quack! Locked in 🦆"
               detail={<>“{pd.submitted || inputValue}”</>}
               waitingOn={state.waitingOn}
               players={state.players}
@@ -289,7 +291,7 @@ export function HerdMentalityPhone({ state, pd, hd, me, sendAction }: { state: a
                 style={{ textAlign: 'center', fontSize: '1.15rem', padding: '1rem' }}
               />
               <button type="submit" disabled={!inputValue.trim()} className="party-btn party-btn-primary" style={{ padding: '1rem', fontSize: '1.1rem' }}>
-                Join the Herd 🐄
+                Join the flock 🦆
               </button>
             </form>
           )}
@@ -297,7 +299,7 @@ export function HerdMentalityPhone({ state, pd, hd, me, sendAction }: { state: a
       )}
       {pd?.phase === 'HERD_CHECK' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-          <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: 'var(--party-yellow)' }}>🐄 Herd Check</div>
+          <div style={{ textAlign: 'center', fontWeight: 900, fontSize: '1.1rem', color: 'var(--party-yellow)' }}>🦆 Flock Check</div>
           {hd.prompt && <div className="player-prompt-box" style={{ marginBottom: 0 }}>"{hd.prompt}"</div>}
           <div style={{ textAlign: 'center', fontWeight: 700, fontSize: '0.9rem', color: 'var(--party-text-muted)' }}>
             {me.isVip ? 'Same answer, different words? Tap two groups to merge them.' : 'The host is checking for answers that mean the same thing…'}
@@ -309,9 +311,9 @@ export function HerdMentalityPhone({ state, pd, hd, me, sendAction }: { state: a
         </div>
       )}
       {pd?.phase === 'ROUND_RESULTS' && (
-        <PhoneRevealGate revealKey={`herd-${hd.round}`} revealMs={hd.revealMs} tip="Smallest groups first. The herd lands last.">
+        <PhoneRevealGate revealKey={`herd-${hd.round}`} revealMs={hd.revealMs} tip="Smallest groups first. The flock lands last.">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
-            <div className="party-card mind-my-outcome" style={{ color: pd.gotCow ? PINK : pd.inMajority ? 'var(--party-green)' : 'var(--party-yellow)', border: `2px solid ${pd.gotCow ? PINK : pd.inMajority ? 'var(--party-green)' : 'var(--party-border)'}` }}>
+            <div className="party-card mind-my-outcome" style={{ color: pd.gotCow ? DUCK : pd.inMajority ? 'var(--party-green)' : 'var(--party-yellow)', border: `2px solid ${pd.gotCow ? DUCK : pd.inMajority ? 'var(--party-green)' : 'var(--party-border)'}` }}>
               <div style={{ fontSize: '0.8rem', color: 'var(--party-text-muted)', textTransform: 'uppercase', fontWeight: 800 }}>You said “{pd.myAnswer}”</div>
               {pd.message}
             </div>
@@ -321,7 +323,7 @@ export function HerdMentalityPhone({ state, pd, hd, me, sendAction }: { state: a
         </PhoneRevealGate>
       )}
       {state.phase === 'FINAL_RESULTS' && pd?.pinkCowPenalty > 0 && (
-        <div style={{ textAlign: 'center', color: PINK, fontWeight: 900, marginBottom: '0.75rem' }}>🐄🍓 You ended with the Pink Cow: −{pd.pinkCowPenalty.toLocaleString()} pts</div>
+        <div style={{ textAlign: 'center', color: DUCK, fontWeight: 900, marginBottom: '0.75rem' }}>🦆 You ended as the Odd Duck: −{pd.pinkCowPenalty.toLocaleString()} pts</div>
       )}
     </>
   );

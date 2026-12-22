@@ -68,7 +68,7 @@ test('the TV builds up: rows wait for their beat, the herd card is last, the Pin
   const html = renderToStaticMarkup(createElement(views.HerdMentalityHost, { state, secondsLeft: 5, pct: 50, seated: [], sendAction: async () => true }));
   assert.match(html, /reveal-wait party-card herd-row herd-lone/);
   assert.match(html, /reveal-wait party-card herd-row herd-group herd"/);
-  assert.match(html, /reveal-wait herd-banner cow/);
+  assert.match(html, /reveal-wait herd-banner duck/);
   assert.doesNotMatch(html, /host-timer-bar"/, 'no countdown until the reveal is done');
 });
 
@@ -79,7 +79,7 @@ test('phones wait for the TV, then lead with your own outcome; a locked answer u
   assert.match(render(payload.publicData), /Eyes on the TV/);
   const after = render({ ...payload.publicData, revealMs: 0 });
   assert.ok(after.indexOf('You said') < after.indexOf('player-prompt-box'), 'your answer and outcome first');
-  assert.match(after, /Pink Cow/);
+  assert.match(after, /Odd Duck/);
 
   const s2 = makeState('herd-mentality', 3);
   await herd.herdMentalityLogic.onStart(s2);

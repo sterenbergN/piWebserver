@@ -18,8 +18,8 @@ const ALL_KEYS = Object.keys(EMPTY_LISTS) as GameKey[];
 
 const LabelMap: Record<GameKey, string> = {
   quipClash: '⚡ Quip Clash', theFaker: '🕵️ The Faker', bracketBattles: '🏆 Bracket Battles', triviaQuestions: '💀 Trivia Death',
-  herdMentality: '🐄 Herd Mentality', emojiTelephone: '🔗 Emoji Telephone', spyfallLocations: '🕵️‍♀️ Spyfall Locations',
-  wavelengthSpectrums: '📡 Wavelength Spectrums', bluffFacts: '🤥 Bluff Clash Facts', clueCrewWords: '🧩 Clue Crew Words',
+  herdMentality: '🦆 Flock Together', emojiTelephone: '🔗 Emoji Telephone', spyfallLocations: '🕵️‍♀️ Spyfall Locations',
+  wavelengthSpectrums: '🎚️ Mind Meter Scales', bluffFacts: '🤥 Bluff Clash Facts', clueCrewWords: '🧩 Clue Crew Words',
 };
 const ColorMap: Record<GameKey, string> = {
   quipClash: 'yellow', theFaker: 'red', bracketBattles: 'cyan', triviaQuestions: 'purple',
@@ -188,7 +188,7 @@ export default function AdminPage() {
   const IMPORT_FORMAT: Partial<Record<GameKey, React.ReactNode>> = {
     triviaQuestions: <>Format: <code>Question | Choice A | Choice B | Choice C | Choice D | CorrectIndex(0-3) | Category (optional)</code><br/>One question per line. Example:<br/>{example('What is 2+2? | 3 | 4 | 5 | 6 | 1')}</>,
     spyfallLocations: <>Format: <code>Emoji | Location | role, role, role</code> (emoji optional). One location per line. Example:<br/>{example('🚒 | Fire Station | Fire Chief, Rookie, Dalmatian, Dispatcher')}</>,
-    wavelengthSpectrums: <>Format: <code>Left end | Right end</code>. One spectrum per line. Example:<br/>{example('Underrated | Overrated')}</>,
+    wavelengthSpectrums: <>Format: <code>Left end | Right end</code>. One scale per line. Example:<br/>{example('Underrated | Overrated')}</>,
     bluffFacts: <>Format: <code>Fact with _____ | Truth | House lie | House lie | …</code> (house lies optional, up to 5). Example:<br/>{example('A group of crows is called a _____. | murder | party | flock | crew')}</>,
   };
 
@@ -370,14 +370,14 @@ export default function AdminPage() {
 
           {/* WAVELENGTH SPECTRUMS */}
           <AdminSection k="wavelengthSpectrums" count={lists.wavelengthSpectrums.length} onImport={() => openImport('wavelengthSpectrums')}
-            addLabel="+ Add Spectrum" onAdd={() => append('wavelengthSpectrums', { left: '', right: '' })}>
+            addLabel="+ Add Scale" onAdd={() => append('wavelengthSpectrums', { left: '', right: '' })}>
             {lists.wavelengthSpectrums.map((sp, i) => matches(filter, sp.left, sp.right) && (
               <div key={i} className="admin-prompt-row">
                 <span className="admin-prompt-index">{i + 1}</span>
                 <input type="text" value={sp.left} maxLength={40} onChange={e => updateSpectrum(i, { left: e.target.value })} className="admin-prompt-input" aria-label="Left end" placeholder="Left end" />
                 <span aria-hidden style={{ color: 'var(--party-text-muted)', fontWeight: 800 }}>↔</span>
                 <input type="text" value={sp.right} maxLength={40} onChange={e => updateSpectrum(i, { right: e.target.value })} className="admin-prompt-input" style={{ textAlign: 'right' }} aria-label="Right end" placeholder="Right end" />
-                <button className="admin-delete-btn" aria-label="Delete spectrum" onClick={() => removeAt('wavelengthSpectrums', i)}>✕</button>
+                <button className="admin-delete-btn" aria-label="Delete scale" onClick={() => removeAt('wavelengthSpectrums', i)}>✕</button>
               </div>
             ))}
           </AdminSection>

@@ -53,8 +53,8 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
       if (state.phase === 'PROMPTING') return Boolean(pd?.submitted);
       return true;
     case 'wavelength':
-      if (state.phase === 'CLUE_GIVING') return pid !== state.gameData?.psychicId;
-      if (state.phase === 'DIALING') return pid === state.gameData?.psychicId || Boolean(pd?.submitted || pd?.lockedDial !== null);
+      if (state.phase === 'CLUE_GIVING') return Boolean(pd?.submitted);
+      if (state.phase === 'DIALING') return pid === state.gameData?.psychicId || Boolean(pd?.submitted);
       return true;
     case 'bluff-clash':
       if (state.phase === 'BLUFFING') return Boolean(pd?.submitted);

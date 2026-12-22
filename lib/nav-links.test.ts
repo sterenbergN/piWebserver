@@ -52,7 +52,7 @@ test('a game can be found by name, and the party is easy to find', () => {
   const places = allPlaces(navGroups(false));
   assert.equal(matchNavItems(places, 'snake')[0].href, '/game?game=snake');
   assert.equal(matchNavItems(places, 'party')[0].href, '/party');
-  assert.equal(matchNavItems(places, 'wavelength')[0].href, '/party?tab=host&guide=wavelength');
+  assert.equal(matchNavItems(places, 'mind meter')[0].href, '/party?tab=host&guide=wavelength');
 });
 
 test('your day comes first once signed in; a visitor starts with who this is', () => {

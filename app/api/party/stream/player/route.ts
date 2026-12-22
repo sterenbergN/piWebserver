@@ -1,4 +1,5 @@
 import { getGameState, normalizeRoomCode, resolvePlayerKey, setPlayerConnected } from '@/lib/party/engine';
+import { liveDialsEvent } from '@/lib/party/live-dials';
 import { buildPlayerPayload } from '@/lib/party/player-stream';
 import { roomEventStream } from '@/lib/party/sse';
 
@@ -35,6 +36,8 @@ export async function GET(request: Request) {
       return { payload: buildPlayerPayload(state, playerId) };
     },
     {
+      // Mind Meter's needle, several times a second.
+      live: { dials: () => (connectedId ? liveDialsEvent(roomCode) : null) },
       // Lets the host see who dropped, and lets a dropped player rejoin by name.
       // The first render (which runs before onOpen) resolved connectedId.
       onOpen: () => {

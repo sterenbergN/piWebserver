@@ -66,10 +66,12 @@ const AWARDS: Record<GameType, AwardDef[]> = {
     { stat: 'detective', emoji: '🔍', title: 'Counter-Intelligence', detail: (n) => `caught the spy ${plural(n, 'time')}`, atLeast: 1 },
   ],
   'herd-mentality': [
-    { stat: 'votes', emoji: '🐄', title: 'Leader of the Herd', detail: (n) => `in the majority ${plural(Math.round(n / 2), 'round')}`, atLeast: 1 },
+    { stat: 'votes', emoji: '🦆', title: 'Leader of the Flock', detail: (n) => `in the majority ${plural(Math.round(n / 2), 'round')}`, atLeast: 1 },
   ],
   'wavelength': [
-    { stat: 'correct', emoji: '📡', title: 'Mind Reader', detail: (n) => plural(n, 'bullseye'), atLeast: 1 },
+    { stat: 'correct', emoji: '🎯', title: 'Mind Reader', detail: (n) => plural(n, 'bullseye'), atLeast: 1 },
+    { stat: 'listened', emoji: '🙌', title: 'Should Have Listened', detail: (n) => `closer than the team ${plural(n, 'time')}`, atLeast: 1 },
+    { stat: 'clearClue', emoji: '🎚️', title: 'Crystal Clear', detail: (n) => `put the team on the bullseye ${plural(n, 'time')}`, atLeast: 1 },
   ],
   'bluff-clash': [
     { stat: 'votes', emoji: '🤥', title: 'Master Fibber', detail: (n) => `fooled ${plural(n, 'player')}`, atLeast: 1 },

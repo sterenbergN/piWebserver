@@ -413,7 +413,7 @@ test('Herd Mentality: majority scoring and Pink Cow penalty', async () => {
   assert.equal(state.hostData.pinkCowHolder, id3, 'lone outlier gets the Pink Cow');
 });
 
-test('Wavelength: psychic clue and dial proximity scoring', async () => {
+test('Mind Meter: a clue each, one needle, and a bonus for who was right', async () => {
   const { roomCode, hostId } = await engine.createRoom('wavelength');
   const p1 = (await engine.joinRoom(roomCode, 'Alice')) as { playerId: string };
   const p2 = (await engine.joinRoom(roomCode, 'Bob')) as { playerId: string };
@@ -424,24 +424,23 @@ test('Wavelength: psychic clue and dial proximity scoring', async () => {
   assert.equal(state.phase, 'CLUE_GIVING');
 
   const keys = [p1.playerId, p2.playerId, p3.playerId];
+  for (const k of keys) await engine.processAction(roomCode, k, { type: 'SUBMIT_CLUE', clue: 'Warm coffee' });
+  state = (await engine.getGameState(roomCode))!;
+  assert.equal(state.phase, 'DIALING');
   const psychicId = state.gameData.psychicId as string;
   const target = state.gameData.target as number;
   const psychicKey = keys.find((k) => engine.resolvePlayerKey(state, k) === psychicId)!;
   const guesserKeys = keys.filter((k) => k !== psychicKey);
 
-  await engine.processAction(roomCode, psychicKey, { type: 'SUBMIT_CLUE', clue: 'Warm coffee' });
-  state = (await engine.getGameState(roomCode))!;
-  assert.equal(state.phase, 'DIALING');
-
-  // Guesser 1 hits bullseye, Guesser 2 misses by 40
+  // Guesser 1 is dead on; Guesser 2 is 30 off, which drags the needle 15 off: 200 each.
   await engine.processAction(roomCode, guesserKeys[0], { type: 'SUBMIT_DIAL', value: target });
-  await engine.processAction(roomCode, guesserKeys[1], { type: 'SUBMIT_DIAL', value: (target + 40) % 100 });
+  await engine.processAction(roomCode, guesserKeys[1], { type: 'SUBMIT_DIAL', value: target > 50 ? target - 30 : target + 30 });
 
   state = (await engine.getGameState(roomCode))!;
   assert.equal(state.phase, 'ROUND_RESULTS');
   const g1Id = engine.resolvePlayerKey(state, guesserKeys[0])!;
-  assert.equal(state.players[g1Id].score, 800);
-  assert.ok(state.players[psychicId].score > 0);
+  assert.equal(state.players[g1Id].score, 350, '200 with the team and 150 for being right');
+  assert.equal(state.players[psychicId].score, 200);
 });
 
 test('Bluff Clash: blocks real truth, scores bluffs and truth votes', async () => {
@@ -733,7 +732,7 @@ test('prompt store: new games\' content is validated, back-filled into older fil
     ['spyfall', (s: GameState) => assert.equal(s.gameData.location, 'Fire Station')],
     ['bluff-clash', (s: GameState) => assert.equal(s.hostData.prompt, 'A group of crows is a _____.')],
     ['herd-mentality', (s: GameState) => assert.equal(s.hostData.prompt, 'Only herd prompt')],
-    ['wavelength', (s: GameState) => assert.deepEqual(s.hostData.spectrum, ['Cold', 'Hot'])],
+    ['wavelength', (s: GameState) => assert.deepEqual(s.playerData[s.playerOrder[0]].spectrum, ['Cold', 'Hot'])],
     ['emoji-telephone', (s: GameState) => assert.ok(s.gameData.clues.every((c: any) => c.phrase === 'Only phrase'))],
   ] as const) {
     const { roomCode, hostId } = await engine.createRoom(game);

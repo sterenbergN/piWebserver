@@ -82,7 +82,7 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   },
   herdMentality: {
     gameType: 'herd-mentality',
-    game: 'everyone answers the same question and scores by giving the same answer as the biggest group. A lone odd answer gets the Pink Cow.',
+    game: 'everyone answers the same question and scores by giving the same answer as the biggest group. A lone odd answer makes you the Odd Duck.',
     entry: 'a question answered in one or two words, with a handful of popular answers',
     rules: [
       'The best questions have 3 to 6 answers most people would think of: "What is the best pizza topping?" or "Name a farm animal".',
@@ -124,7 +124,7 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   },
   wavelengthSpectrums: {
     gameType: 'wavelength',
-    game: 'one player gives a one-word or short clue for a hidden spot between two opposite ends; the others turn a dial to where they think it falls.',
+    game: 'each player writes a one-word or short clue for a hidden spot between two opposite ends; the others drag one shared needle to where they think it falls.',
     entry: 'a pair of opposite ends of one scale, one to three words each',
     rules: [
       'Both ends must be on the same scale, so lots of everyday things sit somewhere between them ("Cold | Hot", "Underrated | Overrated").',

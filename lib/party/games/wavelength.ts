@@ -1,114 +1,134 @@
 import { GameState } from '../types';
-import { isPresent, waitingFor } from '../presence';
+import { waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
 import { revealSeconds, wavelengthReveal } from '../reveal-timelines';
+import { openLiveDials, releaseLiveDial, settleLiveDials, syncLiveDials } from '../live-dials';
+import { MISS, SOLO_BONUS, ZONES, heroBonus, teamNeedle, zoneLabel, zoneOf } from '../mind-meter';
 
-const CLUE_TIME = 45;
+// Mind Meter (id `wavelength`). Everyone writes a clue at the same time, each for their own hidden
+// spot on their own scale. Then one round per clue: the room drags one shared needle (the average
+// of everyone's spot, live on the TV: lib/party/live-dials.ts) to where they think it sits.
+//
+// Writing together is what lets everyone give a clue, even with 16: one minute for the lot, then
+// about 40 seconds a clue, instead of the room watching one person think 16 times.
+//
+// Points: the needle's zone pays everyone, the clue-giver included. A guesser whose own spot was in
+// a better zone than the needle gets a bonus on top, bigger the more the team was talked away from it. The last round counts double.
+
+export const CLUE_TIME = 60;
 const DIAL_TIME = 35;
+/** From this many players the guessing is shorter, so a full room still finishes in about 12 minutes. */
+const BIG_ROOM = 13;
+const BIG_DIAL_TIME = 30;
 const VOID_TIME = 6;
-/** Everyone is the Psychic once (or `settings.rounds` times), up to this many rounds. */
-export const MAX_ROUNDS = 12;
-/** The Psychic scores this share of their guessers' average. */
-export const PSYCHIC_SHARE = 0.6;
-/** The last round is worth this many times the points (guessers and the Psychic). */
+/** The last round's title card covers the TV this long, so its clock starts after it. */
+const LAST_CARD_MS = 2600;
+/** Never more rounds than this (a full room, once each). */
+export const MAX_ROUNDS = 16;
+/** The last round is worth this many times the points. */
 export const LAST_ROUND_MULTIPLIER = 2;
-/** How close a dial has to be (either side of the target) for each prize. */
-export const ZONES = [
-  { within: 4, points: 800, label: '🎯 BULLSEYE!' },
-  { within: 10, points: 550, label: '🔥 Close!' },
-  { within: 18, points: 300, label: '👍 Warm' },
-] as const;
-export const CLUE_NUMBER_ERROR = 'No numbers or % in your clue. Describe it in words!';
+export const CLUE_NUMBER_ERROR = 'No numbers in your clue. Describe it in words!';
 
 /** Clues can't give the target away as a number. */
 export const clueHasNumber = (clue: string) => /[\p{N}%٪％]/u.test(clue);
 
+/** One player's clue: which scale, where the hidden spot is, and what they wrote. */
+interface Turn { pid: string; spectrum: [string, string]; target: number; clue: string; played: boolean }
+
 /**
- * How many rounds: each seated player is the Psychic `laps` times, where `laps` is the host's
- * rounds setting if set, else once (twice with only two players, so a game isn't over in two).
+ * How many times everyone gives a clue: the host's rounds setting, else once (twice with only two
+ * players, so a game isn't over in two). Always the same number for everyone.
  */
-export function wavelengthRounds(players: number, settingRounds?: number): number {
+export function wavelengthLaps(players: number, settingRounds?: number): number {
   const laps = settingRounds ?? (players < 3 ? 2 : 1);
-  return Math.max(1, Math.min(players * laps, MAX_ROUNDS));
+  return Math.max(1, Math.min(laps, Math.floor(MAX_ROUNDS / Math.max(1, players))));
 }
+export const wavelengthRounds = (players: number, settingRounds?: number) => players * wavelengthLaps(players, settingRounds);
 
 const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
+const nameOf = (state: GameState, pid: string) => state.players[pid]?.name || 'Someone';
 
 export const wavelengthLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 2) return;
-    // The Psychic order is fixed at the start, so someone dropping out doesn't shift who's next.
-    const psychicOrder = seatedIds(state);
-    const totalRounds = wavelengthRounds(psychicOrder.length, state.settings?.rounds);
+    const players = seatedIds(state);
+    const laps = wavelengthLaps(players.length, state.settings?.rounds);
     // Phones and the TV read a spectrum as [left, right].
-    const spectrums = (await drawGameContent('wavelengthSpectrums', totalRounds, state.settings?.packs, state)).map((sp) => [sp.left, sp.right]);
+    const spectrums = (await drawGameContent('wavelengthSpectrums', players.length * laps, state.settings?.packs, state)).map((sp) => [sp.left, sp.right]);
     state.gameData = {
       round: 0,
-      totalRounds,
+      totalRounds: players.length * laps,
+      lap: 0,
+      laps,
       spectrums,
-      psychicOrder,
-      nextPsychic: 0,
+      turns: [] as Turn[],
       psychicId: '',
       target: 50,
       clue: '',
       dials: {} as Record<string, number>,
     };
-    startWavelengthRound(state);
+    startWriting(state);
   },
 
   processAction: async (state: GameState, playerId: string, action: any) => {
     switch (action.type) {
       case 'SUBMIT_CLUE': {
         if (state.phase !== 'CLUE_GIVING') return;
-        if (playerId !== state.gameData.psychicId && playerId !== state.hostId) return;
+        const turn = turnsOf(state).find((t) => t.pid === playerId);
+        if (!turn) return;
         const clue = typeof action.clue === 'string' ? action.clue.trim() : '';
         if (!clue) return;
+        const prev = state.playerData[playerId] || {};
         if (clueHasNumber(clue)) {
-          const pid = state.gameData.psychicId;
-          const prev = state.playerData[pid] || {};
-          state.playerData[pid] = { ...prev, clueError: CLUE_NUMBER_ERROR, clueRejected: (prev.clueRejected || 0) + 1 };
+          state.playerData[playerId] = { ...prev, clueError: CLUE_NUMBER_ERROR, clueRejected: (prev.clueRejected || 0) + 1 };
           return;
         }
-        state.gameData.clue = clue;
-        startDialingPhase(state);
+        // Sending again before everyone's done replaces it.
+        turn.clue = clue;
+        state.playerData[playerId] = { ...prev, clueError: undefined, clueSent: clue, submitted: true };
+        if (everyoneWrote(state)) startNextRound(state);
         break;
       }
 
       case 'FORCE_DIALING': {
         if (state.phase !== 'CLUE_GIVING') return;
-        // No clue by the timer: nobody dials blind, the round is skipped.
-        if (!state.gameData.clue) voidRound(state, `${state.players[state.gameData.psychicId]?.name || 'The Psychic'} didn’t give a clue`);
-        else startDialingPhase(state);
+        // Time's up: anyone without a clue misses their turn, but still guesses.
+        if (!upcoming(state).length) voidLap(state, 'Nobody wrote a clue');
+        else startNextRound(state);
         break;
       }
 
       case 'SUBMIT_DIAL': {
+        if (state.phase !== 'DIALING' || !guessersOf(state).includes(playerId)) return;
+        if (typeof action.value !== 'number' || !Number.isFinite(action.value)) return;
+        const value = Math.max(0, Math.min(100, Math.round(action.value)));
+        state.gameData.dials[playerId] = value;
+        state.playerData[playerId] = { ...state.playerData[playerId], lockedDial: value, submitted: true };
+        syncLiveDials(state);
+        if (allLocked(state)) resolveRound(state);
+        break;
+      }
+
+      case 'SUBMIT_DIAL_UNLOCK': {
         if (state.phase !== 'DIALING') return;
-        if (playerId === state.gameData.psychicId) return;
-        const val = Math.max(0, Math.min(100, Math.round(Number(action.value))));
-        if (!Number.isFinite(val)) return;
-        state.gameData.dials[playerId] = val;
-        state.playerData[playerId] = { ...state.playerData[playerId], lockedDial: val, submitted: true };
-        if (allDialed(state)) resolveWavelengthRound(state);
+        const value = state.gameData.dials[playerId];
+        if (value === undefined) return;
+        delete state.gameData.dials[playerId];
+        state.playerData[playerId] = { ...state.playerData[playerId], lockedDial: null, submitted: false };
+        releaseLiveDial(state, playerId, value);
         break;
       }
 
       case 'FORCE_WAVELENGTH_RESULTS': {
         if (state.phase !== 'DIALING') return;
-        resolveWavelengthRound(state);
+        resolveRound(state);
         break;
       }
 
       case 'NEXT_WAVELENGTH_ROUND': {
         if (state.phase !== 'ROUND_RESULTS') return;
-        if (state.gameData.round >= state.gameData.totalRounds) {
-          state.phase = 'FINAL_RESULTS';
-          state.hostData = { message: 'In Sync!' };
-          for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
-        } else {
-          startWavelengthRound(state);
-        }
+        startNextRound(state);
         break;
       }
     }
@@ -116,216 +136,207 @@ export const wavelengthLogic = {
 
   onPlayerLeft: (state: GameState, playerId: string) => {
     if (!state.gameData) return;
-    if (state.phase === 'CLUE_GIVING' && playerId === state.gameData.psychicId) {
-      voidRound(state, `${state.players[playerId]?.name || 'The Psychic'} left`);
-    } else if (state.phase === 'DIALING' && allDialed(state)) {
-      resolveWavelengthRound(state);
+    if (state.phase === 'CLUE_GIVING') {
+      if (everyoneWrote(state)) startNextRound(state);
+    } else if (state.phase === 'DIALING') {
+      // The clue-giver leaving changes nothing: their clue is already up.
+      delete state.gameData.dials[playerId];
+      syncLiveDials(state);
+      if (allLocked(state)) resolveRound(state);
     }
   },
 };
 
-function allDialed(state: GameState) {
-  const guessers = seatedIds(state).filter((pid) => pid !== state.gameData.psychicId);
-  return waitingFor(state, guessers).every((pid) => state.gameData.dials[pid] !== undefined);
+const turnsOf = (state: GameState): Turn[] => state.gameData.turns || [];
+const guessersOf = (state: GameState) => seatedIds(state).filter((pid) => pid !== state.gameData.psychicId);
+
+/** This lap's clues still to play, in seat order. A player who left takes theirs with them. */
+const upcoming = (state: GameState) => turnsOf(state).filter((t) => t.clue && !t.played && state.players[t.pid] && !state.players[t.pid].left);
+
+function everyoneWrote(state: GameState) {
+  const writers = seatedIds(state);
+  return waitingFor(state, writers).every((pid) => turnsOf(state).find((t) => t.pid === pid)?.clue);
 }
 
-/**
- * The next Psychic in the order fixed at the start, skipping anyone who left or whose phone has
- * dropped. If nobody in the order is here, anyone seated.
- */
-function nextPsychic(state: GameState): string {
-  const order: string[] = state.gameData.psychicOrder?.length ? state.gameData.psychicOrder : seatedIds(state);
-  const start = state.gameData.nextPsychic ?? 0;
-  for (let i = 0; i < order.length; i++) {
-    const idx = (start + i) % order.length;
-    if (isPresent(state.players[order[idx]])) {
-      state.gameData.nextPsychic = idx + 1;
-      return order[idx];
-    }
-  }
-  const fallback = seatedIds(state)[0] || state.playerOrder[0];
-  state.gameData.nextPsychic = start + 1;
-  return fallback;
+function allLocked(state: GameState) {
+  return waitingFor(state, guessersOf(state)).every((pid) => state.gameData.dials[pid] !== undefined);
 }
 
-/** Points are doubled on the last round of a game of two or more. */
-export const roundMultiplier = (round: number, totalRounds: number) => (totalRounds > 1 && round >= totalRounds ? LAST_ROUND_MULTIPLIER : 1);
-const multiplierOf = (state: GameState) => roundMultiplier(state.gameData.round, state.gameData.totalRounds);
-
-const spectrumOf = (state: GameState) => state.gameData.spectrums[(state.gameData.round - 1) % state.gameData.spectrums.length];
-
-function startWavelengthRound(state: GameState) {
-  state.gameData.round++;
-  state.gameData.dials = {};
-  state.gameData.clue = '';
-  const psychicId = nextPsychic(state);
-  state.gameData.psychicId = psychicId;
-
-  const spectrum = spectrumOf(state);
-  const target = Math.floor(Math.random() * 85) + 8; // 8..92
-  state.gameData.target = target;
+/** Everyone gets a scale and a hidden spot, and writes a clue for it. */
+function startWriting(state: GameState) {
+  const gd = state.gameData;
+  const writers = seatedIds(state);
+  gd.lap = (gd.lap || 0) + 1;
+  gd.dials = {};
+  gd.psychicId = '';
+  gd.turns = writers.map((pid, i): Turn => ({
+    pid,
+    spectrum: gd.spectrums[((gd.spectrumsUsed || 0) + i) % gd.spectrums.length],
+    target: Math.floor(Math.random() * 85) + 8, // 8..92
+    clue: '',
+    played: false,
+  }));
+  gd.spectrumsUsed = (gd.spectrumsUsed || 0) + writers.length;
 
   state.phase = 'CLUE_GIVING';
   state.hostData = {
-    round: state.gameData.round,
-    totalRounds: state.gameData.totalRounds,
-    psychicId,
-    psychicName: state.players[psychicId]?.name,
-    spectrum,
-    multiplier: multiplierOf(state),
+    lap: gd.lap,
     timerStart: Date.now(),
     timerDuration: CLUE_TIME,
     autoAdvanceAt: Date.now() + CLUE_TIME * 1000,
     autoAdvanceAction: 'FORCE_DIALING',
   };
-
   for (const pid of state.playerOrder) {
-    const isPsychic = pid === psychicId;
-    state.playerData[pid] = {
-      phase: 'CLUE_GIVING',
-      round: state.gameData.round,
-      totalRounds: state.gameData.totalRounds,
-      isPsychic,
-      psychicName: state.players[psychicId]?.name,
-      spectrum,
-      target: isPsychic ? target : null,
-      multiplier: multiplierOf(state),
-    };
+    const turn = turnsOf(state).find((t) => t.pid === pid);
+    state.playerData[pid] = { phase: 'CLUE_GIVING', isPsychic: true, spectrum: turn?.spectrum, target: turn?.target, clueSent: null, submitted: false };
   }
 }
 
-function startDialingPhase(state: GameState) {
-  state.phase = 'DIALING';
-  const { psychicId, target, clue } = state.gameData;
-  const spectrum = spectrumOf(state);
+/** The next clue goes up on the TV; with none left, another lap of writing, or the end. */
+function startNextRound(state: GameState) {
+  const gd = state.gameData;
+  const queue = upcoming(state);
+  if (seatedIds(state).length < 2 || !queue.length) {
+    if (seatedIds(state).length >= 2 && gd.lap < gd.laps) startWriting(state);
+    else finish(state);
+    return;
+  }
+  const turn = queue[0];
+  turn.played = true;
+  // Missed and departed turns shorten the game, so "Round 3 of 7" and the double last round stay true.
+  gd.round++;
+  const lapsAhead = Math.max(0, (gd.laps || 1) - gd.lap);
+  gd.totalRounds = gd.round + (queue.length - 1) + lapsAhead * seatedIds(state).length;
+  gd.multiplier = roundMultiplier(gd.round, gd.totalRounds);
+  gd.psychicId = turn.pid;
+  gd.target = turn.target;
+  gd.clue = turn.clue;
+  gd.spectrum = turn.spectrum;
+  gd.dials = {};
 
+  // Who missed their turn, said once as the lap's first clue goes up.
+  const firstOfLap = turnsOf(state).filter((t) => t.played).length === 1;
+  const noClue = firstOfLap ? turnsOf(state).filter((t) => !t.clue && !state.players[t.pid]?.left).map((t) => nameOf(state, t.pid)) : [];
+
+  const seconds = seatedIds(state).length >= BIG_ROOM ? BIG_DIAL_TIME : DIAL_TIME;
+  const start = Date.now() + (gd.multiplier > 1 ? LAST_CARD_MS : 0);
+  state.phase = 'DIALING';
   state.hostData = {
-    round: state.gameData.round,
-    totalRounds: state.gameData.totalRounds,
-    psychicId,
-    psychicName: state.players[psychicId]?.name,
-    spectrum,
-    clue,
-    multiplier: multiplierOf(state),
-    timerStart: Date.now(),
-    timerDuration: DIAL_TIME,
-    autoAdvanceAt: Date.now() + DIAL_TIME * 1000,
+    round: gd.round,
+    totalRounds: gd.totalRounds,
+    psychicId: turn.pid,
+    psychicName: nameOf(state, turn.pid),
+    spectrum: turn.spectrum,
+    clue: turn.clue,
+    multiplier: gd.multiplier,
+    noClue,
+    timerStart: start,
+    timerDuration: seconds,
+    autoAdvanceAt: start + seconds * 1000,
     autoAdvanceAction: 'FORCE_WAVELENGTH_RESULTS',
   };
-
   for (const pid of state.playerOrder) {
-    const isPsychic = pid === psychicId;
+    const isPsychic = pid === turn.pid;
     state.playerData[pid] = {
       phase: 'DIALING',
       isPsychic,
-      psychicName: state.players[psychicId]?.name,
-      spectrum,
-      clue,
-      target: isPsychic ? target : null,
+      psychicName: nameOf(state, turn.pid),
+      spectrum: turn.spectrum,
+      clue: turn.clue,
+      target: isPsychic ? turn.target : null,
       lockedDial: null,
       submitted: false,
-      multiplier: multiplierOf(state),
+      multiplier: gd.multiplier,
     };
   }
+  openLiveDials(state);
 }
 
-/** The round is skipped: no clue (timer or the Psychic left), so nobody dials or scores. */
-function voidRound(state: GameState, reason: string) {
-  const { psychicId } = state.gameData;
+/** Points are doubled on the last round of a game of two or more. */
+export const roundMultiplier = (round: number, totalRounds: number) => (totalRounds > 1 && round >= totalRounds ? LAST_ROUND_MULTIPLIER : 1);
+
+/** Nobody wrote anything: say so, and move on without a round. */
+function voidLap(state: GameState, reason: string) {
   state.phase = 'ROUND_RESULTS';
   state.hostData = {
-    round: state.gameData.round,
-    totalRounds: state.gameData.totalRounds,
-    psychicId,
-    psychicName: state.players[psychicId]?.name,
-    spectrum: spectrumOf(state),
     voided: true,
     voidReason: reason,
     results: {},
-    psychicBonus: 0,
     timerStart: Date.now(),
     timerDuration: VOID_TIME,
     autoAdvanceAt: Date.now() + VOID_TIME * 1000,
     autoAdvanceAction: 'NEXT_WAVELENGTH_ROUND',
   };
   for (const pid of state.playerOrder) {
-    state.playerData[pid] = {
-      phase: 'ROUND_RESULTS',
-      isPsychic: pid === psychicId,
-      voided: true,
-      spectrum: spectrumOf(state),
-      myResult: null,
-      message: `${reason}, so this round is skipped.`,
-    };
+    state.playerData[pid] = { phase: 'ROUND_RESULTS', voided: true, message: `${reason}, so nobody scores.` };
   }
 }
 
-function resolveWavelengthRound(state: GameState) {
-  state.phase = 'ROUND_RESULTS';
-  const { psychicId, target, clue, dials } = state.gameData;
-  const spectrum = spectrumOf(state);
+export interface MeterResult { value: number; zone: number; label: string; bonus: number; points: number }
 
-  const results: Record<string, { value: number; diff: number; points: number; label: string }> = {};
-  const multiplier = multiplierOf(state);
-
-  for (const pid of state.playerOrder) {
-    if (pid === psychicId || dials[pid] === undefined) continue;
-    const value = dials[pid];
-    const diff = Math.abs(value - target);
-    const zone = ZONES.find((z) => diff <= z.within);
-    const points = zone ? zone.points * multiplier : 0;
-    const label = zone ? zone.label : 'Miss';
-    if (zone === ZONES[0]) bumpStat(state, 'correct', pid);
-    if (state.players[pid]) state.players[pid].score += points;
-    results[pid] = { value, diff, points, label };
+/**
+ * What a round pays. The needle's zone pays `teamPoints` to everyone. A guesser whose own spot was in a
+ * better zone gets a bonus on top (heroBonus). With only one guesser they are the needle, so a
+ * bullseye earns them SOLO_BONUS instead (or a two-player game would always end level).
+ */
+export function scoreMeter(dials: Record<string, number>, target: number, multiplier: number) {
+  const needle = teamNeedle(Object.values(dials));
+  const teamZone = needle === null ? MISS : zoneOf(needle, target);
+  const teamPoints = (ZONES[teamZone]?.points ?? 0) * multiplier;
+  const alone = Object.keys(dials).length === 1;
+  const results: Record<string, MeterResult> = {};
+  for (const [pid, value] of Object.entries(dials)) {
+    const zone = zoneOf(value, target);
+    const own = alone
+      ? (zone === 0 ? SOLO_BONUS : 0)
+      : (needle !== null && zone < teamZone ? heroBonus(Math.abs(value - target), Math.abs(needle - target)) : 0);
+    const bonus = own * multiplier;
+    results[pid] = { value, zone, label: zoneLabel(zone), bonus, points: teamPoints + bonus };
   }
+  return { needle, teamZone, teamPoints, results };
+}
 
-  // The Psychic scores a share of the guessers' AVERAGE, so a big room doesn't hand the
-  // Psychic more points than anyone can win by guessing.
-  const scored = Object.values(results);
-  const average = scored.length ? scored.reduce((sum, r) => sum + r.points, 0) / scored.length : 0;
-  const psychicBonus = Math.round((average * PSYCHIC_SHARE) / 10) * 10;
-  if (state.players[psychicId]) state.players[psychicId].score += psychicBonus;
+function resolveRound(state: GameState) {
+  const { psychicId, target, clue, spectrum, multiplier } = state.gameData;
+  // Locked spots, and where everyone else had theirs when the clock ran out.
+  const { needle, teamZone, teamPoints, results } = scoreMeter(settleLiveDials(state), target, multiplier);
+  const heroes = Object.keys(results).filter((pid) => results[pid].bonus > 0).sort((a, b) => results[b].bonus - results[a].bonus);
 
-  // The TV lands every guess, then the target, then the points (lib/party/reveal-timelines.ts).
-  const reveal = wavelengthReveal(scored.length);
-  const resultsTime = revealSeconds(reveal.timeline);
+  for (const pid of seatedIds(state)) state.players[pid].score += teamPoints + (results[pid]?.bonus ?? 0);
+  for (const [pid, r] of Object.entries(results)) if (r.zone === 0) bumpStat(state, 'correct', pid);
+  for (const pid of heroes) bumpStat(state, 'listened', pid);
+  if (teamZone === 0) bumpStat(state, 'clearClue', psychicId);
+
+  const reveal = wavelengthReveal(heroes.length > 0);
+  const seconds = revealSeconds(reveal.timeline);
+  state.phase = 'ROUND_RESULTS';
   state.hostData = {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
     psychicId,
-    psychicName: state.players[psychicId]?.name,
-    psychicBonus,
+    psychicName: nameOf(state, psychicId),
     spectrum,
     clue,
     target,
+    needle,
+    teamZone,
+    teamPoints,
     results,
+    heroes,
     multiplier,
-    zones: ZONES.map((z) => ({ within: z.within, points: z.points * multiplier })),
-    revealMs: reveal.timeline[reveal.beats.points],
+    revealMs: reveal.timeline[reveal.timeline.length - 1],
     timerStart: Date.now(),
-    timerDuration: resultsTime,
-    autoAdvanceAt: Date.now() + resultsTime * 1000,
+    timerDuration: seconds,
+    autoAdvanceAt: Date.now() + seconds * 1000,
     autoAdvanceAction: 'NEXT_WAVELENGTH_ROUND',
   };
-
   for (const pid of state.playerOrder) {
-    const isPsychic = pid === psychicId;
-    const r = results[pid];
-    state.playerData[pid] = {
-      phase: 'ROUND_RESULTS',
-      isPsychic,
-      target,
-      clue,
-      spectrum,
-      myResult: r || null,
-      psychicBonus: isPsychic ? psychicBonus : undefined,
-      multiplier,
-      message: (isPsychic
-        ? `Target was ${target}% — you earned +${psychicBonus} pts from your team!`
-        : r
-        ? `${r.label} (You guessed ${r.value}%, target was ${target}%) +${r.points} pts`
-        : `Target was ${target}%!`) + (multiplier > 1 && (isPsychic || r) ? ' (double points!)' : ''),
-    };
+    state.playerData[pid] = { phase: 'ROUND_RESULTS', isPsychic: pid === psychicId, target, clue, spectrum, myResult: results[pid] || null };
   }
+}
+
+function finish(state: GameState) {
+  state.phase = 'FINAL_RESULTS';
+  state.hostData = { message: 'In Sync!' };
+  for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };
 }

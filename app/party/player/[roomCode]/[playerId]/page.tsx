@@ -16,6 +16,7 @@ import { ReadySetBetPhone } from '@/components/party/games/ReadySetBetViews';
 import { SpyfallPhone } from '@/components/party/games/SpyfallViews';
 import { HerdMentalityPhone } from '@/components/party/games/HerdMentalityViews';
 import { WavelengthPhone } from '@/components/party/games/WavelengthViews';
+import { publishLiveDials } from '@/components/party/games/liveMeter';
 import { BluffClashPhone } from '@/components/party/games/BluffClashViews';
 import { EmojiTelephonePhone } from '@/components/party/games/EmojiTelephoneViews';
 import KartClashPhoneController from '@/components/party/KartClashPhoneController';
@@ -111,6 +112,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         setState(data);
       }
     },
+    events: { dials: publishLiveDials },
   });
 
   const sendAction = async (action: any): Promise<boolean> => {
@@ -328,11 +330,11 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {/* ===== SPYFALL ===== */}
         {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
 
-        {/* ===== HERD MENTALITY ===== */}
+        {/* ===== FLOCK TOGETHER ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
 
-        {/* ===== WAVELENGTH ===== */}
-        {state.gameType === 'wavelength' && <WavelengthPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
+        {/* ===== MIND METER ===== */}
+        {state.gameType === 'wavelength' && <WavelengthPhone state={state} pd={pd} hd={hd} sendAction={sendAction} roomCode={roomCode} playerKey={playerId} />}
 
         {/* ===== BLUFF CLASH ===== */}
         {state.gameType === 'bluff-clash' && <BluffClashPhone state={state} pd={pd} hd={hd} sendAction={sendAction} />}
@@ -361,7 +363,8 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
           <PhoneFinal state={state} meId={me.id} isVip={isVip} sendAction={sendAction} sendHostAction={sendHostAction} onCloseRoom={handleCloseRoomAsVip} />
         )}
       </div>
-      {!isKartRacing && (
+      {/* Mind Meter's clue-giver only gets their own 😬: a 🔥 or 💀 would say hot or cold. */}
+      {!isKartRacing && !(state.gameType === 'wavelength' && state.phase === 'DIALING' && pd?.isPsychic) && (
         <ReactionBar onReact={(emoji) => { sendAction({ type: 'SUBMIT_REACTION', emoji }); }} />
       )}
       {showRulesModal && (
