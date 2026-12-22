@@ -1,6 +1,6 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
-import { allPlaces, atPlace, defaultPins, isCurrentItem, isStudyPath, matchNavItems, navGroups, orderRooms, pickSurprise, placesFor } from '../components/nav-links';
+import { allPlaces, atPlace, defaultPins, isCurrentItem, isStudyPath, matchNavItems, navGroups, orderRooms, pickSurprise, placesFor, scrollEdges } from '../components/nav-links';
 import { GAMES } from './games/registry';
 import { GAME_CATALOG } from './party/catalog';
 import { addListItem, emptyKitchen, groceriesLeft, mealsToday } from './recipes/kitchen';
@@ -137,4 +137,41 @@ test('today\'s meals come from the right day of the week', () => {
 test('the old album of blog pictures stays out of the gallery, and other albums stay in', () => {
   const albums = [{ id: 'general' }, { id: 'blog-post-images' }, { id: 'trip' }];
   assert.deepEqual(withoutBlogAlbums(albums).map((a) => a.id), ['general', 'trip']);
+});
+
+test('My day is what you do each day, and the Desk is what you sit down to', () => {
+  const room = (id: string) => navGroups(true).find((g) => g.id === id)!.items.map((i) => i.href);
+  assert.deepEqual(room('day'), ['/today', '/daily', '/habits', '/chores', '/journal', '/quick-notes', '/daily/leaderboard']);
+  assert.deepEqual(room('desk'), ['/notes', '/worklog', '/reader', '/skills', '/wishlist']);
+  assert.ok(room('workshop').includes('/tools#convert'));
+  assert.ok(!room('night').includes('/tools#convert'));
+  // Calculators still answer for /tools with no hash, now the converter shares their room.
+  assert.ok(current('/tools#calculators', '/tools'));
+  assert.ok(current('/tools#convert', '/tools', 'convert'));
+});
+
+test('no place was lost in the move: pins, docks and found lists go by these addresses', () => {
+  const places = new Set(allPlaces(navGroups(true)).map((p) => p.href));
+  for (const href of [
+    '/today', '/daily', '/skills', '/habits', '/chores', '/journal', '/reader', '/notes', '/worklog', '/quick-notes', '/wishlist', '/daily/leaderboard',
+    '/habits#garden', '/habits#stats', '/daily#practice', '/daily#archive', '/daily#stats', '/skills/review', '/chores#garden', '/chores#home', '/journal/posts',
+    '/tools#calculators', '/tools#movies', '/tools#food', '/tools#convert',
+  ]) assert.ok(places.has(href), href);
+});
+
+test('every room has its place in the order, and a new one goes last', () => {
+  const groups = navGroups(false);
+  for (const signedIn of [true, false]) {
+    const ids = orderRooms([{ ...groups[0], id: 'brand-new' }, ...groups], signedIn).map((g) => g.id);
+    assert.equal(ids[ids.length - 1], 'brand-new');
+    assert.notEqual(ids[ids.length - 2], 'desk');
+    assert.equal(ids.indexOf('desk'), ids.indexOf('day') + 1);
+  }
+});
+
+test('a sideways bar says which way there is more', () => {
+  assert.deepEqual(scrollEdges({ scrollLeft: 0, clientWidth: 390, scrollWidth: 390 }), { left: false, right: false });
+  assert.deepEqual(scrollEdges({ scrollLeft: 0, clientWidth: 390, scrollWidth: 770 }), { left: false, right: true });
+  assert.deepEqual(scrollEdges({ scrollLeft: 100, clientWidth: 390, scrollWidth: 770 }), { left: true, right: true });
+  assert.deepEqual(scrollEdges({ scrollLeft: 379.5, clientWidth: 390, scrollWidth: 770 }), { left: true, right: false });
 });

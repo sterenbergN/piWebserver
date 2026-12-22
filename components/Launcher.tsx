@@ -9,12 +9,13 @@ import { addGroceryItem } from '@/lib/recipes/grocery-client';
 import { evaluate, formatCalcValue, type AngleMode } from '@/lib/daily/expr';
 import { allPlaces, matchNavItems, orderRooms, type NavGroup } from './nav-links';
 import { loadNavInfo, type NavInfo } from './nav-badges';
-import { Door, ExploreMeter, RoomGrid, type RoomContext } from './Rooms';
-import { useFoundPlaces, useRecentPages } from './useNavPins';
+import { Door, ExploreMeter, PlaceIcon, RoomGrid, type RoomContext } from './Rooms';
+import { readVisits, useFoundPlaces, useRecentPages } from './useNavPins';
 import QuickNotesList from './quick-notes/QuickNotesList';
 import { herePage, useQuickNotes } from './quick-notes/useQuickNotes';
 import { openNotes } from '@/lib/quick-notes/quick-notes';
 import { KEYS_COMMAND } from '@/lib/shortcuts';
+import { usualPlaces } from '@/lib/nav-usage';
 import './launcher.css';
 
 // Only fetched when someone asks for the key, so the panel itself stays quick to open.
@@ -102,8 +103,15 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
   const byHref = (href: string) => items.find((i) => i.href === href);
   // A visitor's pins are only the defaults, which the rooms already show.
   const pinnedItems = signedIn ? pins.flatMap((href) => byHref(href) ?? []) : [];
+  // Worked out once as the panel opens (it only ever loads in the browser), so nothing moves while you're choosing.
+  const [usual] = useState(() => usualPlaces(readVisits(), Date.now(), (href) => {
+    const place = byHref(href);
+    return !!place && href !== current && (signedIn || !place.account);
+  }));
+  const usualItems = usual.flatMap((href) => byHref(href) ?? []);
   const recentItems = recent.flatMap((href) => (href !== current && !pinnedItems.some((p) => p.href === href) ? byHref(href) ?? [] : [])).slice(0, 4);
-  const shortcuts = [...pinnedItems, ...recentItems];
+  // What's already in the usual row isn't said twice.
+  const shortcuts = [...pinnedItems, ...recentItems].filter((item) => !usual.includes(item.href));
   const ctx: RoomContext = { signedIn, studyFirst, found, info, pins, togglePin, editing, current, onFollow, onLeave: onClose };
   const pageHits = useMemo(() => matchNavItems(items, q), [items, q]);
   const pageUrls = new Set(pageHits.map((i) => i.href));
@@ -491,6 +499,14 @@ export default function Launcher({ groups, pins, togglePin, current, signedIn, s
                   </button>
                 ))}
               </div>
+              {usualItems.length > 0 && (
+                <section className="lc-usual" aria-label="Your usual">
+                  <h2>Your usual</h2>
+                  <ul className="rm-icons">
+                    {usualItems.map((item) => <PlaceIcon key={item.href} item={item} ctx={ctx} />)}
+                  </ul>
+                </section>
+              )}
               {shortcuts.length > 0 && (
                 <section className="lc-chips" aria-label="Your shortcuts">
                   {shortcuts.map((item) => (

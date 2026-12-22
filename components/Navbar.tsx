@@ -9,8 +9,8 @@ import { usePathname, useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTheme } from './ThemeProvider';
 import { Icon, studyGlyph } from './study/Icon';
-import { allPlaces, atPlace, isCurrentItem, isStudyPath, navGroups, placesFor, sectionOf, type NavItem } from './nav-links';
-import { markFound, rememberPage, useNavPins } from './useNavPins';
+import { allPlaces, atPlace, isCurrentItem, isStudyPath, navGroups, placesFor, scrollEdges, sectionOf, type NavItem } from './nav-links';
+import { countPlace, markFound, rememberPage, useNavPins } from './useNavPins';
 import { useHomeIconLinks } from './useHomeIcons';
 import Calculator from './daily/Calculator';
 
@@ -71,7 +71,10 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
   const itemIsCurrent = (item: NavItem) => (allItems.includes(item) ? isCurrentItem(item, section, hash, allItems, search) : atPlace(item, section, hash, search));
   const pinned = pins.flatMap((href) => places.find((i) => i.href === href) ?? []);
   const here = allItems.find(itemIsCurrent);
-  const foundHere = places.filter(itemIsCurrent).map((p) => p.href).join(' ');
+  const placesHere = places.filter(itemIsCurrent);
+  const foundHere = placesHere.map((p) => p.href).join(' ');
+  // The most exact place this is: Snake, not just the Arcade.
+  const visiting = (placesHere.find((p) => !allItems.includes(p)) ?? here)?.href;
   const barGroup = NO_BAR.some((p) => pathname.startsWith(p)) ? undefined : groups.find((g) => g.bar && g.items.some(itemIsCurrent));
   const showDock = !NO_DOCK.some((p) => pathname === p || pathname.startsWith(`${p}/`));
   // Study is its own space: its pages replace your pins while you're in it, and Explore is the way out.
@@ -84,6 +87,7 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
   const studyLogo = inStudy || studyHome;
 
   useEffect(() => { if (here) rememberPage(here.href); }, [here]);
+  useEffect(() => { if (visiting) countPlace(visiting); }, [visiting]);
 
   // Measure pinned header links so overflowing pins move cleanly into +N instead of being clipped.
   useLayoutEffect(() => {
@@ -297,10 +301,29 @@ export default function Navbar({ isAdmin, user }: { isAdmin: boolean; user: NavU
     return () => window.removeEventListener('site:open-launcher', open);
   }, []);
 
-  // On a phone the bar scrolls sideways: keep the current page in view.
+  // On a phone the bar scrolls sideways: bring the current page's tab into view (moving only
+  // the bar, never the page), and mark which way there's more so the edge can show it.
+  const barHere = barGroup?.items.find(itemIsCurrent)?.href;
   useEffect(() => {
-    barRef.current?.querySelector('[aria-current="page"]')?.scrollIntoView({ block: 'nearest', inline: 'center' });
-  }, [pathname, barGroup?.label]);
+    const bar = barRef.current;
+    if (!bar) return;
+    const mark = () => {
+      const { left, right } = scrollEdges(bar);
+      bar.toggleAttribute('data-more-left', left);
+      bar.toggleAttribute('data-more-right', right);
+    };
+    const tab = bar.querySelector<HTMLElement>('[aria-current="page"]');
+    if (tab) {
+      const box = bar.getBoundingClientRect();
+      const at = tab.getBoundingClientRect();
+      bar.scrollLeft += at.left + at.width / 2 - (box.left + box.width / 2);
+    }
+    mark();
+    bar.addEventListener('scroll', mark, { passive: true });
+    const resized = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(mark) : null;
+    resized?.observe(bar);
+    return () => { bar.removeEventListener('scroll', mark); resized?.disconnect(); };
+  }, [barHere, barGroup?.id]);
 
   const follow = (href: string) => (e: React.MouseEvent) => {
     setLauncher(false);

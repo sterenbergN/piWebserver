@@ -69,7 +69,7 @@ export function Door({ item, ctx }: { item: NavItem; ctx: RoomContext }) {
 }
 
 /** A place in a room: an icon with its name under it. */
-function Icon({ item, ctx, small, onPeek }: { item: NavItem; ctx: RoomContext; small?: boolean; onPeek: (item: NavItem | null) => void }) {
+export function PlaceIcon({ item, ctx, small, onPeek }: { item: NavItem; ctx: RoomContext; small?: boolean; onPeek?: (item: NavItem | null) => void }) {
   const locked = isLocked(item, ctx);
   const pinned = !!ctx.pins?.includes(item.href);
   const badge = ctx.info?.badges[item.href];
@@ -85,7 +85,7 @@ function Icon({ item, ctx, small, onPeek }: { item: NavItem; ctx: RoomContext; s
       <span className="rm-sr">{`${blurbOf(item, ctx) ?? ''}${locked ? '. Needs an account.' : ''}${badge ? `. ${badge}.` : ''}`}</span>
     </>
   );
-  const peek = { onPointerEnter: () => onPeek(item), onPointerLeave: () => onPeek(null), onFocus: () => onPeek(item), onBlur: () => onPeek(null) };
+  const peek = { onPointerEnter: () => onPeek?.(item), onPointerLeave: () => onPeek?.(null), onFocus: () => onPeek?.(item), onBlur: () => onPeek?.(null) };
   return (
     <li className={`rm-icon${small ? ' is-small' : ''}${locked ? ' is-locked' : ''}`}>
       {ctx.editing ? (
@@ -227,11 +227,11 @@ function Room({ room, ctx }: { room: NavGroup; ctx: RoomContext }) {
           </div>
         )}
         <div className="rm-main">
-          <ul className="rm-icons">{room.items.map((item) => <Icon key={item.href} item={item} ctx={ctx} onPeek={setPeek} />)}</ul>
+          <ul className="rm-icons">{room.items.map((item) => <PlaceIcon key={item.href} item={item} ctx={ctx} onPeek={setPeek} />)}</ul>
           {corners.map((corner) => (
             <div key={corner.label} className="rm-corner">
               <h4>{corner.label}</h4>
-              <ul className="rm-icons is-small">{corner.items.map((item) => <Icon key={item.href} item={item} ctx={ctx} small onPeek={setPeek} />)}</ul>
+              <ul className="rm-icons is-small">{corner.items.map((item) => <PlaceIcon key={item.href} item={item} ctx={ctx} small onPeek={setPeek} />)}</ul>
             </div>
           ))}
           {room.action === 'grocery-add' && <GroceryAdd />}
