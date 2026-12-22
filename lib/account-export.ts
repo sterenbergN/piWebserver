@@ -5,6 +5,7 @@ import { walk } from '@/lib/backup';
 import { choresFile, examHelpFile, findHousehold } from '@/lib/chores/households';
 import { readFeedback, readUserDaily } from '@/lib/daily/store';
 import { folder as privatePostsFolder } from '@/lib/journal/private-posts';
+import { cookedFile } from '@/lib/recipes/cooked-store';
 import { householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { RECIPE_PHOTO_PREFIX, isRecipePhotoSrc, type Recipe } from '@/lib/recipes/recipes';
 import { libraryFile as readerLibraryFile, notesFolder as readerNotesFolder, progressFile as readerProgressFile, daysFile as readerDaysFile } from '@/lib/reader/store';
@@ -199,6 +200,7 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     { entry: 'kitchen/personal.json', file: personalKitchenFile(userId) },
     ...(household ? [
       { entry: 'kitchen/household.json', file: householdKitchenFile(household.id) },
+      { entry: 'kitchen/cooked.json', file: cookedFile(household.id) },
       { entry: 'chores.json', file: choresFile(household.id) },
       { entry: 'chores-exam-help.json', file: examHelpFile(household.id) },
     ] : []),

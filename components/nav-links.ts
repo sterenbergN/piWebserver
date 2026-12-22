@@ -90,6 +90,7 @@ export function navGroups(isAdmin: boolean): NavGroup[] {
       corners: [{
         label: 'Tucked inside',
         items: [
+          { href: '/garden', label: 'Garden', icon: '🏡', blurb: 'Everything you keep up, growing in one place', keywords: 'plants trees pond grow household together season', account: true },
           { href: '/habits#garden', label: 'Habit garden', icon: '🌱', blurb: 'Your habits, growing', keywords: 'plants' },
           { href: '/habits#stats', label: 'Habit stats', icon: '📊', blurb: 'Streaks and charts' },
           { href: '/daily#practice', label: 'Practice', icon: '🎲', blurb: 'Questions any time, by topic', keywords: 'quiz' },
