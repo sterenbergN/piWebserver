@@ -76,6 +76,8 @@
   position: relative;
 }
 
+/* Edge to edge on a phone: the site’s page margin showed as a pale strip down each side in the light theme. */
+@media (max-width: 640px) { .container:has(> .party-root) { padding: 0; } }
 .party-root * { box-sizing: border-box; }
 .party-root p { color: var(--party-text); }
 .party-root p.text-muted,

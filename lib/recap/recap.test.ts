@@ -1,4 +1,5 @@
 import { strict as assert } from 'node:assert';
+import { readFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -140,4 +141,10 @@ test('party games: this account’s own, on the days in the recap, wins as the h
   ];
   assert.deepEqual(partyIn(results, 'me', span, 'America/Chicago'), { games: 3, wins: 1, favourite: 'Quip Clash' });
   assert.equal(partyIn(results, 'nobody', span, 'America/Chicago'), undefined);
+});
+
+// The site's `p` rule beat the card's white: dark words on a dark card in the light theme.
+test('every word on a card takes the card’s colour, whatever the theme', () => {
+  const css = readFileSync('components/recap/recap.css', 'utf-8');
+  assert.match(css, /\.rk-card p \{[^}]*color: inherit/);
 });

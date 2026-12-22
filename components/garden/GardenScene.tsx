@@ -39,7 +39,7 @@ export default function GardenScene({ label, plants, areas, day, minutes, onPick
     <section className={`gd-scene${still ? ' is-still' : ''}`} data-season={season} data-sky={skyAt(minutes, season)} aria-label={label}>
       <div className="gd-sky" aria-hidden>
         <span className="gd-orb" />
-        <svg className="gd-hills" viewBox="0 0 400 70" preserveAspectRatio="none"><path className="is-far" d="M0 46 Q60 8 130 36 T270 28 T400 40 V70 H0 Z" /><path className="is-near" d="M0 58 Q90 26 190 52 T400 48 V70 H0 Z" /></svg>
+        <svg className="gd-hills" viewBox="0 0 400 70" preserveAspectRatio="none"><path className="is-far" d="M0 46 Q60 8 130 36 T270 28 T400 40 V70 H0 Z" /><path className="is-near" d="M0 50 Q90 20 190 42 Q260 57.4 400 40 V70 H0 Z" /></svg>
         {!still && (season === 'winter' || season === 'spring' || season === 'autumn') && FLAKES.map((i) => <i key={i} className="gd-flake" style={{ left: `${(i * 37 + 6) % 100}%`, animationDelay: `${(i * 1.7) % 11}s` }} />)}
       </div>
       <ul className="gd-ground">
