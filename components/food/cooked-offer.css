@@ -1,0 +1,32 @@
+/* "Log it to your food", after a recipe is marked cooked: in cook mode, the week and Today. */
+.food-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.6rem;
+  align-self: stretch;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid color-mix(in srgb, var(--accent-light) 35%, transparent);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--accent-light) 9%, transparent);
+  color: var(--foreground);
+  font-size: 0.88rem;
+  text-align: left;
+}
+.food-offer > span { flex: 1 1 11rem; min-width: 0; }
+.food-offer .is-error { color: var(--danger); }
+.food-offer button {
+  min-height: 40px;
+  min-width: 40px;
+  padding: 0 0.6rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 10px;
+  background: var(--surface-glass);
+  color: var(--accent-light);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.food-offer button:disabled { opacity: 0.6; cursor: default; }
+.food-offer .food-offer-main { border-color: transparent; background: var(--primary-bg); color: var(--primary-fg); }
+.food-offer .food-offer-close { padding: 0; border-color: transparent; background: none; color: var(--muted); }

@@ -8,6 +8,7 @@ import { SignedOut, studyGet } from '@/components/study/api';
 import { CardFace } from '@/components/study/CardFace';
 import { Icon } from '@/components/study/Icon';
 import { CopyPrompt, PasteReply } from '@/components/study/PromptSteps';
+import { localToday } from '@/lib/habits/dates';
 import { cardKey, CARD_COUNTS, cleanDeckName, LONG_BATCH, parseCardReply, type CardDeck, type CardDepth, type CardStyle, type DeckSummary, type ParsedCards } from '@/lib/study/cards';
 import { buildCardPrompt, type CardSource } from '@/lib/study/prompt';
 import { StudyInputError, type StudySummary } from '@/lib/study/study';
@@ -17,6 +18,8 @@ import './drill.css';
 // she doesn't want, and save it as a deck to download for Anki. A deck remembers its
 // cards, so making more from it won't repeat them.
 
+/** A deck, with what's due to drill in it. */
+type DeckRow = DeckSummary & { due: number; undrilled: number };
 type Leech = { front: string; back: string };
 
 function readPack(text: string): { pack?: ParsedCards; error?: string } {
@@ -40,7 +43,7 @@ function CardMaker() {
   const router = useRouter();
   const deckId = useSearchParams().get('deck');
   const [signedOut, setSignedOut] = useState(false);
-  const [decks, setDecks] = useState<DeckSummary[]>([]);
+  const [decks, setDecks] = useState<DeckRow[]>([]);
   const [leeches, setLeeches] = useState<Leech[]>([]);
   const [weakTopics, setWeakTopics] = useState<string[]>([]);
   const [courses, setCourses] = useState<string[]>([]);
@@ -59,7 +62,7 @@ function CardMaker() {
   const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    cardsApi<{ decks: DeckSummary[]; leeches: Leech[] }>('').then((body) => {
+    cardsApi<{ decks: DeckRow[]; leeches: Leech[] }>(`?today=${localToday()}`).then((body) => {
       setDecks(body.decks);
       setLeeches(body.leeches);
     }).catch((e) => { if (e instanceof SignedOut) setSignedOut(true); });
@@ -121,6 +124,9 @@ function CardMaker() {
     }
   }
 
+  const dueDecks = decks.filter((d) => d.due > 0);
+  const dueTotal = dueDecks.reduce((n, d) => n + d.due, 0);
+
   if (signedOut) return <div className="sd"><SignInPrompt title="Sign in to make cards">Your decks are only shown to your account.</SignInPrompt></div>;
 
   return (
@@ -136,6 +142,7 @@ function CardMaker() {
       {!target && decks.length > 0 && (
         <section className="sd-card">
           <h2>Your decks</h2>
+          {dueTotal > 0 && <p className="cd-due-line"><strong>{dueTotal} card{dueTotal === 1 ? '' : 's'} due to drill</strong>{dueDecks.length > 1 ? ` in ${dueDecks.length} decks` : ''}</p>}
           <ul className="pr-list">
             {decks.map((d) => (
               <li key={d.id} className="cd-deck-item">
@@ -148,7 +155,7 @@ function CardMaker() {
                 </Link>
                 {d.count > 0 && (
                   <Link className="hb-small-btn cd-drill-link" href={`/study/anki/cards/${d.id}?drill=1`}>
-                    🎯 Drill
+                    🎯 Drill{d.due > 0 ? ` ${d.due} due` : ''}
                   </Link>
                 )}
               </li>

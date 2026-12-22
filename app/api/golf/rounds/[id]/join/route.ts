@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { createLimiter } from '@/lib/security/rate-limit';
 import { MAX_PLAYERS, newId, playerFor } from '@/lib/golf/round';
+import { tickGolfHabits } from '@/lib/golf/habits';
 import { updateRound } from '@/lib/golf/store';
 import { findWorkoutUser } from '@/lib/workout/users';
 
@@ -41,6 +42,7 @@ export async function POST(request: Request, ctx: { params: Promise<{ id: string
       current.updatedAt = new Date().toISOString();
       return { round: current, result: current };
     });
+    await tickGolfHabits(round, body.tzOffset, userId);
     return NextResponse.json({ success: true, round });
   } catch (error) {
     return handleApiError(error, 'Join golf round');

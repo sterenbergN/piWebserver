@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { canAccess, normalizeRound } from '@/lib/golf/round';
+import { tickGolfHabits } from '@/lib/golf/habits';
 import { listRoundSummaries, readRoundsFor, updateRound } from '@/lib/golf/store';
 
 const NO_STORE = { 'Cache-Control': 'no-store' };
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
       }
       return { round, result: round };
     });
+    await tickGolfHabits(saved, body.tzOffset);
     return NextResponse.json({ success: true, round: saved });
   } catch (error) {
     return handleApiError(error, 'Start golf round');

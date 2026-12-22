@@ -21,6 +21,9 @@ export const STUDY_XP = {
   gridSession: 5,
   patientRun: 15,
   puzzleSolved: 5,
+  /** A flashcard drilled here, once a day each, up to the day's limit. */
+  drilledCard: 1,
+  drilledDayCap: 15,
 };
 
 export function studyXp(tests: TestsData, progress: ProgressData, plan: PlanData, practice: PracticeData) {
@@ -55,6 +58,7 @@ export function studyXp(tests: TestsData, progress: ProgressData, plan: PlanData
     + (games ? games.runs * STUDY_XP.nightShift + games.survived * STUDY_XP.nightShiftSurvived : 0)
     + practice.grids.reduce((n, g) => n + g.sessions.length, 0) * STUDY_XP.gridSession
     + practice.cases.reduce((n, c) => n + c.runs.length, 0) * STUDY_XP.patientRun
-    + Object.values(practice.plays).filter((p) => p.solved).length * STUDY_XP.puzzleSolved,
+    + Object.values(practice.plays).filter((p) => p.solved).length * STUDY_XP.puzzleSolved
+    + Object.values(practice.drilled).reduce((n, cards) => n + Math.min(cards * STUDY_XP.drilledCard, STUDY_XP.drilledDayCap), 0),
   );
 }

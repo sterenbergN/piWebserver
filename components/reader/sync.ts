@@ -68,7 +68,7 @@ export async function flushProgress() {
   try {
     const dirty = await dirtyProgress();
     if (!dirty.length) return;
-    await postAction({ action: 'progress', entries: dirty.slice(0, 500).map(({ book, progress: { dirty: _dirty, ...rest } }) => ({ book, ...rest })) });
+    await postAction({ action: 'progress', entries: dirty.slice(0, 500).map(({ book, progress: { dirty: _dirty, ...rest } }) => ({ book, ...rest })), tzOffset: new Date().getTimezoneOffset() });
     for (const { book, progress } of dirty.slice(0, 500)) {
       const current = await getProgress(book);
       if (current && current.at === progress.at && current.hiddenAt === progress.hiddenAt) await putProgress(book, { ...current, dirty: false });

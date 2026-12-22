@@ -1,13 +1,14 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { readJson, updateJson, writeJsonAtomic } from '@/lib/json-store';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { emptyMap, normalizeMap, type AnkiData, type MapData } from './coverage';
 import { isExpired, isToken, type PartnerSession } from './partner';
 import { eatTest, emptyPlan, normalizePlan, noteClean, type PlanData } from './plan';
 import { emptyPractice, normalizePractice, type PracticeData } from './practice';
 import { emptyShares, normalizeShares, type Share, type SharesData } from './sharing';
 import { studyXp } from './xp';
-import { dueMisses, emptyProgress, emptyTests, normalizeProgress, normalizeTests, type ProgressData, type TestsData } from './study';
+import { dueMisses, emptyProgress, emptyTests, normalizeProgress, normalizeTests, studyDays, type ProgressData, type TestsData } from './study';
 
 // One folder per account in .data/study (kept by backups). The tests themselves
 // change rarely and can get large, so saving your place in a test only rewrites
@@ -76,6 +77,7 @@ export async function afterStudying(userId: string, today: string, testId?: stri
     if (testId) eatTest(plan, testId, today);
     noteClean(plan, today, dueMisses(progress, today).length, progress.reviewDays.includes(today));
   });
+  if (studyDays(progress).includes(today)) await tickLinkedHabits(userId, 'study', today, { today });
 }
 
 const practiceFile = (userId: string) => path.join(studyFolder(userId), 'practice.json');

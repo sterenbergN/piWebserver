@@ -3,6 +3,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Icon } from '@/components/study/Icon';
 import { InlineMath } from '@/components/study/InlineMath';
+import { localToday } from '@/lib/habits/dates';
+import { lowerKey } from '@/lib/keys';
+import { drillCounts, isDue, type DrillMark } from '@/lib/study/drill';
+import { useDrillSave } from './useDrillSave';
 import {
   drillAccuracy,
   drillCardFaces,
@@ -19,7 +23,8 @@ import {
 type Props = {
   deck: CardDeck;
   initialScope: DrillScope;
-  onClose: () => void;
+  /** `saved` settles once the last marks have been sent. */
+  onClose: (saved: Promise<void>) => void;
   onSaveCard: (cardId: string, front: string, back: string) => Promise<void>;
 };
 
@@ -31,8 +36,14 @@ const KEY_TO_GRADE: Record<string, DrillGrade> = {
 };
 
 export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
+  const { add, flush, failed } = useDrillSave(deck.id);
+  const [today] = useState(localToday);
+  /** What was due when she started, to say when that much is done. */
+  const [dueIds] = useState(() => new Set(deck.cards.filter((c) => isDue(c, today)).map((c) => c.id)));
+  /** Marks this session, newest last, with how the drill stood before each. */
+  const [history, setHistory] = useState<{ drill: DrillState; mark: DrillMark }[]>([]);
   const [scope, setScope] = useState<DrillScope>(initialScope);
-  const [drill, setDrill] = useState<DrillState>(() => initDrillQueue(deck.cards, { scope: initialScope }));
+  const [drill, setDrill] = useState<DrillState>(() => initDrillQueue(deck.cards, { scope: initialScope, today }));
   const [flipped, setFlipped] = useState(false);
   const [editing, setEditing] = useState(false);
   const [editFront, setEditFront] = useState('');
@@ -52,10 +63,11 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
 
   const switchScope = useCallback((nextScope: DrillScope) => {
     setScope(nextScope);
-    setDrill(initDrillQueue(deck.cards, { scope: nextScope }));
+    setDrill(initDrillQueue(deck.cards, { scope: nextScope, today }));
+    setHistory([]);
     setFlipped(false);
     setEditing(false);
-  }, [deck.cards]);
+  }, [deck.cards, today]);
 
   const shuffle = useCallback(() => {
     setDrill((d) => shuffleDrillQueue(d));
@@ -63,23 +75,42 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
   }, []);
 
   const grade = useCallback((value: DrillGrade) => {
-    setDrill((d) => gradeDrillCard(d, value));
+    if (!currentId) return;
+    const mark: DrillMark = { id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`, cardId: currentId, grade: value };
+    add(mark);
+    setHistory((list) => [...list, { drill, mark }]);
+    setDrill(gradeDrillCard(drill, value));
     setFlipped(false);
     setEditing(false);
-  }, []);
+  }, [add, currentId, drill]);
+
+  /** Back to the card just marked, its answer showing, with what was saved for it put right too. */
+  const undo = useCallback(() => {
+    const last = history[history.length - 1];
+    if (!last) return;
+    add({ id: last.mark.id, cardId: last.mark.cardId, undo: true });
+    setHistory(history.slice(0, -1));
+    setDrill(last.drill);
+    setFlipped(true);
+    setEditing(false);
+  }, [add, history]);
 
   const retryMissed = useCallback(() => {
     const missed = deck.cards.filter((c) => drill.missedIds.includes(c.id));
     setDrill(initDrillQueue(missed));
+    setHistory([]);
     setFlipped(false);
     setEditing(false);
   }, [deck.cards, drill.missedIds]);
 
   const restart = useCallback(() => {
-    setDrill(initDrillQueue(deck.cards, { scope }));
+    setDrill(initDrillQueue(deck.cards, { scope, today }));
+    setHistory([]);
     setFlipped(false);
     setEditing(false);
-  }, [deck.cards, scope]);
+  }, [deck.cards, scope, today]);
+
+  const close = () => onClose(flush());
 
   const startEdit = () => {
     if (!currentCard) return;
@@ -117,6 +148,10 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
         if (e.key === 'Escape') setEditing(false);
         return;
       }
+      if (lowerKey(e) === 'u') {
+        undo();
+        return;
+      }
       if (!currentCard || drill.queue.length === 0) return;
 
       if (e.key === ' ' || e.key === 'Enter') {
@@ -137,11 +172,13 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [editing, currentCard, drill.queue.length, flipped, grade]);
+  }, [editing, currentCard, drill.queue.length, flipped, grade, undo]);
 
   const progressPct = drill.totalCards > 0 ? Math.round((drill.completedIds.length / drill.totalCards) * 100) : 0;
   const goodEasyCount = drill.counts.good + drill.counts.easy;
   const missedCount = drill.missedIds.length;
+  const dueLeft = drill.queue.filter((id) => dueIds.has(id)).length;
+  const drilledBefore = drillCounts(deck.cards, today).undrilled < deck.cards.length;
 
   return (
     <section className="cd-drill" aria-label="Flashcard drill">
@@ -149,9 +186,16 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
         <div className="cd-drill-stats">
           <strong>{drill.completedIds.length} / {drill.totalCards} reviewed</strong>
           <span>Accuracy {accuracy === null ? '—' : `${accuracy}%`}</span>
+          {scope === 'due' && dueIds.size > 0 && <span role="status">{dueLeft ? `${dueLeft} due left` : '✓ That’s everything due. The rest is extra.'}</span>}
+          {failed && <span className="cd-drill-unsaved" role="status">Not saved yet. Trying again…</span>}
         </div>
         <div className="cd-drill-controls">
           <div className="sd-segments cd-scope-pick" role="radiogroup" aria-label="Card filter">
+            {(drilledBefore || scope === 'due') && (
+              <button type="button" role="radio" aria-checked={scope === 'due'} onClick={() => switchScope('due')}>
+                Due first
+              </button>
+            )}
             <button type="button" role="radio" aria-checked={scope === 'all'} onClick={() => switchScope('all')}>
               All
             </button>
@@ -165,10 +209,13 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
               New only{unsentCount > 0 ? ` (${unsentCount})` : ''}
             </button>
           </div>
+          <button type="button" className="hb-small-btn" disabled={!history.length} onClick={undo} title="Undo the last mark (U)">
+            ↩ Undo
+          </button>
           <button type="button" className="hb-small-btn" disabled={drill.queue.length <= 1} onClick={shuffle}>
             🔀 Shuffle
           </button>
-          <button type="button" className="hb-small-btn" onClick={onClose}>
+          <button type="button" className="hb-small-btn" onClick={close}>
             Close / Back to list
           </button>
         </div>
@@ -186,7 +233,7 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
             <button type="button" className="btn btn-primary" onClick={() => switchScope('all')}>
               Practice all {deck.cards.length} cards
             </button>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={close}>
               Back to list
             </button>
           </div>
@@ -227,7 +274,7 @@ export function DrillView({ deck, initialScope, onClose, onSaveCard }: Props) {
             <button type="button" className={missedCount > 0 ? 'btn btn-secondary' : 'btn btn-primary'} onClick={restart}>
               Practice again
             </button>
-            <button type="button" className="btn btn-secondary" onClick={onClose}>
+            <button type="button" className="btn btn-secondary" onClick={close}>
               Back to list
             </button>
           </div>

@@ -132,6 +132,11 @@ export function progressNewer(a: Progress, b: Progress | undefined) {
   return a.at === b.at && (a.hiddenAt ?? 0) > (b.hiddenAt ?? 0);
 }
 
+/** Whether a position saved over `before` means some of the book was read, not just that it was finished by hand or taken off the list. */
+export function readOn(before: Progress | undefined, after: Progress) {
+  return Math.abs(after.pct - (before?.pct ?? 0)) > 1e-6;
+}
+
 /** Take a book off Continue reading, keeping your place in it. */
 export function withSetAside(previous: Progress, now: number): Progress {
   return { ...previous, hiddenAt: Math.max(now, previous.at) };

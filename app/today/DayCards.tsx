@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect, useMemo, useState } from 'react';
+import CookedOffer from '@/components/food/CookedOffer';
 import Plate from '@/components/study/Plate';
 import { usePlan } from '@/components/study/usePlan';
 import { plateView } from '@/lib/study/plan';
@@ -334,6 +335,8 @@ export function KitchenCard({ today, signedIn }: { today: DateKey; signedIn: boo
   const [recipes, setRecipes] = useState<Recipe[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [newItem, setNewItem] = useState('');
+  /** Meals ticked here just now, to offer to the food log. */
+  const [justCooked, setJustCooked] = useState<string[]>([]);
   const kitchen = useKitchen(signedIn);
 
   useEffect(() => {
@@ -375,7 +378,7 @@ export function KitchenCard({ today, signedIn }: { today: DateKey; signedIn: boo
           {tonight.map(({ entry, recipe }) => (
             <li key={entry.id} className={entry.cooked ? 'is-done' : ''}>
               <button type="button" className="td-meal-check" aria-pressed={!!entry.cooked} aria-label={entry.cooked ? `${recipe.title}: not cooked yet` : `${recipe.title}: cooked`}
-                onClick={() => { if (entry.cooked) kitchen.uncookEntry(week, entry); else kitchen.cook(recipe, entry.servings, { week, entry }); }}>{entry.cooked ? '✓' : ''}</button>
+                onClick={() => { setJustCooked((ids) => [...ids.filter((id) => id !== entry.id), ...(entry.cooked ? [] : [entry.id])]); if (entry.cooked) kitchen.uncookEntry(week, entry); else kitchen.cook(recipe, entry.servings, { week, entry }); }}>{entry.cooked ? '✓' : ''}</button>
               <Link className="td-meal-title" href={`/recipes?recipe=${encodeURIComponent(recipe.slug)}&servings=${entry.servings}`}>{recipe.title}</Link>
               <small>serves {entry.servings}</small>
               <Link className="td-meal-cook" href={`/recipes?recipe=${encodeURIComponent(recipe.slug)}&servings=${entry.servings}&cook=1`} aria-label={`Cook ${recipe.title}`}>Cook</Link>
@@ -385,6 +388,9 @@ export function KitchenCard({ today, signedIn }: { today: DateKey; signedIn: boo
       ) : idea ? (
         <p className="hb-hint">Nothing planned today. How about <Link className="td-inline" href={`/recipes?recipe=${encodeURIComponent(idea.slug)}`}>{idea.title}</Link>{kitchen.state.have.length ? `? You’d need ${ideaMissing} more thing${ideaMissing === 1 ? '' : 's'}.` : '?'}</p>
       ) : <p className="hb-hint">Nothing planned today.</p>}
+      {tonight.filter(({ entry }) => entry.cooked && justCooked.includes(entry.id)).map(({ entry, recipe }) => (
+        <CookedOffer key={entry.id} recipeId={recipe.id} plan={entry.id} date={today} servings={entry.servings} />
+      ))}
       {prep.length > 0 && <p className="hb-hint">Meal prep to cook this week: {prep.map((p) => p.recipe.title).join(', ')}</p>}
 
       <form className="td-add" onSubmit={add}>

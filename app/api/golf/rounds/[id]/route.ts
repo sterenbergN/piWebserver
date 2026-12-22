@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { applyOps, canAccess, cleanOp } from '@/lib/golf/round';
+import { tickGolfHabits } from '@/lib/golf/habits';
 import { readRound, updateRound } from '@/lib/golf/store';
 import type { RoundOp } from '@/lib/golf/types';
 
@@ -38,6 +39,7 @@ export async function PATCH(request: Request, ctx: { params: Promise<{ id: strin
       applyOps(current, ops);
       return { round: current, result: current };
     });
+    if (body.ops.some((op: { type?: unknown } | null) => op?.type === 'finish')) await tickGolfHabits(round, body.tzOffset);
     return NextResponse.json({ success: true, round });
   } catch (error) {
     return handleApiError(error, 'Save golf round');

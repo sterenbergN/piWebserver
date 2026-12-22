@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { cleanTitle, isId } from '@/lib/reader/items';
 import {
-  addFolder, coverFrom, fillBookDetails, FolderError, importPublicBook, linkBooks, moveBooks, orderSeries, readLibrary, readProgressFile, removeBook, removeFolder, removeSeries, renameBook, renameFolder,
+  addFolder, coverFrom, fillBookDetails, FolderError, importPublicBook, linkBooks, moveBooks, orderSeries, readLibrary, readProgressFile, readReadingDays, removeBook, removeFolder, removeSeries, renameBook, renameFolder,
   renameSeries, saveProgress, setChapters, setSeries, unlinkBook, UploadRefused,
 } from '@/lib/reader/store';
 
@@ -12,9 +13,11 @@ import {
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
     const userId = await requireWorkoutUserId();
+    // ?days=1: only the days something was read, for a habit linked to reading.
+    if (new URL(request.url).searchParams.get('days') === '1') return NextResponse.json({ success: true, days: await readReadingDays(userId) }, { headers: PRIVATE });
     const [library, progress] = await Promise.all([readLibrary(userId), readProgressFile(userId)]);
     return NextResponse.json({ success: true, userId, books: library.books, folders: library.folders, seqs: library.seqs, progress }, { headers: PRIVATE });
   } catch (error) {
@@ -29,7 +32,8 @@ export async function POST(request: Request) {
 
     if (body.action === 'progress') {
       if (!Array.isArray(body.entries) || body.entries.length > 500) throw new ApiError(400, 'Nothing to save.');
-      await saveProgress(userId, body.entries, Date.now());
+      const days = await saveProgress(userId, body.entries, Date.now(), body.tzOffset);
+      await tickLinkedHabits(userId, 'reading', days);
       return NextResponse.json({ success: true }, { headers: PRIVATE });
     }
 

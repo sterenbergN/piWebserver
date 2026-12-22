@@ -3,11 +3,11 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { deviceProgress, readDeviceAttempts } from '@/components/daily/useDaily';
-import { choresXpElsewhere, skillsXpElsewhere, studyXpElsewhere } from '@/components/progress/otherXp';
+import { xpElsewhere } from '@/components/progress/otherXp';
 import { localToday } from '@/lib/habits/dates';
 import { isActive, normalizeHabitsData, type HabitsData } from '@/lib/habits/habits';
 import { habitXp, isDueOn, isWeekly } from '@/lib/habits/stats';
-import { levelFromXp } from '@/lib/progress/levels';
+import { levelOf } from '@/lib/progress/sources';
 import { formatRelativeDay, trainingStreak } from '@/lib/workout/session-insights';
 import type { QuestionStatus } from '@/lib/daily/grade';
 import { TRACK_LABEL, type Track } from '@/lib/daily/types';
@@ -16,7 +16,7 @@ type DailyState = {
   question: { title: string; track: Track; status: QuestionStatus | null } | null;
   streak: number;
   habits: { done: number; due: number };
-  level: ReturnType<typeof levelFromXp>;
+  level: ReturnType<typeof levelOf>;
 };
 type FitnessState = { signedIn: boolean; thisWeek: number; weekStreak: number; last: { name: string; when: string } | null };
 
@@ -34,12 +34,10 @@ async function loadHabits(today: string): Promise<{ data: HabitsData; signedIn: 
 }
 
 async function loadDaily(today: string): Promise<{ daily: DailyState; signedIn: boolean }> {
-  const [{ data: habits, signedIn }, day, chores, study, skills] = await Promise.all([
+  const [{ data: habits, signedIn }, day, otherXp] = await Promise.all([
     loadHabits(today),
     fetch(`/api/daily?today=${today}`, { cache: 'no-store' }).then((r) => r.json()).catch(() => ({})),
-    choresXpElsewhere(),
-    studyXpElsewhere(),
-    skillsXpElsewhere(),
+    xpElsewhere('questions', 'habits'),
   ]);
   const core = day?.day?.core;
   let status: QuestionStatus | null = core ? day.answered?.[core.id]?.status ?? null : null;
@@ -59,7 +57,7 @@ async function loadDaily(today: string): Promise<{ daily: DailyState; signedIn: 
       question: core ? { title: core.title, track: core.track, status } : null,
       streak: progress.streak,
       habits: { due: due.length, done: due.filter((h) => (habits.log[today]?.[h.id] ?? 0) >= h.target).length },
-      level: levelFromXp(progress.xp + habitXp(habits, today) + chores + study + skills),
+      level: levelOf({ ...otherXp, questions: progress.xp, habits: habitXp(habits, today) }),
     },
   };
 }

@@ -1,5 +1,5 @@
-// One profile level for the whole site. XP comes from habits now and daily
-// questions later; each feature works out its own XP and they're added up.
+// One profile level for the whole site. Each feature works out its
+// own XP, and sources.ts adds them up.
 
 /** Total XP needed to reach `level` (level 1 starts at 0): 100, 300, 600, 1000, … */
 export function xpForLevel(level: number) {

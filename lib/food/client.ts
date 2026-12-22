@@ -127,7 +127,7 @@ export type SearchResult = { food: Food; source: 'library' | 'usda' | 'fatsecret
 
 /** Post one diary change. */
 export function logChange(action: Record<string, unknown>) {
-  return foodApi<LogResponse>('/api/food/log', { json: { action } });
+  return foodApi<LogResponse>('/api/food/log', { json: { action, tzOffset: new Date().getTimezoneOffset() } });
 }
 
 /** An item for the log API from a food the page holds. */

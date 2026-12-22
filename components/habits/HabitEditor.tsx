@@ -155,8 +155,12 @@ export default function HabitEditor({ habit, start, onSave, onClose, onManage }:
             <option value="workout">On days I log a workout</option>
             <option value="daily-question">On days I do the daily question</option>
             <option value="journal">On days I write in my journal</option>
-            <option value="study">On days I take a test or do my reviews</option>
+            <option value="study">On days I take a test, do my reviews or drill cards</option>
             <option value="skills">On days I answer 3 or more Skills questions</option>
+            <option value="golf">On days I finish a round of golf</option>
+            <option value="reading">On days I read or listen in the Reader</option>
+            <option value="food">On days I log something I ate</option>
+            <option value="coffee">On days I log a coffee</option>
           </select>
         </>
       )}

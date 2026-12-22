@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { madeKey, parseStepTokens, stepPlainText, type BomItem, type GanttBlock, type Recipe, type TimerToken, type UnitMode } from '@/lib/recipes/recipes';
 import { IngredientRows, PAUSE, PLAY, StepText, TimerPills, formatClock, timerIdFor, timerLabel } from './shared';
 import type { Kitchen } from './useKitchen';
@@ -219,6 +219,7 @@ export default function CookMode({
   onCompleteCook,
   kitchen,
   keepsBatch,
+  foodOffer,
 }: {
   recipe: Recipe;
   order: GanttBlock[];
@@ -242,6 +243,8 @@ export default function CookMode({
   kitchen?: Kitchen;
   /** Other recipes use this one as a part, so a batch of it is worth keeping track of. */
   keepsBatch?: boolean;
+  /** "Log it to your food", on the last screen. */
+  foodOffer?: ReactNode;
 }) {
   const rootRef = useRef<HTMLDivElement>(null);
   const [showIngredients, setShowIngredients] = useState(false);
@@ -291,6 +294,8 @@ export default function CookMode({
       const cur = stepRef.current;
       const targetTag = (e.target as HTMLElement | null)?.tagName;
       const typing = targetTag === 'TEXTAREA' || targetTag === 'INPUT';
+      // The food log's sheet, on top of this.
+      if (document.querySelector('.workout-sheet-backdrop')) return;
       if (cur.showQuickNote) {
         if (e.key === 'Escape') setShowQuickNote(false);
         return;
@@ -303,8 +308,9 @@ export default function CookMode({
       else if (!typing && e.key === 'ArrowRight' && !cur.finished) onStep(cur.step + 1);
       else if (!typing && e.key === 'ArrowLeft' && cur.step > 0) onStep(cur.step - 1);
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    // Heard first, while a sheet its Escape is about to close is still there to see.
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
   }, [onClose, onStep]);
 
   // Swipe sideways between steps.
@@ -530,6 +536,7 @@ export default function CookMode({
               )}
             </>
           )}
+          {foodOffer}
           {kitchen && keepsBatch && (
             <button type="button" className="rc-paper-btn" onClick={() => kitchen.setMade(recipe, !kitchen.state.have.includes(madeKey(recipe.id)))}>
               {kitchen.state.have.includes(madeKey(recipe.id)) ? '✓ The rest is in the pantry' : 'Keep the rest for other recipes'}

@@ -13,6 +13,7 @@ import {
 import { parseInquiryReply, parsePlanReply, sameName } from '@/lib/skills/parse';
 import { buildInquiryPrompt } from '@/lib/skills/prompts';
 import { reviewDays, skillsXp } from '@/lib/skills/xp';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { buildKnowledgeGraph, describePages, linkableNames, materialFor, newTopicPage, notesPageChoices, readerShelf, skillsNotebook, syncReaderResources } from '@/lib/skills/links';
 import {
   itemDifficulty, itemTitle,
@@ -151,6 +152,12 @@ export async function GET(request: Request) {
     if (error instanceof SkillsInputError) return handleApiError(new ApiError(404, error.message));
     return handleApiError(error, 'Load skills failed');
   }
+}
+
+/** A linked habit is done once there are enough answers today to make it a review day. */
+async function tickReviewDay(userId: string, today: string) {
+  const days = await readSkillsProgress(userId).then(reviewDays).catch(() => [] as string[]);
+  if (days.includes(today)) await tickLinkedHabits(userId, 'skills', today, { today });
 }
 
 export async function POST(request: Request) {
@@ -410,11 +417,13 @@ export async function POST(request: Request) {
         // Answering only changes progress.json; the questions are just read.
         const out = await updateSkillsProgress(userId, (progress) => answerGraded(subject, item, progress, body, newId, today, now));
         if (!out.final) return ok({ result: out });
+        await tickReviewDay(userId, today);
         return ok({ result: { final: true, ...answeredView(item, topicName, out.attempt, out.result.parts, out.result.correct, out.result.total) } });
       }
       case 'rate-card': {
         const { subject, item } = findItemAnywhere(await readSkills(userId), body.itemId);
         const attempt = await updateSkillsProgress(userId, (progress) => rateCard(subject, item, progress, body.rating, newId, today, now));
+        await tickReviewDay(userId, today);
         return ok({ attempt });
       }
 

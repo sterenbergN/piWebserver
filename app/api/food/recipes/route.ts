@@ -5,6 +5,7 @@ import { addDays, daysBetween, weekStart } from '@/lib/habits/dates';
 import { DAY_NAMES, normalizeKitchen, type KitchenState } from '@/lib/recipes/kitchen';
 import { householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { handleApiError, requireWorkoutUserId } from '@/lib/workout/api';
+import { loggedFrom } from '@/lib/food/cooked';
 import { usageStats } from '@/lib/food/log';
 import { orderPlan, suggestedServings, type PlanMeal } from '@/lib/food/recipe-match';
 import { dateParam, recipeSummary, visibleRecipes } from '@/lib/food/resolve';
@@ -52,6 +53,7 @@ export async function GET(request: Request) {
         cooked: !!e.cooked,
         // Meal prep is spread over the week, so a share of it isn't obvious.
         suggested: e.day === null ? 1 : suggestedServings(e.servings, householdSize),
+        ...(e.day !== null && loggedFrom(data, e.id) ? { logged: true } : {}),
       };
     });
 

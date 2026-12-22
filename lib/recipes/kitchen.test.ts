@@ -674,3 +674,18 @@ test('a plan for the next 7 days made midweek is on one shopping list', () => {
   assert.equal(buildShoppingList(recipes, prep, thisWeek, '2026-12-08').spills, null, 'Tuesday: prep alone stays on next week');
   assert.equal(buildShoppingList(recipes, prep, thisWeek, '2026-12-11').spills?.week, nextWeek, 'Friday: it joins');
 });
+
+test('a meal taken off the plan goes back where it was, as it was', () => {
+  const entries = [
+    { id: 'a', recipeId: 'stew', servings: 2, day: 1 },
+    { id: 'b', recipeId: 'stir-fry', servings: 3, day: 1, cooked: true },
+    { id: 'c', recipeId: 'stew', servings: 4, day: 1 },
+  ];
+  const start = normalizeKitchen({ ...emptyKitchen(), plans: { [WEEK]: entries } });
+  const back = applyAll(start, [
+    { type: 'plan-remove', week: WEEK, id: 'b' },
+    { type: 'plan-add', week: WEEK, entry: entries[1] },
+    { type: 'plan-reorder', week: WEEK, entryId: 'b', targetDay: 1, beforeEntryId: 'c' },
+  ]);
+  assert.deepEqual(back.plans[WEEK], start.plans[WEEK]);
+});

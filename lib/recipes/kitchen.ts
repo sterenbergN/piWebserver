@@ -932,6 +932,17 @@ export const madeItem = (recipe: Pick<Recipe, 'id' | 'title'>) => ({ key: madeKe
 const MAX_CHORE_NAME = 60;
 const MAX_CHORE_NOTES = 300;
 
+/** How a meal's chore looks: cooked on the day, or ahead for the week. */
+export const COOK_LOOK = { prefix: '🍳 Cook: ', emoji: '🍳', color: 2 };
+export const PREP_LOOK = { prefix: '🍱 Meal prep: ', emoji: '🍱', color: 5 };
+
+/** When a meal's chore is due: its day, or for meal prep today (kept within its week). */
+export function mealDue(week: DateKey, day: number | null, today: DateKey): DateKey {
+  if (day !== null) return addDays(week, day);
+  const end = addDays(week, 6);
+  return today < week ? week : today > end ? end : today;
+}
+
 export type KitchenChoreDraft = {
   name: string;
   emoji: string;
@@ -942,6 +953,7 @@ export type KitchenChoreDraft = {
   effort: ChoreEffort;
   assignee: string | null;
   notes: string;
+  meal?: { week: DateKey; id: string };
 };
 
 export type KitchenChorePayload = {
@@ -1019,8 +1031,6 @@ export function buildWeekKitchenChoresPayloads(
   const resolved = recipesFor(rawRecipes, kitchen);
   const byId = new Map(resolved.map((r) => [r.id, r]));
   const entries = kitchen.plans[week] || [];
-  const weekEnd = addDays(week, 6);
-  const prepDue = today < week ? week : today > weekEnd ? weekEnd : today;
   const deduped = new Map<string, KitchenChorePayload>();
 
   for (const entry of entries) {
@@ -1029,9 +1039,8 @@ export function buildWeekKitchenChoresPayloads(
     if (!recipe) continue;
 
     const isPrep = entry.day === null;
-    const due = isPrep ? prepDue : addDays(week, entry.day!);
-    const emoji = isPrep ? '🍱' : '🍳';
-    const prefix = isPrep ? '🍱 Meal prep: ' : '🍳 Cook: ';
+    const due = mealDue(week, entry.day, today);
+    const { prefix, emoji, color } = isPrep ? PREP_LOOK : COOK_LOOK;
     const name = clipChoreText(`${prefix}${recipe.title}`, MAX_CHORE_NAME);
     const dedupeKey = `${normalizeChoreName(name)}|${due}`;
     if (deduped.has(dedupeKey)) continue;
@@ -1062,13 +1071,14 @@ export function buildWeekKitchenChoresPayloads(
       chore: {
         name,
         emoji,
-        color: isPrep ? 5 : 2,
+        color,
         repeat: null,
         due,
         fromDone: false,
         effort,
         assignee: null,
         notes,
+        meal: { week, id: entry.id },
       },
       newId: newKitchenId(),
     });
@@ -1077,11 +1087,13 @@ export function buildWeekKitchenChoresPayloads(
   return [...deduped.values()];
 }
 
-/** Keep only candidate chores that do not match an existing open (!archivedOn) chore by normalized name + due date. */
-export function filterNewChores<T extends { chore: Pick<KitchenChoreDraft, 'name' | 'due'> }>(
+/** Keep only candidate chores that do not match an existing open (!archivedOn) chore: for the same meal, or by normalized name + due date. */
+export function filterNewChores<T extends { chore: Pick<KitchenChoreDraft, 'name' | 'due' | 'meal'> }>(
   candidates: readonly T[],
-  existingOpenChores: ReadonlyArray<Pick<Chore, 'name' | 'due' | 'archivedOn'>>,
+  existingOpenChores: ReadonlyArray<Pick<Chore, 'name' | 'due' | 'archivedOn' | 'meal'>>,
 ): T[] {
+  // Renamed or given another day, a meal's chore is still its chore.
+  const meals = new Set(existingOpenChores.filter((c) => !c.archivedOn).map((c) => c.meal?.id));
   const existingKeys = new Set(
     existingOpenChores
       .filter((c) => !c.archivedOn)
@@ -1091,7 +1103,7 @@ export function filterNewChores<T extends { chore: Pick<KitchenChoreDraft, 'name
   const seen = new Set<string>();
   for (const candidate of candidates) {
     const key = `${normalizeChoreName(candidate.chore.name)}|${candidate.chore.due ?? ''}`;
-    if (existingKeys.has(key) || seen.has(key)) continue;
+    if (existingKeys.has(key) || seen.has(key) || (candidate.chore.meal && meals.has(candidate.chore.meal.id))) continue;
     seen.add(key);
     result.push(candidate);
   }

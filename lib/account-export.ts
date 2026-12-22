@@ -7,7 +7,7 @@ import { readFeedback, readUserDaily } from '@/lib/daily/store';
 import { folder as privatePostsFolder } from '@/lib/journal/private-posts';
 import { householdKitchenFile, personalKitchenFile } from '@/lib/recipes/kitchen-store';
 import { RECIPE_PHOTO_PREFIX, isRecipePhotoSrc, type Recipe } from '@/lib/recipes/recipes';
-import { libraryFile as readerLibraryFile, notesFolder as readerNotesFolder, progressFile as readerProgressFile } from '@/lib/reader/store';
+import { libraryFile as readerLibraryFile, notesFolder as readerNotesFolder, progressFile as readerProgressFile, daysFile as readerDaysFile } from '@/lib/reader/store';
 import { notesFolder } from '@/lib/notes/store';
 import { golfUserFile, listRoundSummaries, roundFile } from '@/lib/golf/store';
 import { projectFilesFolder, skillsFolder } from '@/lib/skills/store';
@@ -187,6 +187,7 @@ export async function collectAccountItems(userId: string): Promise<Item[]> {
     { entry: 'study/shares.json', file: path.join(studyFolder(userId), 'shares.json') },
     { entry: 'reader/library.json', file: readerLibraryFile(userId) },
     { entry: 'reader/progress.json', file: readerProgressFile(userId) },
+    { entry: 'reader/days.json', file: readerDaysFile(userId) },
     ...readerNotes,
     ...notebooks,
     { entry: 'golf/bag-and-settings.json', file: golfUserFile(userId) },

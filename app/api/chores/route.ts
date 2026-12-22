@@ -1,10 +1,11 @@
 import { NextResponse } from 'next/server';
-import { readJson, updateJson } from '@/lib/json-store';
+import { readJson } from '@/lib/json-store';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { generateId } from '@/lib/workout/data';
 import { addDays, isDateKey } from '@/lib/habits/dates';
-import { applyChoreAction, ChoreInputError, emptyChoresData, normalizeChoresData, type ChoreAction, type ChoresData } from '@/lib/chores/chores';
+import { applyChoreAction, ChoreInputError, emptyChoresData, normalizeChoresData, type ChoreAction } from '@/lib/chores/chores';
 import { choresFile, describeHousehold, householdFor } from '@/lib/chores/households';
+import { changeChores, settleMeals } from '@/lib/chores/meal-sync';
 
 // Chores for the signed-in account's household (see lib/chores/households.ts).
 // Signed-out visitors get a 401 and keep their chores on the device.
@@ -19,6 +20,7 @@ export async function GET(request: Request) {
     const userId = await requireWorkoutUserId();
     const today = userToday(new URL(request.url).searchParams.get('today'));
     const household = await householdFor(userId);
+    await settleMeals(household, today);
     const data = normalizeChoresData(await readJson(choresFile(household.id), emptyChoresData()), today);
     return NextResponse.json({ success: true, data, household: await describeHousehold(household, userId) }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
@@ -37,8 +39,7 @@ export async function POST(request: Request) {
     if (action.type === 'done' || action.type === 'skip' || action.type === 'import') action = { ...action, by: userId };
 
     const household = await householdFor(userId);
-    const data = await updateJson<ChoresData, ChoresData>(choresFile(household.id), emptyChoresData(), (stored) => {
-      const next = normalizeChoresData(stored, today);
+    const { data, linked } = await changeChores(household, today, (next) => {
       try {
         applyChoreAction(next, action, today, generateId);
       } catch (error) {
@@ -47,10 +48,8 @@ export async function POST(request: Request) {
       }
       // Assigning to someone outside the household falls back to "anyone".
       for (const chore of next.chores) if (chore.assignee && !household.members.includes(chore.assignee)) chore.assignee = null;
-      Object.assign(stored, next);
-      return next;
     });
-    return NextResponse.json({ success: true, data });
+    return NextResponse.json({ success: true, data, ...(linked ? { linked } : {}) });
   } catch (error) {
     return handleApiError(error, 'Save chores failed');
   }

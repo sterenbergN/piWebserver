@@ -4,7 +4,8 @@ import { stationKindIndex, stationMakeModelIndex } from '@/lib/workout/equipment
 import { applyWorkoutEdit, HISTORY_FILE, isCardioHistoryItem, loadUserHistory, sanitizeWorkoutPayload } from '@/lib/workout/history';
 import { calcAverage1RM } from '@/lib/workout/analytics';
 import { getCalibrationStore, inferCalibrationsForWorkout, recalibrateAfterEdit, upsertCalibrationEntries } from '@/lib/workout/calibration';
-import { resolveWorkoutHabitDate, syncWorkoutHabitForDate } from '@/lib/workout/habit-sync';
+import { resolveWorkoutHabitDate } from '@/lib/workout/habit-sync';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { getAuthenticatedWorkoutUserId } from '@/lib/security/server-auth';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 
@@ -70,14 +71,9 @@ export async function POST(request: Request) {
         console.error('Calibration inference failed:', error);
       }
 
-      // Auto-tick any active workout-linked habit without creating a file if user doesn't track habits.
-      try {
-        const habitDate = resolveWorkoutHabitDate(payload.localDate, entry.timestamp);
-        await syncWorkoutHabitForDate(userId, habitDate);
-      } catch (error) {
-        console.error('Workout habit auto-tick failed:', error);
-      }
     }
+    // Also on a retry: the first try may have stopped before getting this far.
+    await tickLinkedHabits(userId, 'workout', resolveWorkoutHabitDate(payload.localDate, entry.timestamp));
 
     return NextResponse.json({ success: true, id: entry.id, duplicate });
   } catch (error) {

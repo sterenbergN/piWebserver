@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { CoffeeInputError, type CoffeeAction } from '@/lib/coffee/model';
+import { dayAtOffset } from '@/lib/habits/dates';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { editCoffee, loadCoffee, sweepCoffeePhotos } from '@/lib/coffee/store';
 
 // The coffee brew log for the signed-in account (.data/coffee/<user>.json). Signed out, it's a 401.
@@ -29,6 +31,11 @@ export async function POST(request: Request) {
     } catch (error) {
       if (error instanceof CoffeeInputError) throw new ApiError(400, error.message);
       throw error;
+    }
+    if (action.type === 'save-brew') {
+      const id = (action.brew as { id?: unknown } | null)?.id;
+      const brew = data.brews.find((b) => b.id === id);
+      if (brew) await tickLinkedHabits(userId, 'coffee', dayAtOffset(brew.at, body.tzOffset));
     }
     // Photos picked for a brew that was never saved.
     void sweepCoffeePhotos(userId, data).catch(() => {});

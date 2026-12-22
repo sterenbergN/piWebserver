@@ -37,6 +37,17 @@ export function localDayOf(iso: string): DateKey | null {
   return Number.isFinite(t) ? localToday(new Date(t)) : null;
 }
 
+/**
+ * The day it was at `at` for someone whose browser reports `tzOffset`
+ * (Date.getTimezoneOffset(): minutes behind UTC). Without a usable offset, the UTC day.
+ */
+export function dayAtOffset(at: string | number, tzOffset: unknown): DateKey | null {
+  const t = typeof at === 'number' ? at : Date.parse(at);
+  if (!Number.isFinite(t) || Math.abs(t) > 8e15) return null;
+  const offset = typeof tzOffset === 'number' && Math.abs(tzOffset) <= 14 * 60 ? tzOffset : 0;
+  return fromUtc(t - offset * 60_000);
+}
+
 export function addDays(key: DateKey, days: number): DateKey {
   return fromUtc(toUtc(key) + days * 86_400_000);
 }

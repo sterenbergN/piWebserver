@@ -93,6 +93,8 @@ export type LogEntry = {
   snapshot: EntrySnapshot;
   /** ISO time it was logged. */
   at: string;
+  /** The planned meal (or the one cook) this was logged from, so it's only logged once. */
+  plan?: string;
 };
 
 /** A named combination of foods ("My usual breakfast"), logged in one tap. */

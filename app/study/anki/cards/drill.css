@@ -359,3 +359,15 @@
     padding: 1.1rem 1rem;
   }
 }
+
+/* What's due to drill, on the deck list and the deck. */
+.cd-due-line { margin: 0.2rem 0 0; color: var(--muted); font-size: 0.9rem; }
+.cd-due-line strong { color: var(--accent-light); }
+.cd-drill-unsaved { color: var(--warning, var(--danger)); }
+
+/* Fingers need more room than a mouse. */
+@media (pointer: coarse) {
+  .cd-drill-controls .hb-small-btn,
+  .cd-scope-pick button,
+  .pr-list .cd-drill-link { min-height: 40px; }
+}

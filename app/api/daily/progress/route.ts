@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
 import { isDateKey } from '@/lib/habits/dates';
+import { tickLinkedHabits } from '@/lib/habits/sync';
 import { gradeQuestion, parseResponses } from '@/lib/daily/grade';
 import { XP_RULES, attemptMeta, questionStats, scoreAll, type Attempt } from '@/lib/daily/progress';
 import { clampToday, findQuestion, gradingMap, readUserDaily, updateUserDaily } from '@/lib/daily/store';
@@ -38,6 +39,7 @@ export async function POST(request: Request) {
       if (!Array.isArray(body.attempts) || body.attempts.length > 2000) throw new ApiError(400, 'Nothing to import');
       const found = new Map((await Promise.all(body.attempts.map((raw: any) => findQuestion(raw?.questionId))))
         .filter((at): at is NonNullable<typeof at> => !!at).map((at) => [at.question.id, at]));
+      const onTheDay: string[] = [];
       const added = await updateUserDaily(userId, (data) => {
         const have = new Set(data.attempts.map((a) => a.questionId));
         let count = 0;
@@ -61,11 +63,13 @@ export async function POST(request: Request) {
             meta: attemptMeta(at.question, at.core, at.boss, at.practice),
           };
           data.attempts.push(attempt);
+          if (at.core && attempt.answeredOn === attempt.date) onTheDay.push(attempt.date);
           have.add(attempt.questionId);
           count++;
         }
         return count;
       });
+      await tickLinkedHabits(userId, 'daily-question', onTheDay, { today });
       return NextResponse.json({ success: true, added });
     }
 
