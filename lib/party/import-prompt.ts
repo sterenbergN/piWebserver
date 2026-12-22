@@ -94,7 +94,7 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   },
   emojiTelephone: {
     gameType: 'emoji-telephone',
-    game: 'each player gets a secret phrase and writes it using only emoji; everyone else types what they think the phrase was and scores for the words they get right.',
+    game: 'each player gets a secret phrase and writes it using only emoji; the next player sees only the emoji and writes the phrase they think it was, the next one draws that, and so on down the line. It scores for the words of the first phrase that survive. (In its quick mode, everyone guesses one clue at a time.)',
     entry: 'a short, vivid, silly scene of 3 to 6 words that can be drawn in emoji',
     rules: [
       'Use concrete, drawable words (animals, food, jobs, places, actions), since guesses are scored word by word.',

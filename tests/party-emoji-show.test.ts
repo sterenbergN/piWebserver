@@ -22,6 +22,7 @@ const last = (t: number[]) => t[t.length - 1];
 /** Four players, every clue's phrase set to "cat in a hat", and the first clue up for guessing. */
 async function toFirstGuess() {
   const state = makeState('emoji-telephone', 4);
+  state.settings = { mode: 'quick' };
   await E.emojiTelephoneLogic.onStart(state);
   for (const clue of state.gameData.clues) clue.phrase = 'cat in a hat';
   for (const pid of state.playerOrder) await act(state, pid, { type: 'SUBMIT_EMOJIS', emojis: '🐱🎩' });

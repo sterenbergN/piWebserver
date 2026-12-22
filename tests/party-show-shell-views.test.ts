@@ -113,14 +113,14 @@ test('the final results never name the winner before the drumroll', () => {
 test('the TV tallies the vote and offers to start the leader; phones mark their own pick', () => {
   const vote = { options: ['spyfall', 'wavelength', 'bluff-clash', 'quip-clash'], tally: { spyfall: 2, wavelength: 0, 'bluff-clash': 1, 'quip-clash': 1 }, total: 4, leader: 'spyfall' };
   const tv = renderToStaticMarkup(createElement(NextGameVoteTV, { vote, current: 'quip-clash', onStart: () => {} }));
-  assert.match(tv, /Start Spyfall/);
+  assert.match(tv, /Start Out of Place/);
   assert.match(tv, /Same again: Quip Clash/);
   assert.match(tv, /class="leading"/);
   const empty = renderToStaticMarkup(createElement(NextGameVoteTV, { vote: { ...vote, leader: null, total: 0 }, current: 'quip-clash', onStart: () => {} }));
   assert.match(empty, /disabled=""[^>]*>Waiting for votes/);
   const phone = renderToStaticMarkup(createElement(NextGameVotePhone, { vote: { ...vote, myVote: 'wavelength' }, current: 'quip-clash', onVote: () => {} }));
   assert.equal((phone.match(/aria-pressed="true"/g) || []).length, 1);
-  assert.doesNotMatch(phone, /Start Spyfall/, 'only the VIP gets the start button');
+  assert.doesNotMatch(phone, /Start Out of Place/, 'only the VIP gets the start button');
 });
 
 // ─── Music ─────────────────────────────────────────────────────────────────────

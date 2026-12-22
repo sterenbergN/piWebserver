@@ -99,6 +99,8 @@ export interface GameState {
     phonesOnly?: boolean;
     /** Number of rounds configured for multi-round games like Quip Clash (1–3). */
     rounds?: number;
+    /** The way of playing picked in the lobby, for games with more than one (MODE_PICKER in catalog.ts). Cleared when the room switches game. */
+    mode?: string;
     /** A host's own study questions are in play: what the room may know about them. */
     study?: { count: number; seconds: number };
     /** Games this room has begun, so the rules moment on Start plays only the first time (see engine.ts). */

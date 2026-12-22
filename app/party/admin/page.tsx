@@ -18,7 +18,7 @@ const ALL_KEYS = Object.keys(EMPTY_LISTS) as GameKey[];
 
 const LabelMap: Record<GameKey, string> = {
   quipClash: '⚡ Quip Clash', theFaker: '🕵️ The Faker', bracketBattles: '🏆 Bracket Battles', triviaQuestions: '💀 Trivia Death',
-  herdMentality: '🐄 Herd Mentality', emojiTelephone: '🔗 Emoji Telephone', spyfallLocations: '🕵️‍♀️ Spyfall Locations',
+  herdMentality: '🐄 Herd Mentality', emojiTelephone: '🔗 Emoji Telephone', spyfallLocations: '🕵️‍♀️ Out of Place locations',
   wavelengthSpectrums: '📡 Wavelength Spectrums', bluffFacts: '🤥 Bluff Clash Facts', clueCrewWords: '🧩 Clue Crew Words',
 };
 const ColorMap: Record<GameKey, string> = {

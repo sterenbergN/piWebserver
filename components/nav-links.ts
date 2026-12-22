@@ -57,7 +57,7 @@ const PARTY_GAMES: NavItem[] = ([
   ['debate-duel', 'Debate Duel', '🎤', 'Argue hot takes out loud, then switch a word'],
   ['emoji-telephone', 'Emoji Telephone', '🔗', 'Watch the chain derail'],
   ['the-faker', 'The Faker', '🕵️', 'Vote out whoever’s faking'],
-  ['spyfall', 'Spyfall', '🕵️‍♀️', 'One spy doesn’t know the location'],
+  ['spyfall', 'Out of Place', '🕵️‍♀️', 'One spy doesn’t know the place'],
   ['bluff-clash', 'Bluff Clash', '🤥', 'Write fakes and fool your friends'],
   ['trivia-death', 'Trivia Death', '💀', 'Answer right or become a ghost'],
   ['wavelength', 'Wavelength', '📡', 'One clue, dial in the bullseye'],

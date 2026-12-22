@@ -119,14 +119,14 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
   },
   'spyfall': {
     id: 'spyfall',
-    name: 'Spyfall',
+    name: 'Out of Place',
     emoji: '🕵️‍♀️',
-    tagline: 'Ask questions to unmask the Spy',
+    tagline: 'Everyone knows the place. Someone’s bluffing.',
     players: '3–12 Players',
     rounds: '3 Rounds',
-    goal: 'Detectives unmask The Spy; The Spy figures out the secret location.',
+    goal: 'Detectives unmask The Spy; The Spy figures out the secret place.',
     steps: [
-      'Press and hold your phone to peek: everyone sees the secret place and a role, except The Spy. Ask anyone a question out loud ("Is it loud here?"); whoever answers asks next. 8 minutes a round.',
+      'Press and hold your phone to peek: everyone sees the secret place and a role, except The Spy. The TV shows who’s asking. Ask anyone a question out loud ("Is it loud here?") and tap their name on your phone; they answer, then ask next. You can’t ask straight back. 8 minutes a round.',
       'After the first minute, anyone can ☝️ accuse a player by name, once per round. The clock stops; everyone but the accused votes. It passes only if everyone agrees (all but one with 7+ players). If it fails, the clock carries on.',
       'When time runs out, everyone takes a turn accusing until one passes. The Spy can open 📍 Places and guess the place any time except during a vote.',
     ],
@@ -228,19 +228,20 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '🔗',
     tagline: 'Pass the phrase using ONLY emojis',
     players: '3–12 Players',
-    rounds: 'One clue per player',
-    goal: 'Write emoji clues people can crack, and crack everyone else’s.',
+    rounds: '6–12 minutes',
+    goal: 'Get phrases through a chain of emojis, or make the room laugh when they don’t.',
     steps: [
-      'Step 1: Turn your secret phrase into emojis only (no letters or numbers!).',
-      'Step 2: Each clue goes up on the TV, and everyone else types what they think the phrase is.',
-      'Step 3: The guesses are revealed worst to best, then the phrase, with points for the closest.',
+      'Turn your secret phrase into emojis (no letters or numbers). The next player sees only the emojis and writes the phrase they think it was; the next turns that into emojis, and so on, 4 to 6 steps. Every chain moves at once, and you never get the same one twice.',
+      'The TV plays the chains back step by step, start against end (up to 6 in full; in a big room the others go on one quick list). After each one, vote for its funniest step (not your own).',
+      'With 3 players, or if you pick ⚡ Quick decode in the settings: each clue goes up on the TV and everyone else guesses it.',
     ],
     scoring: [
-      '+1,000 pts for the phrase (small typos and word forms are fine), up to +600 for part of it; wrong extra words cost points',
-      '+250 pts to a clue’s author for each player who gets at least half of it',
-      '+200 pts for writing your clue',
+      '+250 pts for every vote your step gets',
+      'Up to +500 pts to everyone who wrote in a chain, for how much of the first phrase is in the last one',
+      'If someone runs out of time, the house draws for them or the last phrase passes on. A step you didn’t write earns you nothing',
+      'Quick decode: +200 for your clue, +1,000 for a whole phrase (up to +600 for part of it), up to +200 more for being fast, and +250 to the author for each player who gets half or more',
     ],
-    tip: 'Use the quick-pick emoji palette or your phone’s emoji keyboard to build visual stories.',
+    tip: 'Tap 🔍 on the emoji keyboard and type a word, like “wedding”, to find the right emoji fast.',
   },
   'debate-duel': {
     id: 'debate-duel',
@@ -349,9 +350,9 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
     { big: 'Then find the real truth among the lies', small: '+750 for spotting it.' },
   ],
   'emoji-telephone': [
-    { big: 'Turn your secret phrase into emojis', small: 'No letters, no numbers. Just emojis.' },
-    { big: 'Guess everyone else’s emoji clue', small: 'Each clue goes up on the TV in turn.' },
-    { big: 'Points for close guesses and clues people crack', small: 'Make your clue solvable!' },
+    { big: 'Turn a secret phrase into emojis', small: 'No letters, no numbers. Just emojis.' },
+    { big: 'The next player guesses it. The next draws that.', small: 'Everyone’s chain moves at once.' },
+    { big: 'Then watch every chain fall apart on the TV', small: 'Vote for the funniest step. Surviving chains score.' },
   ],
   'debate-duel': [
     { big: 'Write a goofy hot take', small: 'Like: socks should come in packs of three.' },
@@ -363,4 +364,15 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
     { big: 'Hold drift round corners for a boost', small: 'Blue, then orange, then purple sparks.' },
     { big: 'Grab boxes and tap item', small: 'First across the line wins.' },
   ],
+};
+
+/** Rules cards for a game's other modes (MODE_PICKER in catalog.ts); RULE_CARDS has the usual one's. */
+export const MODE_RULE_CARDS: Partial<Record<GameType, Record<string, [RuleCard, RuleCard, RuleCard]>>> = {
+  'emoji-telephone': {
+    quick: [
+      { big: 'Turn your secret phrase into emojis', small: 'No letters, no numbers. Just emojis.' },
+      { big: 'Guess everyone else’s emoji clue', small: 'Each clue goes up on the TV in turn.' },
+      { big: 'Close guesses score, and fast ones a bit more', small: 'So does a clue people crack. Make it solvable!' },
+    ],
+  },
 };

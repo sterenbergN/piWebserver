@@ -4,8 +4,9 @@ import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
 import { getGameContent, markSeen, seenBefore, type SpyfallLocation } from '../prompts';
 
-// Spyfall: everyone knows the secret place and has a role there, except the Spy.
-// Players question each other out loud. Anyone may accuse someone by name, once per round;
+// Out of Place (its id is still "spyfall"): everyone knows the secret place and has a role there,
+// except the Spy. Players question each other out loud; whoever asks taps who they're asking, so
+// the TV can show the trail and who's up next. Anyone may accuse someone by name, once per round;
 // it passes only if (nearly) everyone else agrees. A caught Spy gets one last guess at the
 // place. When the clock runs out, everyone takes a turn accusing until one passes.
 
@@ -22,8 +23,10 @@ export const LAST_CHANCE_TIME = 15;
 const RESULTS_TIME = 14;
 /** From this many players an accusation passes with one dissenter (one stubborn friend can't save the Spy). */
 export const LENIENT_FROM_PLAYERS = 7;
-/** Locations in play for one game (drawn from the chosen packs); 16 fit the TV and phone grids. */
-const LOCATIONS_PER_GAME = 16;
+/** Places on the board for one game, if the chosen packs have that many: a bigger board makes the Spy work harder. 24 fit the TV. */
+export const LOCATIONS_PER_GAME = 24;
+/** Questions the TV's trail shows. */
+export const TRAIL_SHOWN = 8;
 /** The room's memory of secret locations (the board itself is remembered as spyfallLocations). */
 const SECRET_LIST = 'spyfallSecret';
 
@@ -53,6 +56,9 @@ const SAMPLE_QUESTIONS = [
 
 type Accusation = { accuserId: string; accusedId: string; votes: Record<string, boolean>; final: boolean };
 
+/** One question: who asked whom. */
+type Question = { from: string; to: string };
+
 const inGame = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
 const placeList = (state: GameState) => (state.gameData.locations as SpyfallLocation[]).map((l) => ({ name: l.name, emoji: l.emoji }));
 
@@ -77,6 +83,26 @@ export const spyfallLogic = {
   processAction: async (state: GameState, playerId: string, action: any) => {
     const g = state.gameData;
     switch (action.type) {
+      // One tap per question: the asker says who they're asking, and that player asks next. The
+      // clock never waits for it, so a forgotten tap costs nothing but the trail.
+      case 'SUBMIT_QUESTION': {
+        if (state.phase !== 'DISCUSSION' || !inGame(state).includes(playerId)) return;
+        const askedId = String(action.askedId || '');
+        const last = questionsOf(state).at(-1);
+        if (playerId === g.askerId) ask(state, askedId);
+        // Tapped the wrong name: whoever asked last can change it until the next question.
+        else if (last && playerId === last.from && last.to === g.askerId && action.change === true) changeQuestion(state, askedId);
+        // The asker's phone has dropped off: whoever they asked out loud can say so.
+        else if (askedId === playerId && state.players[g.askerId]?.connected === false) ask(state, askedId);
+        break;
+      }
+
+      // The TV or the VIP passes the question on for someone whose phone is asleep.
+      case 'PASS_QUESTION':
+        if (state.phase !== 'DISCUSSION' || playerId !== state.hostId) return;
+        ask(state, String(action.askedId || ''));
+        break;
+
       case 'SUBMIT_ACCUSATION': {
         const accusedId = String(action.accusedId || '');
         if (!inGame(state).includes(playerId) || !inGame(state).includes(accusedId) || accusedId === playerId) return;
@@ -154,13 +180,16 @@ export const spyfallLogic = {
   onPlayerLeft: (state: GameState, playerId: string) => {
     const g = state.gameData;
     if (!['DISCUSSION', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE'].includes(state.phase)) return;
+    if (playerId === g.askerId) g.askerId = nextUnasked(state);
     if (playerId === g.spyId) {
       // Already caught: the detectives keep their win. Otherwise there's no round left to play.
       if (state.phase === 'SPY_LAST_CHANCE') resolveSpyfallRound(state, 'SPY_CAUGHT');
       else resolveSpyfallRound(state, 'SPY_FLED');
       return;
     }
-    if (state.phase === 'ACCUSATION') {
+    if (state.phase === 'DISCUSSION') {
+      state.hostData = { ...state.hostData, ...questionView(state) };
+    } else if (state.phase === 'ACCUSATION') {
       const acc: Accusation = g.accusation;
       if (playerId === acc.accusedId) {
         // Nobody left to convict: back to where the accusation came from.
@@ -174,6 +203,74 @@ export const spyfallLogic = {
     }
   },
 };
+
+// ─── The question trail ────────────────────────────────────────────────────────
+
+/** Who the asker may ask: anyone but whoever just asked them (unless that leaves only one choice). */
+function askable(state: GameState, askerId: string, askedBy: string | undefined): string[] {
+  const others = inGame(state).filter((pid) => pid !== askerId);
+  return others.length > 2 ? others.filter((pid) => pid !== askedBy) : others;
+}
+
+/** Who asked the current asker, if that was the last question. */
+function askedBy(state: GameState): string | undefined {
+  const g = state.gameData;
+  const last = questionsOf(state).at(-1);
+  return last?.to === g.askerId ? last?.from : undefined;
+}
+
+function ask(state: GameState, askedId: string) {
+  const g = state.gameData;
+  if (!askable(state, g.askerId, askedBy(state)).includes(askedId)) return;
+  g.questions.push({ from: g.askerId, to: askedId });
+  bumpStat(state, 'asked', askedId);
+  g.askerId = askedId;
+  state.hostData = { ...state.hostData, ...questionView(state) };
+}
+
+function changeQuestion(state: GameState, askedId: string) {
+  const g = state.gameData;
+  const wrong: Question = g.questions[g.questions.length - 1];
+  const before: Question | undefined = g.questions[g.questions.length - 2];
+  if (askedId === wrong.to || !askable(state, wrong.from, before?.to === wrong.from ? before.from : undefined).includes(askedId)) return;
+  bumpStat(state, 'asked', wrong.to, -1);
+  g.questions.pop();
+  g.askerId = wrong.from;
+  ask(state, askedId);
+}
+
+/** The round's questions so far (a room saved before there was a trail has none). */
+const questionsOf = (state: GameState): Question[] => (state.gameData.questions ||= []);
+
+/** Who takes over when the asker leaves: someone not asked yet, if there is anyone. */
+function nextUnasked(state: GameState): string {
+  const here = inGame(state);
+  const asked = new Set(questionsOf(state).map((q) => q.to));
+  return here.find((pid) => !asked.has(pid)) || here[0] || '';
+}
+
+/**
+ * The trail as everyone sees it. All of it is public (it happens out loud), and none of it
+ * depends on who the Spy is.
+ */
+function questionView(state: GameState) {
+  const g = state.gameData;
+  const questions = questionsOf(state);
+  const asked = new Set(questions.map((q) => q.to));
+  const last = questions[questions.length - 1];
+  return {
+    askerId: g.askerId,
+    /** Who the asker can tap. */
+    askable: askable(state, g.askerId, askedBy(state)),
+    trail: questions.slice(-TRAIL_SHOWN),
+    questionCount: questions.length,
+    notAsked: inGame(state).filter((pid) => !asked.has(pid)),
+    /** Who the last asker can switch to, if they tapped the wrong name. */
+    changeable: last && last.to === g.askerId
+      ? askable(state, last.from, questions[questions.length - 2]?.to === last.from ? questions[questions.length - 2].from : undefined).filter((pid) => pid !== last.to)
+      : [],
+  };
+}
 
 function peg(state: GameState, pid: string) {
   const list: string[] = (state.gameData.pegged ||= []);
@@ -199,6 +296,7 @@ function startSpyfallRound(state: GameState) {
   g.accusation = null;
   g.pegged = [];
   g.lastAccusation = null;
+  g.questions = [] as Question[];
 
   const locations: SpyfallLocation[] = g.locations;
   const available = locations.filter((l) => !g.usedLocations.includes(l.name));
@@ -234,6 +332,7 @@ function startSpyfallRound(state: GameState) {
   g.accuseOpensAt = now + ACCUSE_LOCK_SECONDS * 1000;
   g.discussionEndsAt = now + DISCUSSION_TIME * 1000;
   g.firstAsker = activeOrder[Math.floor(Math.random() * activeOrder.length)];
+  g.askerId = g.firstAsker;
   g.samplePrompt = SAMPLE_QUESTIONS[Math.floor(Math.random() * SAMPLE_QUESTIONS.length)];
 
   for (const pid of state.playerOrder) {
@@ -258,9 +357,9 @@ function showDiscussion(state: GameState) {
     round: g.round,
     totalRounds: g.totalRounds,
     message: 'Interrogate Each Other!',
-    subMessage: `${state.players[g.firstAsker]?.name || 'Someone'} asks anyone a question about the place, e.g. "${g.samplePrompt}" Whoever answers asks the next one. Everyone knows the place except The Spy.`,
-    firstAskerName: state.players[g.firstAsker]?.name,
+    subMessage: 'Ask anyone a question about the place, out loud. Whoever answers asks the next one.',
     samplePrompt: g.samplePrompt,
+    ...questionView(state),
     locations: placeList(state),
     accusers: g.accusers,
     accuseOpensAt: g.accuseOpensAt,

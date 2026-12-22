@@ -61,7 +61,8 @@ export function isPlayerDone(state: GameState, pid: string): boolean {
       if (state.phase === 'VOTING') return Boolean(pd?.voted || state.gameData?.votes?.[pid]);
       return true;
     case 'emoji-telephone':
-      if (state.phase === 'TRANSLATE' || state.phase === 'GUESS') return Boolean(pd?.submitted);
+      if (['TRANSLATE', 'GUESS', 'CHAIN_DRAW', 'CHAIN_READ'].includes(state.phase)) return Boolean(pd?.submitted);
+      if (state.phase === 'CHAIN_VOTE') return !pd?.canVote || Boolean(pd?.voted);
       return true;
     case 'debate-duel':
       if (state.phase === 'TOPIC') return Boolean(pd?.topic);

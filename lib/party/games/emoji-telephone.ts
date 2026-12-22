@@ -2,16 +2,23 @@ import { GameState } from '../types';
 import { waitingFor } from '../presence';
 import { bumpStat } from '../awards';
 import { drawGameContent } from '../prompts';
+import { gameMode } from '../catalog';
+import { chainAction, chainPlayerLeft, startChains } from './emoji-chain';
+import { guessCloseness, sanitizeEmojiClue } from './emoji-text';
 import { emojiTimeline, revealSeconds } from './reveal-timing';
 
-// Emoji Telephone: everyone turns a secret phrase into emojis, then the clues go up on the TV one at
-// a time and everyone else races to decode each one. Close guesses score, and so does a clue that
-// people crack. (It used to be one clue, one guesser and a vote: too short, and most people watched.)
+export { guessCloseness, sanitizeEmojiClue };
+export { stemWord } from '../emoji-words';
+
+// Emoji Telephone has two modes, picked in the lobby (MODE_PICKER in catalog.ts):
+// - Chain (4+ players, the usual one): phrase → emojis → guess → emojis…, then the chains play
+//   back on the TV. See emoji-chain.ts.
+// - Quick decode (and always with 3 players), below: everyone turns a secret phrase into emojis,
+//   then the clues go up on the TV one at a time and everyone else races to decode each one.
+//   Close guesses score (early ones a little more), and so does a clue that people crack.
 
 const TRANSLATE_TIME = 60;
 const GUESS_TIME = 40;
-
-const MAX_CLUE_GRAPHEMES = 20;
 
 /** For a clue submitted. */
 export const CLUE_POINTS = 200;
@@ -23,113 +30,34 @@ export const CRACKED_POINTS = 250;
 /** How much of the phrase counts as cracking the clue. */
 const CRACKED_AT = 0.5;
 
-/** A grapheme that is an emoji (or flag, or keycap like 1️⃣), kept whole. */
-const PICTOGRAPHIC = /\p{Extended_Pictographic}|\p{Regional_Indicator}|⃣/u;
-/** Letters and digits in any script (full-width, maths bold, Cyrillic, kana, accented) and their marks. */
-const LETTERS_AND_NUMBERS = /[\p{L}\p{N}\p{M}]/gu;
-
-/** Keep only emoji and symbols: no letters or numbers in any script, and never half an emoji. */
-export function sanitizeEmojiClue(input: string): string {
-  const graphemes = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(input), (g) => g.segment);
-  const stripped = graphemes
-    .map((g) => (PICTOGRAPHIC.test(g) ? g : g.replace(LETTERS_AND_NUMBERS, '')))
-    .join('')
-    .replace(/\s+/g, ' ')
-    .trim();
-  // Cap by grapheme so a multi-codepoint emoji (flags, skin tones, ZWJ) is never cut in half.
-  const kept = Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(stripped), (g) => g.segment);
-  return kept.slice(0, MAX_CLUE_GRAPHEMES).join('').trim();
-}
-
-const STOP_WORDS = new Set([
-  'a', 'an', 'the', 'of', 'to', 'in', 'on', 'at', 'and', 'or', 'for', 'with', 'is', 'are', 'was', 'were',
-  'my', 'your', 'his', 'her', 'their', 'our', 'it', 'its', 'be', 'by', 'from', 'up', 'as', 'into', 'who', 'that', 'this',
-]);
-
-/** Words of a phrase: accents and apostrophes dropped, digits split from letters ("3am" is "3 am"). */
-const tokensOf = (text: string) => text
-  .normalize('NFKD').replace(/\p{M}/gu, '')
-  .toLowerCase().replace(/[’']/g, '')
-  .replace(/(\d)([a-z])/g, '$1 $2').replace(/([a-z])(\d)/g, '$1 $2')
-  .split(/[^a-z0-9]+/)
-  .filter(Boolean);
-
-const undouble = (w: string) => (/([b-df-hj-km-np-rtv-y])\1$/.test(w) ? w.slice(0, -1) : w);
-
-/** A rough stem, so word forms match: runs/running → run, liked/liking/like → lik, parties → party. */
-export function stemWord(word: string): string {
-  if (word.length <= 3 || /^\d+$/.test(word)) return word;
-  let w = word;
-  if (w.endsWith('ies') && w.length > 4) w = `${w.slice(0, -3)}y`;
-  else if (w.endsWith('ing') && w.length >= 6) w = undouble(w.slice(0, -3));
-  else if (w.endsWith('eed')) { /* speed, need: not a past tense */ }
-  else if (w.endsWith('ed') && w.length >= 5) w = undouble(w.slice(0, -2));
-  else if (/(ss|x|z|ch|sh)es$/.test(w)) w = w.slice(0, -2);
-  else if (w.endsWith('s') && !/(ss|us|is)$/.test(w)) w = w.slice(0, -1);
-  if (w.length > 3 && w.endsWith('e')) w = w.slice(0, -1);
-  return w;
-}
-
-/** Whether two strings are at most one edit apart (insert, delete, swap a letter, or swap two neighbours). */
-function oneEditApart(a: string, b: string): boolean {
-  if (a === b) return true;
-  if (Math.abs(a.length - b.length) > 1) return false;
-  if (a.length === b.length) {
-    const diff: number[] = [];
-    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) diff.push(i);
-    if (diff.length === 1) return true;
-    return diff.length === 2 && diff[1] === diff[0] + 1 && a[diff[0]] === b[diff[1]] && a[diff[1]] === b[diff[0]];
-  }
-  const [short, long] = a.length < b.length ? [a, b] : [b, a];
-  let i = 0;
-  while (i < short.length && short[i] === long[i]) i++;
-  return short.slice(i) === long.slice(i + 1);
-}
-
-type Word = { raw: string; stem: string };
-const contentWords = (text: string): { all: Word[]; key: Word[] } => {
-  const all = tokensOf(text).map((raw) => ({ raw, stem: stemWord(raw) }));
-  const key = all.filter((w) => !STOP_WORDS.has(w.raw));
-  return { all, key: key.length ? key : all };
-};
-
-/** The same word, another form of it, or (for words of 5+ letters) one typo away. */
-const sameWord = (a: Word, b: Word) => a.stem === b.stem
-  || (a.raw.length >= 5 && b.raw.length >= 5 && (oneEditApart(a.stem, b.stem) || oneEditApart(a.raw, b.raw)));
-
-/**
- * How close a guess is to the phrase, 0 to 1: the F1 score of their words (small words aside),
- * so leaving words out (recall) and adding wrong ones (precision) both cost.
- */
-export function guessCloseness(guess: string, phrase: string): number {
-  const target = contentWords(phrase);
-  const said = contentWords(guess);
-  if (!target.key.length || !said.key.length) return 0;
-  if (said.all.map((w) => w.raw).join(' ') === target.all.map((w) => w.raw).join(' ')) return 1;
-  // Pair each guessed word with a phrase word at most once: exact forms first, then typos.
-  const free = target.key.map(() => true);
-  let matched = 0;
-  const unmatched: Word[] = [];
-  for (const w of said.key) {
-    const i = target.key.findIndex((t, k) => free[k] && t.stem === w.stem);
-    if (i >= 0) { free[i] = false; matched++; } else unmatched.push(w);
-  }
-  for (const w of unmatched) {
-    const i = target.key.findIndex((t, k) => free[k] && sameWord(t, w));
-    if (i >= 0) { free[i] = false; matched++; }
-  }
-  if (!matched) return 0;
-  const precision = matched / said.key.length;
-  const recall = matched / target.key.length;
-  return (2 * precision * recall) / (precision + recall);
-}
-
 export function guessPoints(closeness: number): number {
   if (closeness >= 1) return EXACT_POINTS;
   return Math.round((closeness * PARTIAL_MAX) / 50) * 50;
 }
 
-type Clue = { id: number; phrase: string; authorId: string; emojis: string; guesses: Record<string, string> };
+/** The most a fast guess adds: for the whole phrase, and for a good part of it. */
+export const SPEED_BONUS = { exact: 200, partial: 40 };
+/** The full bonus until this long after the clue goes up (you have to read it first); it shrinks to nothing at the end. */
+const SPEED_GRACE_MS = 4000;
+
+/**
+ * The extra for a good guess (half the phrase or more) sent early. Partial guesses score in steps
+ * of 50 and earn at most 40 here, so being quick never beats being closer.
+ */
+export function speedBonus(closeness: number, tookMs: number): number {
+  if (closeness < CRACKED_AT) return 0;
+  const left = 1 - Math.max(0, tookMs - SPEED_GRACE_MS) / (GUESS_TIME * 1000 - SPEED_GRACE_MS);
+  return Math.round((Math.max(0, Math.min(1, left)) * (closeness >= 1 ? SPEED_BONUS.exact : SPEED_BONUS.partial)) / 10) * 10;
+}
+
+/** Three players' clues are over in two minutes, so they get three each. */
+const quickSets = (players: number) => (players <= 3 ? 3 : 1);
+
+type Clue = {
+  id: number; phrase: string; authorId: string; emojis: string; guesses: Record<string, string>;
+  /** How long each guess took, in ms. */
+  took?: Record<string, number>;
+};
 
 const seatedIds = (state: GameState) => state.playerOrder.filter((pid) => state.players[pid] && !state.players[pid].left);
 const nameOf = (state: GameState, pid: string) => state.players[pid]?.name || '?';
@@ -138,26 +66,21 @@ export const emojiTelephoneLogic = {
   onStart: async (state: GameState) => {
     if (state.playerOrder.length < 3) return;
     const players = seatedIds(state);
-    const phrases = await drawGameContent('emojiTelephone', players.length, state.settings?.packs, state);
-    const clues: Clue[] = players.map((pid, i) => ({ id: i, phrase: phrases[i % phrases.length], authorId: pid, emojis: '', guesses: {} }));
-
-    state.gameData = { ...state.gameData, clues, order: [] as number[], at: 0 };
-    state.phase = 'TRANSLATE';
-    state.hostData = {
-      message: 'Step 1: Turn your phrase into emojis!',
-      subMessage: 'Everyone has a secret phrase. Describe it with emojis only; then everyone else tries to decode it.',
-      timerStart: Date.now(),
-      timerDuration: TRANSLATE_TIME,
-      autoAdvanceAt: Date.now() + TRANSLATE_TIME * 1000,
-      autoAdvanceAction: 'FORCE_GUESS_PHASE',
-    };
-    for (const pid of state.playerOrder) {
-      const clue = clues.find((c) => c.authorId === pid);
-      state.playerData[pid] = clue ? { phase: 'TRANSLATE', prompt: clue.phrase, submitted: null } : { phase: 'TRANSLATE', watching: true, submitted: true };
+    if (gameMode(state.gameType, state.settings?.mode, players.length) === 'chain') {
+      await startChains(state);
+      return;
     }
+    const sets = quickSets(players.length);
+    const phrases = await drawGameContent('emojiTelephone', players.length * sets, state.settings?.packs, state);
+    state.gameData = { ...state.gameData, mode: 'quick', set: 0, sets, phrases, used: 0 };
+    startTranslating(state);
   },
 
   processAction: async (state: GameState, playerId: string, action: any) => {
+    if (state.gameData?.mode === 'chain') {
+      await chainAction(state, playerId, action);
+      return;
+    }
     switch (action.type) {
       case 'SUBMIT_EMOJIS': {
         if (state.phase !== 'TRANSLATE') return;
@@ -185,6 +108,8 @@ export const emojiTelephoneLogic = {
         const clue = currentClue(state);
         if (!guess || !clue || clue.authorId === playerId || !state.players[playerId] || clue.guesses[playerId]) return;
         clue.guesses[playerId] = guess;
+        // The clock's start moves with a pause, so time spent paused doesn't count.
+        (clue.took ||= {})[playerId] = Date.now() - state.hostData.timerStart;
         state.playerData[playerId] = { ...state.playerData[playerId], submitted: guess };
         if (waitingFor(state, guessersFor(state, clue)).every((pid) => clue.guesses[pid])) revealClue(state);
         break;
@@ -210,7 +135,11 @@ export const emojiTelephoneLogic = {
    * Stop waiting on someone who left. A clue they already sent still goes up and gets guessed
    * (startGuessing skips clues nobody wrote).
    */
-  onPlayerLeft: (state: GameState, _playerId: string) => {
+  onPlayerLeft: async (state: GameState, _playerId: string) => {
+    if (state.gameData?.mode === 'chain') {
+      await chainPlayerLeft(state);
+      return;
+    }
     if (!state.gameData?.clues) return;
     if (state.phase === 'TRANSLATE' && allCluesIn(state)) startGuessing(state);
     else if (state.phase === 'GUESS') {
@@ -224,6 +153,32 @@ function allCluesIn(state: GameState) {
   const clues = state.gameData.clues as Clue[];
   const authors = seatedIds(state).filter((pid) => clues.some((c) => c.authorId === pid));
   return waitingFor(state, authors).every((pid) => clues.find((c) => c.authorId === pid)?.emojis);
+}
+
+/** Everyone gets a phrase to turn into emojis. */
+function startTranslating(state: GameState) {
+  const g = state.gameData;
+  const players = seatedIds(state);
+  const phrases: string[] = g.phrases;
+  const from: number = g.used;
+  g.used += players.length;
+  g.set++;
+  const clues: Clue[] = players.map((pid, i) => ({ id: i, phrase: phrases[(from + i) % phrases.length], authorId: pid, emojis: '', guesses: {} }));
+  state.gameData = { ...g, clues, order: [] as number[], at: 0 };
+  state.phase = 'TRANSLATE';
+  state.hostData = {
+    message: 'Step 1: Turn your phrase into emojis!',
+    subMessage: 'Everyone has a secret phrase. Describe it with emojis only; then everyone else tries to decode it.',
+    ...(g.sets > 1 ? { round: g.set, totalRounds: g.sets } : {}),
+    timerStart: Date.now(),
+    timerDuration: TRANSLATE_TIME,
+    autoAdvanceAt: Date.now() + TRANSLATE_TIME * 1000,
+    autoAdvanceAction: 'FORCE_GUESS_PHASE',
+  };
+  for (const pid of state.playerOrder) {
+    const clue = clues.find((c) => c.authorId === pid);
+    state.playerData[pid] = clue ? { phase: 'TRANSLATE', prompt: clue.phrase, submitted: null } : { phase: 'TRANSLATE', watching: true, submitted: true };
+  }
 }
 
 const currentClue = (state: GameState): Clue | undefined => state.gameData.clues[state.gameData.order[state.gameData.at]];
@@ -283,12 +238,13 @@ function revealClue(state: GameState) {
     .map(([pid, guess]) => {
       const closeness = guessCloseness(guess, clue.phrase);
       const points = guessPoints(closeness);
-      state.players[pid].score += points;
+      const bonus = speedBonus(closeness, clue.took?.[pid] ?? Infinity);
+      state.players[pid].score += points + bonus;
       if (closeness >= 1) bumpStat(state, 'exact', pid);
       if (closeness >= CRACKED_AT) cracked++;
-      return { playerId: pid, name: nameOf(state, pid), guess, points, exact: closeness >= 1 };
+      return { playerId: pid, name: nameOf(state, pid), guess, points, bonus, exact: closeness >= 1 };
     })
-    .sort((a, b) => b.points - a.points);
+    .sort((a, b) => b.points - a.points || b.bonus - a.bonus);
   const authorPoints = cracked * CRACKED_POINTS;
   if (state.players[clue.authorId]) state.players[clue.authorId].score += authorPoints;
   if (cracked) bumpStat(state, 'cracked', clue.authorId, cracked);
@@ -318,7 +274,8 @@ function revealClue(state: GameState) {
       round: number,
       totalRounds: total,
       reveal,
-      myPoints: pid === clue.authorId ? authorPoints : mine?.points ?? 0,
+      myPoints: pid === clue.authorId ? authorPoints : (mine ? mine.points + mine.bonus : 0),
+      myBonus: mine?.bonus ?? 0,
       myGuess: mine?.guess ?? null,
       myExact: Boolean(mine?.exact),
       // Where your guess ranked, best first (1 = closest).
@@ -328,7 +285,9 @@ function revealClue(state: GameState) {
   }
 }
 
+/** Another set if this room has one coming, or the end. */
 function finish(state: GameState) {
+  if (state.gameData.set < state.gameData.sets) { startTranslating(state); return; }
   state.phase = 'FINAL_RESULTS';
   state.hostData = { message: 'Lost in Translation!' };
   for (const pid of state.playerOrder) state.playerData[pid] = { phase: 'FINAL_RESULTS' };

@@ -96,6 +96,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
     'TIEBREAKER', 'RACING', 'TASK_DELIVERY', 'DISCUSSION', 'CLUE_GIVING',
     'DIALING', 'BLUFFING', 'TRANSLATE', 'GUESS', 'TRACK_VOTE', 'HEAT_SETUP', 'TOPIC', 'SWITCH', 'VERDICT',
     'CLUE', 'GUESSING', 'SWITCH_VOTE', 'ACCUSATION', 'ACCUSE_TURN', 'SPY_LAST_CHANCE',
+    'CHAIN_DRAW', 'CHAIN_READ', 'CHAIN_VOTE',
   ];
   useTurnBuzz(
     state ? `${state.phase}|${state.data?.phase}|${state.data?.prompt || state.data?.question || state.data?.clue || ''}|${state.data?.isOnFloor ? 'floor' : ''}` : null,
@@ -326,7 +327,7 @@ export default function PlayerPage({ params }: { params: Promise<{ roomCode: str
         {state.gameType === 'ready-set-bet' && <ReadySetBetPhone pd={pd} hd={hd} sendAction={sendAction} players={state.players} meId={me.id} />}
 
         {/* ===== SPYFALL ===== */}
-        {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}
+        {state.gameType === 'spyfall' && <SpyfallPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} sendHostAction={isVip ? sendHostAction : undefined} />}
 
         {/* ===== HERD MENTALITY ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityPhone state={state} pd={pd} hd={hd} me={me} sendAction={sendAction} />}

@@ -13,7 +13,7 @@ import { GAME_TITLES, SoundBar } from './HostShow';
 import type { SoundPrefs } from './audio';
 import { ShareInviteButton } from './PhoneExtras';
 import { GameSwitcher } from './GamePicker';
-import { GAME_INFO, ROUND_PICKER, gamePlayersLabel } from '@/lib/party/catalog';
+import { GAME_INFO, MODE_PICKER, ROUND_PICKER, gameMode, gamePlayersLabel } from '@/lib/party/catalog';
 import { BOT_LEVELS, SPEED_CLASS_META, defaultKartLaps, speedClassLabel } from '@/lib/party/kart-shared';
 import { GAME_GUIDES } from '@/lib/party/guides';
 import type { GameType } from '@/lib/party/types';
@@ -211,6 +211,8 @@ function SettingsDrawer({
     if (next.length) sendAction({ type: 'SET_PACKS', packs: next });
   };
   const seated: Player[] = state.playerOrder.map((pid: string) => state.players[pid]).filter((p: Player | undefined) => p && !p.left);
+  // An empty room shows the mode a full one would get.
+  const mode = gameMode(gameType, state.settings?.mode, seated.length || 99);
   const study = state.settings?.study && gameType === 'trivia-death';
   const hasScores = seated.some((p) => p.score > 0);
 
@@ -235,6 +237,19 @@ function SettingsDrawer({
                 <button key={r} type="button" className="party-chip tv-chip-lg" aria-pressed={activeRounds === r} onClick={() => sendAction({ type: 'SET_QUIP_ROUNDS', rounds: r })}>{r}</button>
               ))}
             </div>
+          </section>
+        )}
+
+        {MODE_PICKER[gameType] && (
+          <section className="tv-drawer-section">
+            <h3>🔀 How to play it</h3>
+            <div className="tv-chips">
+              {MODE_PICKER[gameType].map((m) => (
+                <button key={m.id} type="button" className="party-chip tv-chip-lg" aria-pressed={mode === m.id} disabled={seated.length < (m.minPlayers ?? 0) && seated.length > 0}
+                  onClick={() => sendAction({ type: 'SET_GAME_MODE', mode: m.id })}>{m.label}</button>
+              ))}
+            </div>
+            <p>{MODE_PICKER[gameType].find((m) => m.id === mode)?.hint}</p>
           </section>
         )}
 
@@ -358,6 +373,9 @@ export default function TvLobby({
   const picker = ROUND_PICKER[gameType];
   const rounds = picker ? (state.settings?.rounds ?? state.gameData?.targetRounds ?? picker.fallback) : null;
 
+  const modeId = gameMode(gameType, state.settings?.mode, count || 99);
+  const mode = MODE_PICKER[gameType]?.find((m) => m.id === modeId);
+
   const blocked: string | null = state.startBlocked
     || (count < info.minPlayers ? `Need at least ${info.minPlayers} player${info.minPlayers === 1 ? '' : 's'} to start (${count} in)` : null);
 
@@ -388,6 +406,7 @@ export default function TvLobby({
             <div className="tv-game-chips">
               <span>👥 {gamePlayersLabel(info)} players</span>
               {rounds && <span>🔁 {rounds} round{rounds === 1 ? '' : 's'}</span>}
+              {mode && <span>{mode.label}</span>}
               {guide && <span className="tv-game-goal">🎯 {guide.goal}</span>}
             </div>
           </div>

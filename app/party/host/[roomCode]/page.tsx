@@ -309,7 +309,7 @@ export default function HostPage({ params }: { params: Promise<{ roomCode: strin
         {state.gameType === 'ready-set-bet' && <ReadySetBetHost state={state} />}
 
         {/* ===== SPYFALL ===== */}
-        {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} />}
+        {state.gameType === 'spyfall' && <SpyfallHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}
 
         {/* ===== HERD MENTALITY ===== */}
         {state.gameType === 'herd-mentality' && <HerdMentalityHost state={state} secondsLeft={secondsLeft} pct={pct} seated={seated} sendAction={sendAction} />}

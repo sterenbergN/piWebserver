@@ -18,7 +18,7 @@ import { kartClashLogic } from './games/kart-clash';
 import { addHeckle, debateDuelLogic } from './games/debate-duel';
 import { clueCrewLogic } from './games/clue-crew';
 import { revokeKartPlayer, stopKartSimulation } from './kart-physics';
-import { GAME_CATALOG, GAME_INFO } from './catalog';
+import { GAME_CATALOG, GAME_INFO, MODE_PICKER, gameMode } from './catalog';
 import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience';
 import { computeAwards } from './awards';
 import { AVATARS, PLAYER_COLORS, isAvatar, isReaction } from './avatars';
@@ -842,7 +842,7 @@ async function startGame(state: GameState, { skipRules = false } = {}): Promise<
   if (!skipRules && wantsRules(state)) {
     state.phase = 'RULES';
     state.playerData = {};
-    state.hostData = { rules: rulesMoment(state.gameType), autoAdvanceAt: Date.now() + RULES_MS, autoAdvanceAction: 'BEGIN_GAME' };
+    state.hostData = { rules: rulesMoment(state.gameType, gameMode(state.gameType, state.settings?.mode, state.playerOrder.length)), autoAdvanceAt: Date.now() + RULES_MS, autoAdvanceAction: 'BEGIN_GAME' };
     return null;
   }
   return beginGame(state);
@@ -866,7 +866,10 @@ function switchGame(state: GameState, gameType: GameType) {
   state.gameType = gameType;
   resetToLobby(state);
   // Rounds are picked per game: another game's pick would mean something else here.
-  if (state.settings) delete state.settings.rounds;
+  if (state.settings) {
+    delete state.settings.rounds;
+    delete state.settings.mode;
+  }
   delete state.gameData.targetRounds;
 }
 
@@ -1034,6 +1037,12 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
         if (!Number.isFinite(rounds) || rounds < 1 || rounds > 5) return { success: false, error: 'Rounds must be 1–5' };
         state.gameData = { ...(state.gameData || {}), targetRounds: rounds };
         state.settings = { ...(state.settings || {}), rounds };
+        break;
+      }
+      case 'SET_GAME_MODE': {
+        if (state.phase !== 'LOBBY') return { success: false, error: 'Pick that in the lobby' };
+        if (!MODE_PICKER[state.gameType]?.some((m) => m.id === action.mode)) return { success: false, error: 'Unknown mode' };
+        state.settings = { ...(state.settings || {}), mode: action.mode };
         break;
       }
       case 'SET_PACKS': {

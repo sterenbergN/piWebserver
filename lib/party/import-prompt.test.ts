@@ -90,8 +90,8 @@ test('each prompt names its game from the catalog and carries that game’s rule
     assert.ok(prompt.includes(`The game, ${GAME_INFO[spec.gameType].name}:`), key);
     for (const rule of spec.rules) assert.ok(prompt.includes(`• ${rule}`), key);
   }
-  // Emoji Telephone is one clue per player, guessed by everyone; it used to describe a chain.
-  assert.doesNotMatch(buildImportPrompt('emojiTelephone'), /next player|down the line/);
+  // Emoji Telephone passes a phrase along a chain, and also has a mode where everyone guesses one clue.
+  assert.match(buildImportPrompt('emojiTelephone'), /next player.*down the line.*quick mode/);
 });
 
 test('Faker entries come back tagged with a category the game knows', async () => {

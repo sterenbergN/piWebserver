@@ -3,7 +3,7 @@
 // client components.
 
 import { GAME_CATALOG, GAME_INFO } from './catalog';
-import { RULE_CARDS, type RuleCard } from './guides';
+import { MODE_RULE_CARDS, RULE_CARDS, type RuleCard } from './guides';
 import type { GameState, GameType } from './types';
 
 /** How long each rules card stays up, and the whole moment (three cards). */
@@ -20,9 +20,9 @@ export interface RulesMoment {
   cards: RuleCard[];
 }
 
-export function rulesMoment(gameType: GameType): RulesMoment {
+export function rulesMoment(gameType: GameType, mode?: string | null): RulesMoment {
   const info = GAME_INFO[gameType];
-  const cards = RULE_CARDS[gameType];
+  const cards = (mode && MODE_RULE_CARDS[gameType]?.[mode]) || RULE_CARDS[gameType];
   return { gameType, name: info.name, emoji: info.emoji, goal: cards[0].big, cards: [...cards] };
 }
 
