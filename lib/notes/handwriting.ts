@@ -129,6 +129,6 @@ export function lineSvg(strokes: InkStroke[], line: InkLine, height = 96) {
 }
 
 /** The same piece of writing gets the same key, so it's only ever read once. */
-export function lineKey(line: InkLine, stamps: Map<string, number>) {
+export function lineKey(line: Pick<InkLine, 'ids'>, stamps: Map<string, number>) {
   return [...line.ids].sort().map((id) => `${id}@${stamps.get(id) ?? 0}`).join('|');
 }

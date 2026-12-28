@@ -13,8 +13,8 @@ import { sectionAt, todoBoxCentre, typedTop, worklogLayout } from './layout';
 import { nextWorklogPage } from './pages';
 import { isChevron, parseClock, parseDay, parseMove, type DayPage, type DayStroke } from './parse';
 import { pageFull, stampFor, stampText } from './rows';
-import { addLog, addMorePage, addTodo, carryOver, fixText, getDay, moveTodo, openDay, setDone, tieEntry } from './store';
-import { clockOn, dayMarkdown, timeline } from './timeline';
+import { addLog, addMorePage, addTodo, carryOver, cleanRemoved, fixText, getDay, moveTodo, openDay, removeItem, restoreItem, setDone, tieEntry } from './store';
+import { clockOn, dayMarkdown, daySpan, timeline } from './timeline';
 
 const layout = worklogLayout();
 const T0 = new Date(2026, 11, 17, 9, 0).getTime();
@@ -125,7 +125,7 @@ test('the timeline picks am or pm by when it was written, and runs each entry to
   assert.equal(clockOn(date, { h: 12, m: 30, pm: true }, at(8)), at(12, 30));
   assert.equal(clockOn(date, { h: 12, m: 30, pm: false }, at(8)), at(0, 30));
 
-  const entry = (text: string, at: number, extra = {}) => ({ anchor: text, ref: { page: 'p', text, line: 0 }, refs: [], text, at, struck: false, page: 'p', y: 0, ...extra });
+  const entry = (text: string, at: number, extra = {}) => ({ anchor: text, ref: { page: 'p', text, line: 0 }, refs: [], text, at, struck: false, struckBy: [], page: 'p', y: 0, ...extra });
   const entries = timeline(date, [
     entry('standup', at(9, 31), { clock: { h: 9, m: 30 } }),
     entry('login bug', at(9, 45)),
@@ -191,7 +191,7 @@ test('a day gets its page in the work log, typed to-dos go on the next free line
 
   // The next day: yesterday's open to-do is offered, once, and brought over it's marked as moved where it was.
   day = await getDay(USER, DAY2);
-  assert.deepEqual(day.carry, { from: DAY1, todos: ['Email Sam'] });
+  assert.deepEqual([day.carry?.from, day.carry?.todos.map((t) => t.text)], [DAY1, ['Email Sam']]);
   assert.equal(await carryOver(USER, DAY2), 1);
   day = await getDay(USER, DAY2);
   assert.deepEqual(day.todos.map((t) => t.text), ['Email Sam']);
@@ -347,7 +347,8 @@ test('a to-do moved to a later day goes onto that day and is marked where it was
   assert.equal(day.todos[0].movedTo, '2026-12-22');
   assert.equal(day.todos.length, 2);
   // And the day after only offers what's still open here.
-  assert.deepEqual((await getDay(USER, '2026-12-19')).carry, { from: DAY3, todos: ['Send the invoice'] });
+  const { carry } = await getDay(USER, '2026-12-19');
+  assert.deepEqual([carry?.from, carry?.todos.map((t) => t.text)], [DAY3, ['Send the invoice']]);
   assert.equal(await moveTodo(USER, DAY3, day.todos[1].ref, DAY3), false, 'not to its own day');
 });
 
@@ -370,6 +371,99 @@ test('log entries can be tied to a to-do, typed or later, and the tie follows th
   day = await getDay(USER, DAY);
   assert.equal(day.log[0].text, 'Drafted the Acme quote');
   assert.deepEqual(day.ties, { [day.log[0].anchor]: quote.anchor });
+});
+
+// ── Taking things off ────────────────────────────────────────────────────────
+
+test('a handwritten to-do comes off the page with its marks, and undo puts it back reading as it did', async () => {
+  const DAY = '2026-12-28';
+  const { notebook, pages: [page] } = await openDay(USER, DAY);
+  const { readInkText } = await import('@/lib/notes/store');
+  const strokes = [
+    word('r-one', 60, todoBaseline(0), 90, min(0)), word('r-two', 60, todoBaseline(1), 90, min(1)), tick('r-tick', 0, min(5)), flat('r-strike', 55, todoBaseline(0) - 6, 100, min(6)),
+    word('r-log', 95, logBaseline(0), 120, min(10)), flat('r-log-strike', 92, logBaseline(0) - 6, 126, min(12)),
+  ];
+  await syncPage(USER, notebook, page.id, Number.MAX_SAFE_INTEGER, [...strokes.map(asElement), stampOn(0, min(10), 'r-stamp')], Date.now());
+  const { words } = splitWorklogInk(strokes, layout);
+  const stamps = new Map(strokes.map((s) => [s.id, s.createdAt]));
+  const lines = findLines(words);
+  const says = { 'r-one': 'Emoil Som', 'r-two': 'Order parts', 'r-log': 'standup' } as Record<string, string>;
+  const { seq } = await readPageFile(USER, notebook, page.id);
+  await saveInkText(USER, notebook, { id: page.id, kind: 'inktext', page: page.id, pageSeq: seq, keys: lines.map((l) => lineKey(l, stamps)), lines: lines.map((l) => ({ text: says[l.ids[0]], box: l.box })), text: '' }, Date.now());
+
+  let day = await getDay(USER, DAY);
+  assert.deepEqual(day.todos.map((t) => [t.text, t.done]), [['Emoil Som', true], ['Order parts', false]]);
+  await fixText(USER, DAY, day.todos[0].ref, 'Email Sam');
+  day = await getDay(USER, DAY);
+  const shape = (d: typeof day) => [d.todos.map((t) => [t.text, t.done, t.anchor]), d.log.map((e) => [e.text, e.struck, e.clock, e.anchor])];
+  const was = shape(day);
+
+  const removed = await removeItem(USER, DAY, day.todos[0].ref);
+  assert.ok(removed);
+  const ids = async () => (await readPageFile(USER, notebook, page.id)).elements.map((e) => e.id).filter((id) => id.startsWith('r-')).sort();
+  assert.deepEqual(await ids(), ['r-log', 'r-log-strike', 'r-stamp', 'r-two'], 'the words, the tick and the strike-through, and nothing else');
+  day = await getDay(USER, DAY);
+  assert.deepEqual(day.todos.map((t) => t.text), ['Order parts']);
+
+  // What the browser holds is JSON.
+  assert.equal(await restoreItem(USER, DAY, cleanRemoved(JSON.parse(JSON.stringify(removed)))!), true);
+  day = await getDay(USER, DAY);
+  assert.deepEqual(shape(day), was, 'ticked, corrected and with the same anchor as before');
+  assert.equal(day.reading, false, 'nothing for the reader to read again');
+  assert.equal((await readInkText(USER, notebook, page.id))!.lines.length, 3);
+
+  // A struck-out log line goes with its time and the line through it.
+  assert.ok(await removeItem(USER, DAY, day.log[0].ref));
+  assert.deepEqual(await ids(), ['r-one', 'r-strike', 'r-tick', 'r-two']);
+  assert.deepEqual((await getDay(USER, DAY)).log, []);
+});
+
+test('typed to-dos and entries come off too, a moved one with its marks, and a tie comes back with undo', async () => {
+  const DAY = '2026-12-29';
+  await addTodo(USER, DAY, 'Quote for Acme');
+  await addTodo(USER, DAY, 'Book the van');
+  let day = await getDay(USER, DAY);
+  const [quote, van] = day.todos;
+  await addLog(USER, DAY, 'Drafted it', '9:00am', quote.anchor);
+  const removed = await removeItem(USER, DAY, quote.ref);
+  day = await getDay(USER, DAY);
+  assert.deepEqual([day.todos.map((t) => t.text), day.log.map((e) => e.text), day.ties], [['Book the van'], ['Drafted it'], {}]);
+  assert.equal(await removeItem(USER, DAY, quote.ref), null, 'already gone');
+  assert.equal(await restoreItem(USER, DAY, removed!), true);
+  day = await getDay(USER, DAY);
+  assert.deepEqual(day.ties, { [day.log[0].anchor]: quote.anchor });
+
+  await moveTodo(USER, DAY, van.ref, '2026-12-30');
+  day = await getDay(USER, DAY);
+  const gone = await removeItem(USER, DAY, day.todos.find((t) => t.text === 'Book the van')!.ref);
+  assert.equal(gone![0].elements.length, 3, 'its words, the ">" and the "→ Dec 30"');
+  assert.deepEqual((await getDay(USER, '2026-12-30')).todos.map((t) => t.text), ['Book the van'], 'the day it went to keeps its own');
+  assert.equal(await restoreItem(USER, '2026-12-30', gone!), false, 'only onto the day it came from');
+});
+
+test('one line taken out of a longer text box leaves the others where they were', async () => {
+  const DAY = '2026-12-31';
+  const { notebook, pages: [page] } = await openDay(USER, DAY);
+  const box: TextElement = { id: 'three-lines', kind: 'text', x: layout.todo.textX, y: typedTop(layout, 'todo', 0, 20), w: 300, h: 78, rot: 0, text: 'One\nTwo\nThree', size: 20, color: '#000000', font: 'sans', createdAt: min(0), updatedAt: min(0) };
+  await syncPage(USER, notebook, page.id, Number.MAX_SAFE_INTEGER, [box], Date.now());
+  const day = await getDay(USER, DAY);
+  const removed = await removeItem(USER, DAY, day.todos[1].ref);
+  const after = await getDay(USER, DAY);
+  assert.deepEqual(after.todos.map((t) => [t.text, t.anchor, t.y]), [day.todos[0], day.todos[2]].map((t) => [t.text, t.anchor, t.y]));
+  await restoreItem(USER, DAY, removed!);
+  assert.deepEqual((await getDay(USER, DAY)).todos.map((t) => t.text), ['One', 'Two', 'Three']);
+});
+
+test('yesterday’s unfinished to-do can be taken off from here, and isn’t offered again', async () => {
+  await addTodo(USER, '2027-01-04', 'Chase the invoice');
+  const { carry } = await getDay(USER, '2027-01-05');
+  assert.equal(carry!.todos[0].text, 'Chase the invoice');
+  assert.ok(await removeItem(USER, carry!.from, carry!.todos[0].ref));
+  assert.equal((await getDay(USER, '2027-01-05')).carry, null);
+});
+
+test('what comes back to be restored is checked', () => {
+  for (const bad of [null, [], [{}], [{ page: 'p', elements: 'x', readings: [] }], [{ page: 7, elements: [], readings: [] }]]) assert.equal(cleanRemoved(bad), null);
 });
 
 test('a day that runs out of lines carries on over another page, headed with the day', async () => {
@@ -402,4 +496,18 @@ test('Notes hides the site’s headers and menus, but not the work log panel’s
   const header = selectors.find((s) => /\bheader\b/.test(s));
   assert.match(nav ?? '', /:not\(\.wl-pages\)/, 'the day’s pages and the next-page button show in the panel');
   assert.match(header ?? '', /:not\(\.wl-head\)/, 'the panel’s date and Copy as text show');
+});
+
+test('a change made in the panel is fetched for the page beside it in Notes', async () => {
+  const read = (file: string) => fs.readFile(path.join(original, file), 'utf8');
+  assert.match(await read('components/notes/NotebookView.tsx'), /<WorkLogDay [^\n]*onChanged=\{\(\) => scheduleSync\(0\)\}/);
+  assert.match(await read('components/worklog/WorkLogDay.tsx'), /const show = \(next\?: WorklogDay\) => \{\s*onChanged\?\.\(\);/);
+});
+
+test('the day’s bar runs from the first entry to the end of the last, each as wide as it was long', () => {
+  const entry = (anchor: string, start: number, minutes: number | null) => ({ anchor, start: min(start), minutes }) as Parameters<typeof daySpan>[0][number];
+  const span = daySpan([entry('a', 0, 30), entry('b', 60, 60), entry('c', 120, null)])!;
+  assert.deepEqual([span.from, span.to], [min(0), min(120)]);
+  assert.deepEqual(span.parts.map((p) => [p.entry.anchor, p.left, p.width]), [['a', 0, 25], ['b', 50, 50]], 'the gap stays a gap, and one with no end yet isn’t drawn');
+  assert.equal(daySpan([entry('a', 0, null)]), null);
 });

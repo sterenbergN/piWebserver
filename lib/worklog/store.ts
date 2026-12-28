@@ -1,12 +1,13 @@
 import crypto from 'crypto';
 import { addDays, localToday } from '@/lib/habits/dates';
-import { packPoints, unpackPoints } from '@/lib/notes/geometry';
+import { boundsOf, packPoints, unpackPoints } from '@/lib/notes/geometry';
+import { lineKey } from '@/lib/notes/handwriting';
 import { readPage } from '@/lib/notes/ink-text';
 import { orderBetween, type LibraryRecord, type Notebook, type PageElement, type PageRecord, type StrokeElement, type TextElement } from '@/lib/notes/items';
 import { readerStatus } from '@/lib/notes/recognizer';
-import { editInkLine, readBookItems, readInkText, readLibrary, readPageFile, syncBook, syncLibrary, syncPage } from '@/lib/notes/store';
+import { addInkLines, editInkLine, readBookItems, readInkText, readLibrary, readPageFile, syncBook, syncLibrary, syncPage } from '@/lib/notes/store';
 import { isWorklogTemplate, layoutOf, rowAt, todoBoxCentre, typedTop, WORKLOG_PAGE, worklogLayout } from './layout';
-import { moveLabel, parseClock, parseDay, type DayPage, type ItemRef, type LogEntry, type ParsedDay, type Todo } from './parse';
+import { idsOfKey, moveLabel, parseClock, parseDay, type DayPage, type ItemRef, type LogEntry, type ParsedDay, type Todo } from './parse';
 import { isPen, nextFreeRow, STAMP_SIZE } from './rows';
 import { readTies, setTie } from './ties';
 
@@ -14,9 +15,9 @@ import { readTies, setTie } from './ties';
 // a day runs over), read into to-dos and log entries. Everything the formatted view changes goes
 // onto the pages themselves, as a Notes device would put it there: a to-do typed on the computer
 // is a text box on the next free to-do line, ticking one draws a tick in its box, moving one to
-// another day draws a ">" in its box and writes "→ Dec 19" after it, and a correction to what
-// the reader made of some writing is kept with that writing's reading. So the pages stay the
-// record, and the iPad shows whatever was done from the computer. The one exception is which
+// another day draws a ">" in its box and writes "→ Dec 19" after it, removing one rubs it out,
+// and a correction to what the reader made of some writing is kept with that writing's reading.
+// So the pages stay the record, and the iPad shows whatever was done from the computer. The one exception is which
 // log entries are for which to-do (ties.ts).
 
 const NOTEBOOK_TITLE = 'Work log';
@@ -25,6 +26,8 @@ const TICK = '#2563eb';
 const TYPED_SIZE = 13;
 const LINE_HEIGHT = 1.3;
 export const MAX_ITEM_CHARS = 300;
+/** More strokes than one item could be. */
+const MAX_REMOVED = 2_000;
 
 const newId = () => crypto.randomBytes(12).toString('hex');
 
@@ -147,7 +150,7 @@ export type WorklogDay = ParsedDay & {
   reader: { state: string; problem: string };
   days: string[];
   /** Unfinished to-dos on the last day before this one, to bring forward. */
-  carry: { from: string; todos: string[] } | null;
+  carry: { from: string; todos: { text: string; ref: ItemRef }[] } | null;
   /** Which to-do each log entry was for, by their anchors. */
   ties: Record<string, string>;
 };
@@ -171,7 +174,7 @@ export async function getDay(userId: string, date: string): Promise<WorklogDay> 
   if (earlier) {
     const open = leftOpen(parseLoaded(await loadDayPages(userId, notebook.id, earlier), earlier).todos);
     const have = new Set(parsed.todos.map((todo) => normal(todo.text)));
-    const missing = open.map((todo) => todo.text).filter((text) => !have.has(normal(text)));
+    const missing = open.filter((todo) => !have.has(normal(todo.text))).map(({ text, ref }) => ({ text, ref }));
     if (missing.length) carry = { from: earlier, todos: missing };
   }
   const anchors = new Set([...parsed.todos.map((todo) => todo.anchor)]);
@@ -397,6 +400,84 @@ export async function carryOver(userId: string, date: string) {
   const from = day.carry.from;
   const open = leftOpen(parseLoaded(await loadDayPages(userId, notebook.id, from), from).todos);
   return moveTodos(userId, from, open, date);
+}
+
+/** What was taken off a page, to put it back: the writing itself, and what it read as. */
+export type Removed = { page: string; elements: PageElement[]; readings: { ids: string[]; text: string }[] };
+
+/**
+ * Take a to-do or a log entry off its page: its writing, and the ticks, strike-throughs, ">" and
+ * "→ Dec 19" that go with it. A line of a longer text box is emptied, so the lines under it stay
+ * where they are. Deleting leaves only a tombstone in Notes, so what's needed to undo it goes back
+ * with the answer (one part a page) and `restoreItem` takes it.
+ */
+export async function removeItem(userId: string, date: string, ref: ItemRef): Promise<Removed[] | null> {
+  const found = await findItem(userId, date, ref);
+  const item = found?.todo ?? found?.entry;
+  if (!found || !item) return null;
+  const refs = found.todo?.moveRef ? [...item.refs, found.todo.moveRef] : item.refs;
+  const marks = found.todo ? [...found.todo.doneBy, ...found.todo.movedBy] : found.entry!.struckBy;
+  const now = Date.now();
+  const out: Removed[] = [];
+  for (const page of found.pages) {
+    const here = refs.filter((held) => held.page === page.record.id);
+    if (!here.length) continue;
+    const inkKeys = here.flatMap((held) => ('ink' in held ? [held.ink] : []));
+    const strokes = new Set([...inkKeys.flatMap(idsOfKey), ...marks]);
+    const before = page.elements.filter((element) => strokes.has(element.id) || here.some((held) => 'text' in held && held.text === element.id));
+    const changes = before.map((element) => {
+      if (element.kind === 'text' && !strokes.has(element.id)) {
+        const lines = element.text.split('\n');
+        for (const held of here) if ('text' in held && held.text === element.id && held.line < lines.length) lines[held.line] = '';
+        const text = lines.join('\n');
+        if (text.trim()) return { ...element, text, updatedAt: now };
+      }
+      return { ...element, deleted: true, updatedAt: now };
+    });
+    const readings = inkKeys.map((key) => ({ ids: idsOfKey(key), text: page.day.lines.find((line) => line.key === key)?.text ?? '' }));
+    await syncPage(userId, found.notebook, page.record.id, Number.MAX_SAFE_INTEGER, changes, now);
+    await readPage(userId, found.notebook, page.record.id, true).catch(() => {});
+    out.push({ page: page.record.id, elements: before, readings });
+  }
+  return out;
+}
+
+/** What `removeItem` answered with, back from the browser. The elements are checked by Notes as it takes them. */
+export function cleanRemoved(raw: unknown): Removed[] | null {
+  if (!Array.isArray(raw) || !raw.length || raw.length > 20) return null;
+  const out: Removed[] = [];
+  for (const part of raw as { page?: unknown; elements?: unknown; readings?: unknown }[]) {
+    if (!part || typeof part.page !== 'string' || part.page.length > 64) return null;
+    if (!Array.isArray(part.elements) || part.elements.length > MAX_REMOVED || !Array.isArray(part.readings) || part.readings.length > MAX_REMOVED) return null;
+    const readings = part.readings.filter((r): r is Removed['readings'][number] => !!r && typeof r.text === 'string' && Array.isArray(r.ids) && r.ids.every((id: unknown) => typeof id === 'string'))
+      .map((r) => ({ ids: r.ids, text: r.text.slice(0, MAX_ITEM_CHARS) }));
+    out.push({ page: part.page, elements: part.elements.filter((e) => e && typeof e === 'object') as PageElement[], readings });
+  }
+  return out;
+}
+
+/** Put back what `removeItem` took off a day's pages, still reading as it did (corrections and all). */
+export async function restoreItem(userId: string, date: string, removed: Removed[]) {
+  const notebook = await findWorklog(userId);
+  if (!notebook) return false;
+  const held = new Set(dayPages(await pagesOf(userId, notebook.id), date).map((page) => page.id));
+  if (!removed.every((part) => held.has(part.page))) return false;
+  // Newer than the tombstones, or they'd win.
+  const now = Date.now() + 1;
+  for (const { page, elements, readings } of removed) {
+    const back = elements.map((element) => ({ ...element, deleted: false, updatedAt: now }));
+    const { changed } = await syncPage(userId, notebook.id, page, Number.MAX_SAFE_INTEGER, back, now);
+    if (!changed) return false;
+    // The strokes are newer, so the reader would take them for new writing: say what they read as.
+    const strokes = new Map((await readPageFile(userId, notebook.id, page)).elements.filter(isPen).map((stroke) => [stroke.id, stroke]));
+    const stamps = new Map([...strokes.values()].map((stroke) => [stroke.id, stroke.updatedAt]));
+    await addInkLines(userId, notebook.id, page, readings.filter(({ ids }) => ids.length && ids.every((id) => strokes.has(id))).map(({ ids, text }) => {
+      const box = boundsOf(ids.flatMap((id) => unpackPoints(strokes.get(id)!.p)));
+      return { key: lineKey({ ids }, stamps), text, box };
+    }), now);
+    await readPage(userId, notebook.id, page, true).catch(() => {});
+  }
+  return true;
 }
 
 /**

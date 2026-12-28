@@ -28,7 +28,9 @@ export type Todo = {
   moved: boolean; movedTo?: string; movedBy: string[]; moveRef?: ItemRef;
   page: string; y: number; box: Box;
 };
-export type LogEntry = { anchor: string; ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean; page: string; y: number };
+export type LogEntry = { anchor: string; ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean;
+  /** The lines struck through it. */
+  struckBy: string[]; page: string; y: number };
 export type ParsedDay = { todos: Todo[]; log: LogEntry[] };
 
 const LINE_HEIGHT = 1.3;
@@ -267,11 +269,12 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
       const at = Math.min(...row.map((piece) => piece.at));
       const last = Math.max(...row.map((piece) => piece.last));
       const rowIndex = Math.round((middleY(box) - layout.log.top) / layout.log.rowH);
-      const struck = flats.some((flat) => strikes(flat.box, box));
+      const struckBy = flats.filter((flat) => strikes(flat.box, box)).map((flat) => flat.id);
       // Carried on from the line above: no time of its own, the next row down, written straight after.
       if (!timed && previous && previous.hasInk && ink && rowIndex - previous.row === 1 && at - previous.last < CARRY_ON_MS && at >= previous.at) {
         previous.text = [previous.text, text].filter(Boolean).join(' ');
         previous.refs.push(...row.map((piece) => piece.ref));
+        previous.struckBy.push(...struckBy);
         previous.last = last;
         previous.row = rowIndex;
         continue;
@@ -279,7 +282,7 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
       const entry = {
         anchor: row[0].anchor, ref: row[0].ref, refs: row.map((piece) => piece.ref), text: timed ? timed.rest : text, at,
         ...(timed ? { clock: timed.clock, ...(timed.until ? { until: timed.until } : {}) } : {}),
-        struck, page: page.id, y: middleY(box), last, row: rowIndex, hasInk: ink,
+        struck: struckBy.length > 0, struckBy, page: page.id, y: middleY(box), last, row: rowIndex, hasInk: ink,
       };
       log.push(entry);
       previous = entry;

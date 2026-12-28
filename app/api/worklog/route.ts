@@ -1,11 +1,11 @@
 import { NextResponse } from 'next/server';
 import { ApiError, handleApiError, readJsonObject, requireWorkoutUserId } from '@/lib/workout/api';
-import { addLog, addMorePage, addTodo, carryOver, cleanRef, fixText, getDay, isDay, moveTodo, openDay, setDone, tieEntry } from '@/lib/worklog/store';
+import { addLog, addMorePage, addTodo, carryOver, cleanRef, cleanRemoved, fixText, getDay, isDay, moveTodo, openDay, removeItem, restoreItem, setDone, tieEntry } from '@/lib/worklog/store';
 import { isAnchor } from '@/lib/worklog/ties';
 
 // The work log: a day of it read off its Notes pages (GET ?date=YYYY-MM-DD), and the changes the
 // formatted view makes, which go onto those pages (POST). Every POST answers with the day as it
-// now is. Signed out, it's a 401.
+// now is, or with the day in `view` when what changed was on another (yesterday's unfinished). Signed out, it's a 401.
 
 const PRIVATE = { 'Cache-Control': 'no-store, private' };
 
@@ -55,6 +55,20 @@ export async function POST(request: Request) {
         if (!isAnchor(body.entry) || (body.todo !== null && !isAnchor(body.todo))) throw new ApiError(400, 'Which entry and to-do?');
         if (!await tieEntry(userId, date, body.entry, body.todo)) throw new ApiError(409, 'That entry or to-do has changed on the page. Have another look.');
         break;
+      case 'remove': {
+        const ref = cleanRef(body.ref);
+        if (!ref) throw new ApiError(400, 'Which item?');
+        const removed = await removeItem(userId, date, ref);
+        if (!removed) throw new ApiError(409, 'That line has changed on the page. Have another look.');
+        extra = { removed };
+        break;
+      }
+      case 'restore': {
+        const removed = cleanRemoved(body.removed);
+        if (!removed) throw new ApiError(400, 'Nothing to put back.');
+        if (!await restoreItem(userId, date, removed)) throw new ApiError(409, 'Its page has gone, so it can’t be put back.');
+        break;
+      }
       case 'done':
       case 'fix':
       case 'move': {
@@ -70,7 +84,7 @@ export async function POST(request: Request) {
       default:
         throw new ApiError(400, 'Unknown change');
     }
-    return NextResponse.json({ success: true, ...extra, day: await getDay(userId, date) }, { headers: PRIVATE });
+    return NextResponse.json({ success: true, ...extra, day: await getDay(userId, isDay(body.view) ? body.view : date) }, { headers: PRIVATE });
   } catch (error) {
     return handleApiError(error, 'Work log change failed');
   }

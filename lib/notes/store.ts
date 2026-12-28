@@ -188,6 +188,21 @@ export async function editInkLine(userId: string, notebook: string, page: string
   return done;
 }
 
+/** Say what some writing reads as before the reader gets to it (writing put back after it was removed). It's then left as said. */
+export async function addInkLines(userId: string, notebook: string, page: string, lines: (InkText['lines'][number] & { key: string })[], now: number) {
+  if (!lines.length || !(await hasNotebook(userId, notebook))) return;
+  const added = await updateJson<RecordFile<InkText & { keys?: string[] }>, boolean>(inkTextPath(userId, notebook), emptyFile(), (file) => {
+    const held = file.items[page];
+    if (!held?.keys) return false;
+    const fresh = lines.filter((line) => !held.keys!.includes(line.key));
+    const all = [...held.lines, ...fresh.map(({ text, box }) => ({ text, box }))];
+    file.seq += 1;
+    file.items[page] = { ...held, lines: all, keys: [...held.keys, ...fresh.map((line) => line.key)], text: all.map((line) => line.text).filter(Boolean).join('\n'), updatedAt: now, seq: file.seq };
+    return true;
+  });
+  if (added) await bumpRev(userId, notebook);
+}
+
 /** What's on a page and how far it has got, read once. */
 export async function readPageFile(userId: string, notebook: string, page: string) {
   const file = await readJson<RecordFile<PageElement>>(pagePath(userId, notebook, page), emptyFile<PageElement>());

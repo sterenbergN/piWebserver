@@ -851,7 +851,7 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
             {panel === 'worklog' && here && (
               <>
                 <div className="nt-sheet-head"><strong>Work log</strong><span className="nt-grow" /><button type="button" className="nt-icon-btn" aria-label="Close" onClick={() => setPanel(null)}><Icon name="x" /></button></div>
-                <div className="nt-sheet-body nt-worklog"><WorkLogDay date={dayOfPage(here)} compact beforeLoad={syncNow} onPage={(page) => { setPanel(null); engine?.goToPageId(page); }} onMorePage={worklogNext} /></div>
+                <div className="nt-sheet-body nt-worklog"><WorkLogDay date={dayOfPage(here)} compact beforeLoad={syncNow} onChanged={() => scheduleSync(0)} onPage={(page) => { setPanel(null); engine?.goToPageId(page); }} onMorePage={worklogNext} /></div>
               </>
             )}
             {panel === 'export' && <ExportPanel doc={doc} notebook={notebook} title={title} current={here} onClose={() => setPanel(null)} />}

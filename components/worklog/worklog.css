@@ -1,46 +1,72 @@
 /* The work log's formatted day: on its own page, and beside the page in Notes. */
-.wl { display: flex; flex-direction: column; gap: 0.9rem; min-width: 0; color: var(--foreground); }
+.wl { display: flex; flex-direction: column; gap: 1rem; min-width: 0; color: var(--foreground); }
 .wl-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.6rem 1rem; }
-.wl-date { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
-.wl-date h2 { margin: 0; font-size: 1.35rem; line-height: 1.2; }
-.wl.is-compact .wl-date h2 { font-size: 1.05rem; }
-.wl-step {
-  width: 2rem; height: 2rem; flex-shrink: 0; display: grid; place-items: center; border-radius: 999px; border: 1px solid var(--surface-border);
-  background: var(--surface-glass); color: var(--foreground); font-size: 1.2rem; line-height: 1; cursor: pointer;
-}
-.wl-step:hover { background: var(--surface-hover); }
+.wl-date { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.9rem; min-width: 0; }
+.wl-date h2 { margin: 0; font-size: clamp(1.5rem, 1.1rem + 1.8vw, 2.1rem); line-height: 1.15; letter-spacing: -0.02em; }
+.wl.is-compact .wl-date h2 { font-size: 1.05rem; letter-spacing: 0; }
 .wl-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .wl-pill {
-  padding: 0.35rem 0.8rem; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--surface-glass); color: var(--foreground);
+  padding: 0.4rem 0.85rem; border-radius: 999px; border: 1px solid var(--surface-border); background: var(--surface-glass); color: var(--foreground);
   font: inherit; font-size: 0.82rem; font-weight: 600; cursor: pointer; white-space: nowrap;
 }
 .wl-pill:hover:not(:disabled) { border-color: var(--accent-light); }
 .wl-pill:disabled { opacity: 0.5; cursor: default; }
-.wl-jump { width: auto; padding: 0.35rem 0.6rem; border-radius: 999px; font-size: 0.82rem; }
-.wl-write { white-space: nowrap; }
+.wl-write { display: inline-flex; align-items: center; gap: 0.45rem; white-space: nowrap; }
 
-.wl-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem 1.1rem 1.1rem; border-radius: 18px; border: 1px solid var(--surface-border); background: var(--surface-glass); }
+/* The week: a button a day, a dot under the ones with a log. */
+.wl-week { display: flex; align-items: center; gap: 0.35rem; min-width: 0; }
+.wl-day {
+  position: relative; flex: 1 1 0; min-width: 0; max-width: 5.2rem; display: flex; flex-direction: column; align-items: center; gap: 0.05rem; padding: 0.4rem 0 0.7rem;
+  border: 1px solid transparent; border-radius: 12px; background: none; color: var(--foreground); font: inherit; cursor: pointer;
+}
+.wl-day span { font-size: 0.72rem; color: var(--muted); }
+.wl-day strong { font-size: 1.05rem; line-height: 1.2; font-weight: 650; font-variant-numeric: tabular-nums; }
+.wl-day:hover { background: var(--surface-hover); }
+.wl-day.is-today strong { color: var(--accent-light); }
+.wl-day[aria-current] { background: var(--surface-glass); border-color: var(--accent-light); }
+.wl-day.has-log::after { content: ''; position: absolute; bottom: 0.32rem; width: 5px; height: 5px; border-radius: 50%; background: var(--accent-light); }
+.wl-step {
+  width: 2.2rem; height: 2.2rem; flex-shrink: 0; display: grid; place-items: center; border-radius: 999px; border: 0;
+  background: none; color: var(--muted); font-size: 1.3rem; line-height: 1; cursor: pointer;
+}
+.wl-step:hover { background: var(--surface-hover); color: var(--foreground); }
+.wl-jump { width: auto; max-width: 9.5rem; margin-left: auto; padding: 0.4rem 1.6rem 0.4rem 0.8rem; border-radius: 999px; font-size: 0.82rem; }
+
+/* To-dos beside the log where there's room; the panel in Notes is always one column. */
+.wl-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+@media (min-width: 900px) { .wl:not(.is-compact) .wl-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1.25rem; } }
+
+.wl-card { display: flex; flex-direction: column; gap: 0.75rem; min-width: 0; padding: 1.1rem 1.2rem 1.2rem; border-radius: 18px; border: 1px solid var(--surface-border); background: var(--surface-glass); }
 .wl.is-compact .wl-card { padding: 0.75rem 0.8rem 0.85rem; border-radius: 14px; }
-.wl-card h3 { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; font-size: 0.78rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.wl-count { font-size: 0.8rem; letter-spacing: 0; text-transform: none; font-weight: 600; color: var(--muted); }
+.wl-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.wl-card h3 { margin: 0; font-size: 1.1rem; }
+.wl-count { font-size: 0.85rem; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wl-progress { height: 6px; border-radius: 3px; background: var(--input-bg); overflow: hidden; }
+.wl-progress span { display: block; height: 100%; border-radius: 3px; background: var(--success); transition: width 0.25s; }
 .wl-empty { align-items: flex-start; }
 .wl-empty p { margin: 0; }
 
-.wl-todos, .wl-log { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.1rem; }
-.wl-todo, .wl-entry { display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.35rem 0.4rem; border-radius: 10px; }
+.wl-todos, .wl-log { list-style: none; margin: 0 -0.4rem; padding: 0; display: flex; flex-direction: column; gap: 0.1rem; }
+.wl-todo, .wl-entry { display: flex; align-items: flex-start; gap: 0.65rem; padding: 0.45rem 0.4rem; border-radius: 10px; }
 .wl-todo:hover, .wl-entry:hover { background: var(--surface-hover); }
-.wl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.05rem; }
+.wl-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 0.1rem; }
 .wl-text { margin: 0; padding: 0; border: 0; background: none; color: var(--foreground); font: inherit; font-size: 0.97rem; line-height: 1.4; text-align: left; overflow-wrap: anywhere; cursor: text; border-radius: 4px; }
 .wl-text:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
 .wl-text.is-unread { color: var(--muted); font-style: italic; }
-.wl-meta { font-size: 0.75rem; color: var(--muted); }
+.wl-meta { display: flex; flex-wrap: wrap; gap: 0 0.7rem; font-size: 0.78rem; color: var(--muted); }
+.wl-meta:empty { display: none; }
+.wl-meta .wl-link { font-size: inherit; color: var(--accent-light); }
 .wl-todo.is-done .wl-text { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 70%, transparent); }
-.wl-entry.is-struck { opacity: 0.55; }
-.wl-entry.is-struck .wl-text { text-decoration: line-through; }
+.wl-todo.is-moved .wl-text { color: var(--muted); }
+.wl-entry.is-struck .wl-text, .wl-entry.is-struck time { color: var(--muted); text-decoration: line-through; }
+
+/* A to-do's colour: on its row, beside its log entries and in the day's bar. Grey is time for nothing in particular. */
+.wl-dot { flex-shrink: 0; display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
+.wl-spent { display: inline-flex; align-items: center; gap: 0.35rem; color: var(--foreground); font-weight: 600; font-variant-numeric: tabular-nums; }
 
 /* A round tick box, drawn the same on every browser (Safari on iPhone included). */
 input.wl-check {
-  -webkit-appearance: none; appearance: none; flex-shrink: 0; position: relative; width: 1.3rem; height: 1.3rem; margin: 0.12rem 0 0;
+  -webkit-appearance: none; appearance: none; flex-shrink: 0; position: relative; width: 1.3rem; height: 1.3rem; margin: 0.05rem 0 0;
   border-radius: 50%; border: 2px solid var(--muted); background: transparent; cursor: pointer; transition: background 0.15s, border-color 0.15s;
 }
 input.wl-check:hover { border-color: var(--accent-light); }
@@ -50,75 +76,90 @@ input.wl-check:checked::after {
   border: solid var(--background); border-width: 0 2px 2px 0; transform: rotate(45deg);
 }
 input.wl-check:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.wl-moved-mark { flex-shrink: 0; width: 1.3rem; height: 1.3rem; margin-top: 0.05rem; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--accent-light); color: var(--accent-light); font-weight: 800; line-height: 1; }
+
+/* Moving a line on, or taking it off. Quiet until the row is pointed at; always there on a touch screen. */
+.wl-tools { flex-shrink: 0; display: flex; margin: -0.2rem -0.15rem -0.2rem 0; }
+.wl-icon {
+  flex-shrink: 0; width: 1.9rem; height: 1.9rem; display: grid; place-items: center; border: 0; border-radius: 8px;
+  background: none; color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.55;
+}
+.wl-icon.is-remove { font-size: 1.25rem; }
+li:hover > .wl-tools .wl-icon, .wl-carry li:hover .wl-icon, .wl-icon:focus-visible { opacity: 1; }
+.wl-icon:hover:not(:disabled) { color: var(--accent-light); background: var(--input-bg); }
+.wl-icon.is-remove:hover:not(:disabled) { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.12); }
+.wl-icon:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
+.wl-move { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-top: 0.35rem; }
+.wl-date-pick { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
+
+/* The day from the first entry to the last, each as wide as it was long. */
+.wl-span-bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0.3rem; }
+.wl-span-bar > div { position: relative; flex: 1 0 100%; height: 14px; border-radius: 5px; background: var(--input-bg); overflow: hidden; }
+.wl-span-bar span { position: absolute; top: 0; bottom: 0; min-width: 3px; background: var(--muted); border-right: 2px solid var(--surface-glass); }
+.wl-span-bar small { font-size: 0.75rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* The log: times down the left, a line joining them, each entry's length on the right. */
-.wl-log { position: relative; }
 .wl-entry { position: relative; }
-.wl-entry time {
-  flex-shrink: 0; width: 4.6rem; padding-top: 0.1rem; white-space: nowrap; font-size: 0.88rem; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--accent-light); text-align: right;
+.wl-entry time { flex-shrink: 0; width: 4.4rem; padding-top: 0.08rem; white-space: nowrap; font-size: 0.86rem; font-weight: 650; font-variant-numeric: tabular-nums; color: var(--foreground); text-align: right; }
+.wl-entry time.is-written { font-weight: 500; color: var(--muted); }
+.wl-entry > .wl-dot { position: relative; z-index: 1; margin-top: 0.42rem; }
+.wl-entry:not(:last-child)::after { content: ''; position: absolute; left: calc(5.45rem + 4.5px); top: 1.3rem; bottom: -0.95rem; width: 2px; background: var(--surface-border); transform: translateX(-50%); }
+.wl-span { flex-shrink: 0; padding-top: 0.12rem; color: var(--muted); font-size: 0.82rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* Which to-do a log entry was for. */
+select.wl-tie {
+  /* As wide as what's picked, not the longest to-do, where the browser can. */
+  field-sizing: content; align-self: flex-start; width: auto; max-width: 100%; margin-left: -0.5rem; padding: 0.1rem 1.4rem 0.1rem 0.5rem; border-radius: 999px; border: 1px solid transparent;
+  background-color: transparent; color: var(--muted); font-size: 0.78rem; text-overflow: ellipsis; cursor: pointer;
 }
-.wl-entry time.is-written { font-weight: 600; color: var(--muted); }
-.wl-entry::before { content: ''; position: absolute; left: 5.55rem; top: 0.85rem; width: 7px; height: 7px; border-radius: 50%; background: var(--accent-light); transform: translateX(-50%); }
-.wl-entry:not(:last-child)::after { content: ''; position: absolute; left: 5.55rem; top: 1.3rem; bottom: -0.6rem; width: 2px; background: var(--surface-border); transform: translateX(-50%); }
-.wl-entry .wl-body { padding-left: 0.9rem; }
-.wl-span { flex-shrink: 0; padding: 0.1rem 0.5rem; border-radius: 999px; background: rgba(var(--accent-rgb), 0.16); color: var(--foreground); font-size: 0.75rem; font-weight: 600; font-variant-numeric: tabular-nums; }
+select.wl-tie:hover, select.wl-tie:focus-visible { border-color: var(--surface-border); color: var(--foreground); }
+.wl-add.is-log select.wl-tie { align-self: center; margin: 0; max-width: 11rem; border-color: var(--surface-border); }
 
 .wl-add { display: flex; gap: 0.5rem; padding-top: 0.2rem; }
-.wl-add input { flex: 1; min-width: 0; padding: 0.5rem 0.75rem; }
+.wl-add input { flex: 1; min-width: 0; padding: 0.55rem 0.8rem; }
 input.wl-edit { padding: 0.3rem 0.5rem; font-size: 0.97rem; }
 
-.wl-carry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; padding: 0.6rem 0.8rem; border-radius: 12px; border: 1px dashed var(--surface-border); font-size: 0.88rem; color: var(--muted); }
+/* What the last day left open: bring it over, or take it off. */
+.wl-carry { display: flex; flex-direction: column; gap: 0.3rem; padding: 0.7rem 0.9rem; border-radius: 14px; border: 1px solid var(--surface-border); border-left: 4px solid var(--warning); background: var(--surface-glass); font-size: 0.92rem; }
+.wl-carry-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.4rem 0.75rem; font-weight: 600; }
+.wl-carry ul { list-style: none; margin: 0; padding: 0; }
+.wl-carry li { display: flex; align-items: center; gap: 0.6rem; }
+.wl-carry li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wl-carry .wl-link { flex-shrink: 0; font-size: 0.82rem; }
+
 .wl-quiet { margin: 0; color: var(--muted); font-size: 0.88rem; }
 .wl-reading { animation: wl-pulse 1.4s ease-in-out infinite; }
 @keyframes wl-pulse { 50% { opacity: 0.45; } }
 .wl-alert { margin: 0; padding: 0.45rem 0.7rem; border-radius: 8px; font-size: 0.85rem; font-weight: 600; color: var(--danger-text); background: rgba(var(--danger-rgb), 0.12); }
 .wl-link { padding: 0; border: 0; background: none; color: var(--accent-light); font: inherit; text-decoration: underline; cursor: pointer; }
 
-.wl-page { max-width: 760px; margin: 0 auto; padding: 1.5rem 0 4rem; display: flex; flex-direction: column; gap: 1rem; }
-.wl-page-head h1 { margin: 0; display: flex; align-items: center; gap: 0.5rem; }
-.wl-page-head p { margin: 0.35rem 0 0; color: var(--muted); max-width: 40rem; }
+/* The day's pages in Notes, and the way on to the next one. */
+.wl-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.wl-page-chip { padding: 0.3rem 0.75rem; border-radius: 999px; border: 1px solid var(--surface-border); background: none; color: var(--foreground); font: inherit; font-size: 0.8rem; cursor: pointer; }
+.wl-page-chip:hover:not(:disabled) { border-color: var(--accent-light); }
+.wl-page-chip.is-full { color: var(--muted); }
+.wl-page-chip.is-new { border-style: dashed; color: var(--muted); }
+.wl-page-chip.is-urgent { border: 1px solid var(--accent-light); color: var(--accent-light); }
+
+.wl-page { max-width: 1080px; margin: 0 auto; padding: 1.25rem 0 4rem; display: flex; flex-direction: column; gap: 0.35rem; }
+.wl-page-head h1 { margin: 0; display: flex; align-items: center; gap: 0.4rem; font-size: 0.95rem; font-weight: 600; letter-spacing: 0; color: var(--muted); }
+.wl-page-foot { margin-top: 0.75rem; }
 
 @media (max-width: 640px) {
   .wl-add input, input.wl-edit, .wl-jump { font-size: 16px; }
-  .wl-card { padding: 0.8rem 0.7rem 0.9rem; border-radius: 14px; }
-  .wl-entry time { font-size: 0.82rem; }
-  .wl-page { padding-top: 1rem; }
-}
-@media (hover: none) { .wl-add input, input.wl-edit { font-size: 16px; } }
-
-/* The day's pages in Notes, and the way on to the next one. */
-.wl-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
-.wl-page-chip { padding: 0.25rem 0.7rem; border-radius: 999px; border: 1px solid var(--surface-border); background: none; color: var(--foreground); font: inherit; font-size: 0.8rem; cursor: pointer; }
-.wl-page-chip:hover { border-color: var(--accent-light); }
-.wl-page-chip.is-full { color: var(--muted); }
-.wl-pill.is-urgent { border-color: var(--accent-light); color: var(--accent-light); }
-
-/* Moving a to-do on, and what's been moved. */
-.wl-icon {
-  flex-shrink: 0; width: 1.9rem; height: 1.9rem; margin: -0.15rem -0.1rem 0 0; display: grid; place-items: center; border: 1px solid transparent; border-radius: 8px;
-  background: none; color: var(--muted); font-size: 1rem; line-height: 1; cursor: pointer; opacity: 0.6;
-}
-.wl-todo:hover .wl-icon, .wl-icon:focus-visible { opacity: 1; }
-.wl-icon:hover { color: var(--accent-light); background: var(--surface-hover); }
-@media (hover: none) { .wl-icon { opacity: 0.85; } }
-.wl-moved-mark { flex-shrink: 0; width: 1.3rem; height: 1.3rem; margin-top: 0.12rem; display: grid; place-items: center; border-radius: 50%; border: 2px solid var(--accent-light); color: var(--accent-light); font-weight: 800; line-height: 1; }
-.wl-todo.is-moved .wl-text { color: var(--muted); }
-.wl-meta { display: flex; flex-wrap: wrap; gap: 0 0.6rem; }
-.wl-meta:empty { display: none; }
-.wl-meta .wl-link { font-size: inherit; color: var(--accent-light); }
-.wl-spent { color: var(--accent-light); font-weight: 600; }
-.wl-move { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-top: 0.35rem; }
-.wl-date-pick { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
-
-/* Which to-do a log entry was for. */
-select.wl-tie {
-  align-self: flex-start; width: auto; max-width: 100%; margin-top: 0.15rem; padding: 0.1rem 1.4rem 0.1rem 0.5rem; border-radius: 999px; border: 1px dashed var(--surface-border);
-  background-color: transparent; color: var(--muted); font-size: 0.75rem; text-overflow: ellipsis; cursor: pointer;
-}
-select.wl-tie.is-set { border-style: solid; border-color: rgba(var(--accent-rgb), 0.6); color: var(--foreground); background-color: rgba(var(--accent-rgb), 0.12); }
-.wl-add.is-log select.wl-tie { align-self: center; margin-top: 0; max-width: 11rem; }
-@media (max-width: 640px) {
+  .wl-card { padding: 0.9rem 0.8rem 0.95rem; border-radius: 14px; }
+  .wl-page { padding-top: 0.75rem; }
+  .wl-week { display: grid; grid-template-columns: auto repeat(7, minmax(0, 1fr)) auto; gap: 0.1rem; }
+  .wl-week .wl-step { width: 1.7rem; height: 2.75rem; }
+  .wl-jump { grid-column: 1 / -1; justify-self: start; margin: 0.35rem 0 0; max-width: 100%; }
   .wl-add.is-log { flex-wrap: wrap; }
   .wl-add.is-log input { flex-basis: 100%; }
-  select.wl-tie, .wl-date-pick { font-size: 16px; }
+  .wl-entry { gap: 0.5rem; }
+  .wl-entry time { width: 4rem; font-size: 0.8rem; }
+  .wl-entry:not(:last-child)::after { left: calc(4.9rem + 4.5px); }
+}
+@media (hover: none) {
+  .wl-add input, input.wl-edit, select.wl-tie, .wl-date-pick { font-size: 16px; }
+  .wl-icon { opacity: 0.85; width: 2.4rem; height: 2.4rem; }
+  .wl-tools { margin: -0.45rem -0.4rem -0.45rem 0; }
 }

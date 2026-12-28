@@ -45,6 +45,17 @@ export const longDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleD
 /** The time logged in a day: every entry's span added up. */
 export const loggedMinutes = (entries: TimedEntry[]) => entries.reduce((sum, entry) => sum + (entry.minutes ?? 0), 0);
 
+/** The day's entries as a bar: from the first to the end of the last, each a part of it in percent. Null without any lengths. */
+export function daySpan(entries: TimedEntry[]) {
+  const timed = entries.filter((entry) => entry.minutes);
+  if (!timed.length) return null;
+  const endOf = (entry: TimedEntry) => entry.start + entry.minutes! * 60_000;
+  const from = Math.min(...timed.map((entry) => entry.start));
+  const to = Math.max(...timed.map(endOf));
+  const part = (ms: number) => (ms / (to - from)) * 100;
+  return { from, to, parts: timed.map((entry) => ({ entry, left: part(entry.start - from), width: part(entry.minutes! * 60_000) })) };
+}
+
 /** The time logged against each to-do, by its anchor, through the entries tied to it. */
 export function todoMinutes(entries: TimedEntry[], ties: Record<string, string>) {
   const out: Record<string, number> = {};

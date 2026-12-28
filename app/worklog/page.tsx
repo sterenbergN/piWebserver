@@ -30,10 +30,9 @@ export default function WorkLogPage() {
     <div className="wl-page animate-fade-in">
       <header className="wl-page-head">
         <h1><span aria-hidden>🗂️</span> Work log</h1>
-        <p>Write the day’s to-dos first thing, tick them off or strike them through, and note what you do as you go, by hand in Notes. It’s read as text here, with the time of each entry.</p>
       </header>
       {date && <WorkLogDay date={date} onDate={go} />}
-      <p className="wl-quiet" style={{ textAlign: 'center' }}>The pages are in the Work log notebook in <Link href="/notes">Notes</Link>.</p>
+      <p className="wl-quiet wl-page-foot">Write the day by hand in the Work log notebook in <Link href="/notes">Notes</Link>, and it’s read as text here.</p>
     </div>
   );
 }
