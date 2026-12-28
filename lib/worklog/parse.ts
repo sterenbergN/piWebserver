@@ -35,6 +35,7 @@ export type Todo = {
   bangs: { refs: ItemRef[]; strokes: string[]; words: boolean };
   page: string; y: number; box: Box;
 };
+/** `clock` and `until`: when it started and ended, as written. Only `until` is something finished then. */
 export type LogEntry = { anchor: string; ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean;
   /** The lines struck through it. */
   struckBy: string[]; page: string; y: number };
@@ -67,9 +68,16 @@ function clockFrom(hours: string, minutes: string | undefined, half: string | un
  * A time at the start of a line ("9:30", "2pm", "14:05", "9:30-10:15"), and the rest of it.
  * A bare number only counts with a colon, am/pm, or when `gutter` says it was written in the
  * time column, so "3 emails" stays words. In the time column the reader often drops the colon
- * ("930"), so three or four digits count there too.
+ * ("930"), so three or four digits count there too. A dash before it ("-2:15 call with Ana") is
+ * a line's end with no start: something finished then.
  */
-export function parseClock(text: string, gutter = false): { clock: Clock; until?: Clock; rest: string } | null {
+export function parseClock(text: string, gutter = false): { clock?: Clock; until?: Clock; rest: string } | null {
+  const ended = /^\s*[-–—~]\s*(?=\d)/.exec(text);
+  if (ended) {
+    const end = readOne(text.slice(ended[0].length), gutter);
+    if (!end) return null;
+    return { until: end.clock, rest: text.slice(ended[0].length + end.length).replace(/^\s*(?:[-–—:,|]\s*)?/, '').trim() };
+  }
   const first = readOne(text, gutter);
   if (!first) return null;
   let rest = text.slice(first.length);
@@ -332,7 +340,7 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
       }
       const entry = {
         anchor: row[0].anchor, ref: row[0].ref, refs: row.map((piece) => piece.ref), text: timed ? timed.rest : text, at,
-        ...(timed ? { clock: timed.clock, ...(timed.until ? { until: timed.until } : {}) } : {}),
+        ...(timed?.clock ? { clock: timed.clock } : {}), ...(timed?.until ? { until: timed.until } : {}),
         struck: struckBy.length > 0, struckBy, page: page.id, y: middleY(box), last, row: rowIndex, hasInk: ink,
       };
       log.push(entry);

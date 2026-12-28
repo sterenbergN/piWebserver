@@ -15,8 +15,9 @@ import { isChevron, parseClock, parseDay, parseMove, parsePriority, sameWords, t
 import { readRepeats, removeRepeat } from './kept';
 import { isDue, upNext } from './repeats';
 import { pageFull, stampFor, stampText } from './rows';
-import { addLog, addMorePage, addTodo, carryOver, cleanRemoved, editRepeat, fixText, getDay, moveTodo, noteDropped, noteTodo, openDay, openTodos, putDue, putRepeat, removeItem, repeatsAt, restoreItem, saveRepeat, setDone, setPriority, tieEntry } from './store';
-import { byPriority, clockOn, dayMarkdown, daySpan, timeline } from './timeline';
+import { addLog, addMorePage, addTodo, carryOver, cleanRemoved, editRepeat, fixText, getDay, moveTodo, noteDropped, noteTodo, openDay, openTodos, putDue, putRepeat, removeItem, repeatsAt, restoreItem, saveRepeat, setDone, setPriority, setTimes, tieEntry } from './store';
+import { entryToLog } from '@/components/worklog/WorkLogTimes';
+import { byPriority, clockOn, dayMarkdown, daySpan, loggedMinutes, soundsLikeBreak, timeline, todoMinutes, writeTimes } from './timeline';
 
 const layout = worklogLayout();
 const T0 = new Date(2026, 11, 17, 9, 0).getTime();
@@ -50,6 +51,9 @@ test('times at the start of a line are read, and plain numbers are left as words
   assert.deepEqual(parseClock('14:05 - deploy'), { clock: { h: 14, m: 5 }, rest: 'deploy' });
   assert.deepEqual(parseClock('9:30-10:15 design review'), { clock: { h: 9, m: 30 }, until: { h: 10, m: 15 }, rest: 'design review' });
   assert.deepEqual(parseClock('9.45 emails'), { clock: { h: 9, m: 45 }, rest: 'emails' });
+  assert.deepEqual(parseClock('-2:15 call with Ana'), { until: { h: 2, m: 15 }, rest: 'call with Ana' });
+  assert.deepEqual(parseClock('– 2:15pm call'), { until: { h: 2, m: 15, pm: true }, rest: 'call' });
+  assert.equal(parseClock('- 3 emails to answer'), null);
   assert.equal(parseClock('3 emails to answer'), null);
   assert.equal(parseClock('Fix login bug'), null);
   assert.equal(parseClock('25:00 nonsense'), null);
@@ -147,6 +151,82 @@ test('the timeline picks am or pm by when it was written, and runs each entry to
   assert.match(md, /- 9:30: standup \(15m, for: Email Sam\)\n- 9:45: login bug \(45m, for: Email Sam\)\n- 10:30: review \(30m\)\n- 17:00: home/);
   assert.doesNotMatch(md, /mistake/);
   assert.match(md, /Logged: 1h 30m/);
+});
+
+// ── Time that isn't all the way to the next entry ────────────────────────────
+
+const DATE = '2026-12-17';
+const on = (h: number, m = 0) => new Date(2026, 11, 17, h, m).getTime();
+/** A log line as it reads on the page, written down `at`. */
+const logged = (line: string, at: number) => {
+  const { rest, ...times } = parseClock(line, true) ?? { rest: line };
+  return { anchor: rest, ref: { page: 'p', text: rest, line: 0 }, refs: [], text: rest, at, struck: false, struckBy: [], page: 'p', y: 0, ...times };
+};
+const took = (entries: ReturnType<typeof timeline>) => entries.map((e) => [e.text, e.minutes]);
+
+test('a call logged as it finished takes no time from what it was in the middle of', () => {
+  const day = timeline(DATE, [logged('9:00 Drawing', on(9)), logged('-10:00 Call with Ana', on(10)), logged('11:00 Emails', on(11))]);
+  assert.deepEqual(took(day), [['Drawing', 120], ['Call with Ana', null], ['Emails', null]]);
+  assert.deepEqual([day[1].point, day[1].start, day[2].running], [true, on(10), true]);
+  // With how long it took, that comes out of the drawing, which carries on after it.
+  const longer = timeline(DATE, [logged('9:00 Drawing', on(9)), logged('9:45-10:00 Call with Ana', on(10)), logged('11:00 Emails', on(11))]);
+  assert.deepEqual(took(longer), [['Drawing', 105], ['Call with Ana', 15], ['Emails', null]]);
+  assert.deepEqual(longer[0].parts, [{ from: on(9), to: on(9, 45) }, { from: on(10), to: on(11) }]);
+});
+
+test('lunch isn’t time worked, whether it’s logged going or coming back', () => {
+  const ties = { Drawing: 'todo', Lunch: 'todo' };
+  const going = timeline(DATE, [logged('9:00 Drawing', on(9)), logged('12:00 Lunch', on(12)), logged('12:45 Emails', on(12, 45)), logged('1:45 Home', on(13, 45))]);
+  assert.deepEqual(took(going), [['Drawing', 180], ['Lunch', 45], ['Emails', 60], ['Home', null]]);
+  assert.deepEqual([loggedMinutes(going), todoMinutes(going, ties)], [240, { todo: 180 }]);
+  // Logged once it was over: the drawing's on either side of it.
+  const back = timeline(DATE, [logged('10:00 Drawing', on(10)), logged('12:00-12:45 Lunch', on(12, 45)), logged('2:00 Emails', on(14))]);
+  assert.deepEqual([took(back), loggedMinutes(back)], [[['Drawing', 195], ['Lunch', 45], ['Emails', null]], 195]);
+  // Called a break, or called not one, whatever the words.
+  assert.equal(loggedMinutes(timeline(DATE, [logged('9:00 Walk', on(9)), logged('10:00 Emails', on(10))], { Walk: true })), 0);
+  assert.equal(loggedMinutes(timeline(DATE, [logged('9:00 Lunch', on(9)), logged('10:00 Emails', on(10))], { Lunch: false })), 60);
+  for (const yes of ['Lunch', 'lunch break.', 'Coffee', 'Took a short break']) assert.equal(soundsLikeBreak(yes), true, yes);
+  for (const no of ['Lunch with the vendor', 'Break down the panel', 'Coffee machine wiring', '']) assert.equal(soundsLikeBreak(no), false, no);
+});
+
+test('finishing something doesn’t start what came before it again, and an overlap is counted once', () => {
+  // Emails were moved on from at 9; the drawing was then finished at 12 and nothing was logged until 2.
+  const day = timeline(DATE, [logged('7:30 Emails', on(7, 30)), logged('9:00-12:00 Drawing', on(9)), logged('2:00 Call', on(14))]);
+  assert.deepEqual(took(day), [['Emails', 90], ['Drawing', 180], ['Call', null]]);
+  // A finish that's given counts however long it was; a guess stops at four hours.
+  assert.deepEqual(took(timeline(DATE, [logged('8:00-5:00 Site visit', on(8))])), [['Site visit', 540]]);
+  assert.deepEqual(took(timeline(DATE, [logged('8:00 Site visit', on(8)), logged('5:00 Home', on(17))])), [['Site visit', null], ['Home', null]]);
+  // Added late, out of order.
+  assert.deepEqual(took(timeline(DATE, [logged('9:00 Drawing', on(9)), logged('11:00 Emails', on(11)), logged('9:30-10:00 Call', on(11, 5))])), [['Drawing', 90], ['Call', 30], ['Emails', null]]);
+  assert.equal(loggedMinutes(timeline(DATE, [logged('9:00-11:00 Drawing', on(9)), logged('10:30-11:30 Review', on(10, 30))])), 150);
+});
+
+test('what’s typed is logged as started, finished or a break, with the times it had', () => {
+  const add = (text: string, kind: 'start' | 'done' | 'rest', length: Parameters<typeof entryToLog>[0]['took'] = '', extra = {}) =>
+    entryToLog({ text, kind, took: length, date: DATE, isToday: true, entries: [{ start: on(13) }, { start: on(13, 10), end: on(13, 40) }], now: on(14, 15) + 20_000, ...extra });
+  assert.deepEqual(add('Drawing', 'start'), { text: 'Drawing', clock: '2:15' });
+  assert.deepEqual(add('Call with Ana', 'done'), { text: 'Call with Ana', clock: '-2:15' });
+  assert.deepEqual(add('Call with Ana', 'done', '20'), { text: 'Call with Ana', clock: '1:55-2:15' });
+  assert.deepEqual(add('Call with Ana', 'done', 'since'), { text: 'Call with Ana', clock: '1:40-2:15' });
+  assert.deepEqual(add('1:50 Call with Ana', 'done'), { text: 'Call with Ana', clock: '-1:50' }, 'a time typed is when it finished');
+  assert.deepEqual(add('1:30-1:50 Call', 'done', '5'), { text: 'Call', clock: '1:30-1:50' });
+  assert.deepEqual(add('', 'rest'), { text: 'Break', rest: true, clock: '2:15' });
+  assert.deepEqual(add('Lunch', 'rest', '45'), { text: 'Lunch', rest: true, clock: '1:30-2:15' });
+  const past = { isToday: false, now: new Date(2026, 11, 18, 10).getTime() };
+  assert.deepEqual(add('Tidied up', 'done', '', past), { text: 'Tidied up', clock: '' });
+  assert.ok(add('Tidied up', 'done', '15', past).problem);
+  assert.deepEqual(add('8:30 Stand-up', 'start', '', past), { text: 'Stand-up', clock: '8:30' });
+  // Added the day after, a bare time is one in the working day, not whichever is nearer now.
+  assert.deepEqual([clockOn(DATE, { h: 8, m: 30 }, past.now), clockOn(DATE, { h: 2, m: 0 }, past.now)], [on(8, 30), on(14)]);
+});
+
+test('times are written so they read back as the same times', () => {
+  for (const near of [on(7), on(14, 20), on(20), new Date(2026, 11, 18, 9).getTime()]) {
+    for (const [from, to] of [[on(8, 30), on(9)], [on(11, 30), on(13)], [on(6), on(19)], [undefined, on(16, 5)], [on(0, 10), undefined], [on(12), on(12, 30)]] as [number?, number?][]) {
+      const [read] = timeline(DATE, [logged(`${writeTimes(DATE, { from, to }, near)} X`, near)]);
+      assert.deepEqual([read.start, read.end], [from ?? to, from === undefined ? undefined : to], writeTimes(DATE, { from, to }, near));
+    }
+  }
 });
 
 // ── On the server ────────────────────────────────────────────────────────────
@@ -622,6 +702,27 @@ test('a repeating to-do can be changed, said again another way, and stopped', as
   assert.deepEqual(await openTodos(ME, '2027-01-18'), []);
 });
 
+test('an entry’s times and whether it’s a break can be put right, and stay on one line of the time column', async () => {
+  const DAY = '2027-01-25';
+  await addTodo(USER, DAY, 'Panel drawing');
+  const todo = (await getDay(USER, DAY)).todos[0].anchor;
+  await addLog(USER, DAY, 'Sheet 4', '9:00am', todo);
+  await addLog(USER, DAY, 'Walk', '-1:00pm', null, true);
+  let day = await getDay(USER, DAY);
+  assert.deepEqual(day.log.map((e) => [e.text, e.clock, e.until]), [['Sheet 4', { h: 9, m: 0, pm: false }, undefined], ['Walk', undefined, { h: 1, m: 0, pm: true }]]);
+  const [sheet, walk] = day.log;
+  assert.deepEqual(day.breaks, { [walk.anchor]: true });
+  assert.equal(await setTimes(USER, DAY, sheet.ref, '11:30am-12:15'), true);
+  assert.equal(await setTimes(USER, DAY, walk.ref, '12:30-1:00', false), true);
+  for (const bad of ['', 'soon', '9:00 Sheet', '9:00-10:00 and then a good deal more']) assert.equal(await setTimes(USER, DAY, sheet.ref, bad), false, bad);
+  day = await getDay(USER, DAY);
+  assert.deepEqual(day.log.map((e) => [e.text, e.anchor, e.until]), [['Sheet 4', sheet.anchor, { h: 12, m: 15 }], ['Walk', walk.anchor, { h: 1, m: 0 }]]);
+  assert.deepEqual([day.ties, day.breaks], [{ [sheet.anchor]: todo }, { [walk.anchor]: false }], 'still for the same to-do');
+  const time = (await readPageFile(USER, day.notebook!, day.pages[0].id)).elements.find((e): e is TextElement => e.kind === 'text' && e.text === '11:30am-12:15')!;
+  assert.ok(time.size < 11, 'smaller, so it fits the column');
+  assert.ok(Math.abs(time.y + time.size * 1.3 - (typedTop(layout, 'log', 0, 13) + 13 * 1.3)) < 0.01, 'and sits on the same line');
+});
+
 test('Notes puts the day’s repeating to-dos on after its own page has been sent', async () => {
   const view = await fs.readFile(path.join(original, 'components/notes/NotebookView.tsx'), 'utf8');
   assert.match(view, /if \(!worklogToday\) return;[\s\S]{0,60}await syncNow\(\);[\s\S]{0,220}action: 'due'/);
@@ -659,6 +760,11 @@ test('Notes hides the site’s headers and menus, but not the work log panel’s
   assert.match(header ?? '', /:not\(\.wl-head\)/, 'the panel’s date and Copy as text show');
 });
 
+test('a work log page with room left draws no "0" beside the page buttons', async () => {
+  const view = await fs.readFile(path.join(original, 'components/notes/NotebookView.tsx'), 'utf8');
+  assert.doesNotMatch(view, /worklogFull && \(/, 'it is a number, and React draws a 0');
+});
+
 test('a change made in the panel is fetched for the page beside it in Notes', async () => {
   const read = (file: string) => fs.readFile(path.join(original, file), 'utf8');
   assert.match(await read('components/notes/NotebookView.tsx'), /<WorkLogDay [^\n]*onChanged=\{\(\) => scheduleSync\(0\)\}/);
@@ -666,9 +772,9 @@ test('a change made in the panel is fetched for the page beside it in Notes', as
 });
 
 test('the day’s bar runs from the first entry to the end of the last, each as wide as it was long', () => {
-  const entry = (anchor: string, start: number, minutes: number | null) => ({ anchor, start: min(start), minutes }) as Parameters<typeof daySpan>[0][number];
-  const span = daySpan([entry('a', 0, 30), entry('b', 60, 60), entry('c', 120, null)])!;
+  const entry = (anchor: string, ...parts: [number, number][]) => ({ anchor, start: min(parts[0]?.[0] ?? 0), parts: parts.map(([from, to]) => ({ from: min(from), to: min(to) })) }) as Parameters<typeof daySpan>[0][number];
+  const span = daySpan([entry('a', [0, 30], [90, 120]), entry('b', [60, 90]), entry('c')])!;
   assert.deepEqual([span.from, span.to], [min(0), min(120)]);
-  assert.deepEqual(span.parts.map((p) => [p.entry.anchor, p.left, p.width]), [['a', 0, 25], ['b', 50, 50]], 'the gap stays a gap, and one with no end yet isn’t drawn');
-  assert.equal(daySpan([entry('a', 0, null)]), null);
+  assert.deepEqual(span.parts.map((p) => [p.entry.anchor, p.left, p.width]), [['a', 0, 25], ['a', 75, 25], ['b', 50, 25]], 'the gap stays a gap, and one with no time isn’t drawn');
+  assert.equal(daySpan([entry('a')]), null);
 });

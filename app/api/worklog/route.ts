@@ -4,8 +4,8 @@ import { daysBetween, localToday } from '@/lib/habits/dates';
 import { isAnchor, MAX_REPEATS, removeRepeat } from '@/lib/worklog/kept';
 import { isEvery } from '@/lib/worklog/repeats';
 import {
-  addLog, addMorePage, addTodo, carryOver, cleanRef, cleanRemoved, editRepeat, fixText, getDay, isDay, moveTodo, noteDropped, noteTodo, openDay, putDue, putRepeat,
-  removeItem, repeatsAt, restoreItem, saveRepeat, setDone, setPriority, tieEntry,
+  addLog, addMorePage, addTodo, carryOver, cleanRef, cleanRemoved, editRepeat, fixText, getDay, isDay, isTimes, moveTodo, noteDropped, noteTodo, openDay, putDue, putRepeat,
+  removeItem, repeatsAt, restoreItem, saveRepeat, setDone, setPriority, setTimes, tieEntry,
 } from '@/lib/worklog/store';
 
 // The work log: a day of it read off its Notes pages (GET ?date=YYYY-MM-DD), and the changes the
@@ -54,7 +54,7 @@ export async function POST(request: Request) {
         break;
       case 'add-log':
         if (!text.trim()) throw new ApiError(400, 'What did you do?');
-        await addLog(userId, date, text, typeof body.clock === 'string' ? body.clock : '', isAnchor(body.todo) ? body.todo : null);
+        await addLog(userId, date, text, typeof body.clock === 'string' ? body.clock : '', isAnchor(body.todo) ? body.todo : null, typeof body.rest === 'boolean' ? body.rest : undefined);
         break;
       case 'carry':
         extra = { carried: await carryOver(userId, date) };
@@ -107,14 +107,18 @@ export async function POST(request: Request) {
         break;
       }
       case 'done':
+      case 'times':
       case 'priority':
       case 'fix':
       case 'move': {
         const ref = cleanRef(body.ref);
         if (!ref) throw new ApiError(400, 'Which item?');
+        const times = typeof body.clock === 'string' ? body.clock : '';
+        if (body.action === 'times' && !isTimes(times)) throw new ApiError(400, 'When did it start or finish?');
         if (body.action === 'move' && !isDay(body.to)) throw new ApiError(400, 'Which day should it go to?');
         const changed = body.action === 'done' ? await setDone(userId, date, ref, body.done === true)
           : body.action === 'priority' ? await setPriority(userId, date, ref, body.priority === 2 ? 2 : body.priority === 1 ? 1 : 0)
+          : body.action === 'times' ? await setTimes(userId, date, ref, times, typeof body.rest === 'boolean' ? body.rest : undefined)
           : body.action === 'move' ? await moveTodo(userId, date, ref, body.to as string)
             : await fixText(userId, date, ref, text);
         if (!changed && body.action !== 'done') throw new ApiError(409, 'That line has changed on the page. Have another look.');

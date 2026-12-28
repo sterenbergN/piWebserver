@@ -7,7 +7,7 @@ import { orderBetween, type LibraryRecord, type Notebook, type PageElement, type
 import { readerStatus } from '@/lib/notes/recognizer';
 import { addInkLines, editInkLine, readBookItems, readInkText, readLibrary, readPageFile, syncBook, syncLibrary, syncPage } from '@/lib/notes/store';
 import { isWorklogTemplate, layoutOf, rowAt, todoBoxCentre, typedTop, WORKLOG_PAGE, worklogLayout } from './layout';
-import { addRepeat, changeRepeat, claimDue, readKeptDay, readRepeats, setDropped, setNote, setTie, type Dropped } from './kept';
+import { addRepeat, changeRepeat, claimDue, readKeptDay, readRepeats, setBreak, setDropped, setNote, setTie, type Dropped } from './kept';
 import { idsOfKey, moveLabel, parseClock, parseDay, parsePriority, sameWords, type DayPage, type ItemRef, type LogEntry, type ParsedDay, type Priority, type Todo } from './parse';
 import type { Every, Repeat, RepeatNow } from './repeats';
 import { isPen, nextFreeRow, STAMP_SIZE } from './rows';
@@ -160,6 +160,8 @@ export type WorklogDay = ParsedDay & {
   notes: Record<string, string>;
   /** What was taken off with a word on why. */
   dropped: Dropped[];
+  /** Entries said to be a break or not, by their anchors; the rest go by their words (timeline.ts). */
+  breaks: Record<string, boolean>;
   /** To-dos that come round again are waiting to be written on this day, if it's today. */
   due: boolean;
 };
@@ -171,7 +173,7 @@ const leftOpen = (todos: Todo[]) => todos.filter((todo) => !todo.done && !todo.m
 export async function getDay(userId: string, date: string): Promise<WorklogDay> {
   const reader = readerStatus();
   const [notebook, kept] = await Promise.all([findWorklog(userId), readKeptDay(userId, date)]);
-  if (!notebook) return { notebook: null, date, pages: [], todos: [], log: [], reading: false, reader, days: [], carry: null, ...kept, ties: {}, notes: {} };
+  if (!notebook) return { notebook: null, date, pages: [], todos: [], log: [], reading: false, reader, days: [], carry: null, ...kept, ties: {}, notes: {}, breaks: {} };
   const all = await pagesOf(userId, notebook.id);
   const days = daysOf(all);
   const loaded = await loadDayPages(userId, notebook.id, date);
@@ -198,7 +200,7 @@ export async function getDay(userId: string, date: string): Promise<WorklogDay> 
       };
     }),
     reading: loaded.some((page) => page.stale) && reader.state !== 'unavailable',
-    reader, days, carry, ties, notes: Object.fromEntries(Object.entries(kept.notes).filter(([anchor]) => anchors.has(anchor))), dropped: kept.dropped, due: kept.due,
+    reader, days, carry, ties, notes: Object.fromEntries(Object.entries(kept.notes).filter(([anchor]) => anchors.has(anchor))), dropped: kept.dropped, breaks: kept.breaks, due: kept.due,
   };
 }
 
@@ -262,7 +264,10 @@ async function typeLines(userId: string, date: string, section: 'todo' | 'log', 
         if (item.priority) out.push(bangBox(item.priority, y + (TYPED_SIZE * LINE_HEIGHT) / 2, now));
       } else {
         const words = layout.log.gutter + 6;
-        if (item.time) out.push(box(layout.log.textX, layout.log.gutter - layout.log.textX + 4, item.time));
+        if (item.time) {
+          const size = timeSize(item.time, TYPED_SIZE);
+          out.push({ ...box(layout.log.textX, layout.log.gutter - layout.log.textX + 4, item.time), size, h: size * LINE_HEIGHT, y: typedTop(layout, section, next, size) });
+        }
         out.push(box(words, right - words, item.text));
       }
       anchors.push(`${out[first].id}.0`);
@@ -276,6 +281,12 @@ async function typeLines(userId: string, date: string, section: 'todo' | 'log', 
     await readPage(userId, notebook, page, true).catch(() => {});
   }
   return anchors;
+}
+
+/** The size a time is typed at: smaller for "11:30-12:15" and the like, so it stays on one line of the time column. */
+function timeSize(text: string, most: number) {
+  const em = [...text].reduce((sum, c) => sum + (c === 'm' ? 0.88 : c === ':' ? 0.28 : c === '-' ? 0.42 : 0.56), 0);
+  return Math.max(7, Math.min(most, Math.floor((60 / Math.max(em, 1)) * 2) / 2));
 }
 
 /** "!" or "!!" in the margin, left of a to-do's box and level with its words. */
@@ -293,15 +304,27 @@ export async function addTodo(userId: string, date: string, text: string) {
   await typeLines(userId, date, 'todo', [{ text: rest, priority }]);
 }
 
-/** A log entry typed in, with the time it's for as the person sees it ("2:15"), and the to-do it was for. */
-export async function addLog(userId: string, date: string, text: string, clock: string, todo: string | null = null) {
+/** Times as they're written before an entry: "2:15", "1:55-2:15", or "-2:15" for something finished then. */
+export const isTimes = (text: string) => text.length <= 20 && parseClock(text, true)?.rest === '';
+
+/** A log entry typed in, with the times it's for as the person sees them, the to-do it was for, and whether it was a break. */
+export async function addLog(userId: string, date: string, text: string, clock: string, todo: string | null = null, rest?: boolean) {
   const line = clean(text);
   if (!line) return;
   // A time typed at the start wins over the time it was typed.
   const typed = parseClock(line);
-  const time = typed ? line.slice(0, line.length - typed.rest.length).trim() : /^\d{1,2}:\d{2}(\s?[ap]m)?$/i.test(clock.trim()) ? clock.trim() : '';
+  const time = typed ? line.slice(0, line.length - typed.rest.length).trim() : isTimes(clock) ? clock.trim() : '';
   const [anchor] = await typeLines(userId, date, 'log', [{ time, text: time && typed ? typed.rest : line }]);
   if (todo && anchor) await setTie(userId, date, anchor, todo);
+  if (rest !== undefined && anchor) await setBreak(userId, date, anchor, rest);
+}
+
+/** Put right when an entry was (`times` as `isTimes` has them), and whether it was a break. */
+export async function setTimes(userId: string, date: string, ref: ItemRef, times: string, rest?: boolean) {
+  const entry = (await findItem(userId, date, ref))?.entry;
+  if (!entry || !isTimes(times)) return false;
+  if (rest !== undefined) await setBreak(userId, date, entry.anchor, rest);
+  return fixText(userId, date, ref, `${times.trim()} ${entry.text}`);
 }
 
 /** Tie a log entry to one of the day's to-dos, or (`todo` null) untie it. */
@@ -644,7 +667,10 @@ export async function fixText(userId: string, date: string, ref: ItemRef, text: 
     const lines = current.text.split('\n');
     lines[held.line] = value;
     const next = lines.join('\n');
-    const updated = next.trim() ? { ...current, text: next, updatedAt: now } : { ...current, deleted: true, updatedAt: now };
+    // A time typed in the time column stays on one line there, sitting where it did.
+    const size = timeOnly && held === refs[0] && lines.length === 1 && !current.md ? timeSize(next, Math.max(STAMP_SIZE, current.size)) : current.size;
+    const fitted = size === current.size ? {} : { size, h: size * LINE_HEIGHT, y: current.y + (current.size - size) * LINE_HEIGHT };
+    const updated = next.trim() ? { ...current, ...fitted, text: next, updatedAt: now } : { ...current, deleted: true, updatedAt: now };
     edits.set(held.page, [...pending.filter((e) => e.id !== element.id), updated as PageElement]);
   }
   for (const [page, changes] of edits) {

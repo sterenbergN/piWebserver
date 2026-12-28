@@ -795,7 +795,7 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
           {here?.questions?.filter((link) => untitled.includes(link.id)).map((link) => (
             <a key={link.id} className="nt-chip is-question" href={questionHref(link)} target="_blank" rel="noopener" title="Open the daily question"><Icon name="tests" /> {link.title}</a>
           ))}
-          {here && isWorklogTemplate(here.template) && worklogFull && (
+          {here && isWorklogTemplate(here.template) && worklogFull > 0 && (
             <button type="button" className="nt-chip is-back" onClick={() => worklogNext()} title="This page is full: carry the day on over a new page">
               <Icon name="plus" /> Page {worklogFull}
             </button>

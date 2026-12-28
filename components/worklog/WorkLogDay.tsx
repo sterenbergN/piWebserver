@@ -6,7 +6,8 @@ import { addDays, dayOfWeek, eachDay, localToday, weekStart } from '@/lib/habits
 import type { Clock, ItemRef, LogEntry, Priority, Todo } from '@/lib/worklog/parse';
 import { EVERY, type Every, type RepeatNow } from '@/lib/worklog/repeats';
 import type { Removed, WorklogDay } from '@/lib/worklog/store';
-import { byPriority, dayMarkdown, daySpan, formatClock, formatMinutes, loggedMinutes, longDate, timeline, todoMinutes } from '@/lib/worklog/timeline';
+import { byPriority, dayMarkdown, daySpan, formatClock, formatMinutes, loggedMinutes, longDate, timeline, todoMinutes, writeTimes, type TimedEntry } from '@/lib/worklog/timeline';
+import { entryToLog, LOG_KINDS, LogKindPick, TimesEdit, type LogKind, type Took } from './WorkLogTimes';
 import { EverySelect, RepeatSheet, UpNext } from './WorkLogRepeats';
 import './worklog.css';
 
@@ -23,12 +24,11 @@ const asWritten = (clock: Clock) => `${clock.h}:${String(clock.m).padStart(2, '0
 /** The line as it reads on the page, time and all, to correct. */
 const lineOf = (item: Todo | LogEntry) => {
   if ('bangs' in item) return `${item.bangs.words ? `${'!'.repeat(item.priority)} ` : ''}${item.text}`;
-  return item.clock ? `${asWritten(item.clock)}${item.until ? `-${asWritten(item.until)}` : ''} ${item.text}` : item.text;
+  return item.clock || item.until ? `${item.clock ? asWritten(item.clock) : ''}${item.until ? `-${asWritten(item.until)}` : ''} ${item.text}` : item.text;
 };
 const PRIORITY = ['', 'Important', 'Do first'] as const;
 /** What the "!" button does next: "!", then "!!", then back to nothing. */
 const nextPriority = (priority: Priority) => ((priority + 1) % 3) as Priority;
-const nowClock = () => new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\s?([AP])M$/i, (_, half: string) => half.toLowerCase() + 'm');
 const shortDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 /** The next weekday after `date`: where "Next work day" puts a to-do. */
 const nextWorkDay = (date: string) => {
@@ -71,6 +71,10 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
   const [todoText, setTodoText] = useState('');
   const [logText, setLogText] = useState('');
   const [logFor, setLogFor] = useState('');
+  const [logKind, setLogKind] = useState<LogKind>('start');
+  const [took, setTook] = useState<Took>('');
+  /** The entry whose times are being put right. */
+  const [timing, setTiming] = useState<string | null>(null);
   /** How often the to-do being typed comes round; "" is just the once. */
   const [every, setEvery] = useState<Every | ''>('');
   const [repeats, setRepeats] = useState<RepeatNow[]>([]);
@@ -119,6 +123,7 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
     setToday(localToday());
     setDay(null);
     setMoving(null);
+    setTiming(null);
     setNoting(null);
     setGone(null);
     setLogFor('');
@@ -188,6 +193,8 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
     });
   };
 
+  const entries = day ? timeline(date, day.log, day.breaks) : [];
+
   const goToPage = (notebook: string, page: string) => {
     if (onPage) onPage(page);
     else window.location.assign(notesHref(notebook, page, date));
@@ -201,7 +208,7 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
   const copy = async () => {
     if (!day) return;
     try {
-      await navigator.clipboard.writeText(dayMarkdown(date, byPriority(day.todos), timeline(date, day.log), day.ties, undefined, day));
+      await navigator.clipboard.writeText(dayMarkdown(date, byPriority(day.todos), timeline(date, day.log, day.breaks), day.ties, undefined, day));
       setCopied(true);
       setTimeout(() => setCopied(false), 1600);
     } catch {
@@ -229,13 +236,23 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
   const addLog = async (e: React.FormEvent) => {
     e.preventDefault();
     const text = logText.trim();
-    if (!text) return;
+    if (!text && logKind !== 'rest') return;
     // Today's entries are for now; another day's go without a time unless one is typed.
-    if (await change({ action: 'add-log', text, clock: date === today ? nowClock() : '', todo: logFor || null })) {
+    const { problem: unclear, ...entry } = entryToLog({ text, kind: logKind, took, date, isToday: date === today, entries, now: Date.now() });
+    if (unclear) { setProblem(unclear); return; }
+    if (await change({ action: 'add-log', ...entry, todo: (logKind !== 'rest' && logFor) || null })) {
       // Each entry picks its own to-do: one left set ties the next entry without asking.
       setLogText('');
       setLogFor('');
+      setLogKind('start');
+      setTook('');
     }
+  };
+  /** What's going on now has finished (at least a minute after it started). */
+  const finish = (entry: TimedEntry) => {
+    const from = new Date(entry.start).setSeconds(0, 0);
+    const to = Math.max(new Date().setSeconds(0, 0), from + 60_000);
+    void change({ action: 'times', ref: entry.ref, clock: writeTimes(date, { from, to }, entry.at) });
   };
   const move = async (todo: Todo, to: string) => {
     if (!to || to === date) return;
@@ -269,12 +286,12 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
     );
   }
 
-  const entries = day ? timeline(date, day.log) : [];
   const todos = byPriority(day?.todos ?? []);
   // A to-do moved to another day is that day's business now.
   const counted = day?.todos.filter((todo) => todo.done || !todo.movedTo) ?? [];
   const done = counted.filter((todo) => todo.done).length;
   const total = loggedMinutes(entries);
+  const running = date === today ? entries.filter((entry) => entry.running).pop() : undefined;
   const span = daySpan(entries);
   const logged = new Set(loggedDays);
   const spent = day ? todoMinutes(entries, day.ties) : {};
@@ -529,8 +546,8 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
                 <div className="wl-span-bar" role="img" aria-label={`From ${formatClock(span.from)} to ${formatClock(span.to)}, ${formatMinutes(total)} logged`}>
                   <div>
                     {span.parts.map((part) => (
-                      <span key={part.entry.anchor} style={{ left: `${part.left}%`, width: `${part.width}%`, ...tint(day.ties[part.entry.anchor]) }}
-                        title={`${formatClock(part.entry.start)}: ${part.entry.text} (${formatMinutes(part.entry.minutes!)})`} />
+                      <span key={`${part.entry.anchor}:${part.from}`} className={part.entry.rest ? 'is-rest' : undefined} style={{ left: `${part.left}%`, width: `${part.width}%`, ...(part.entry.rest ? {} : tint(day.ties[part.entry.anchor])) }}
+                        title={`${formatClock(part.from)} to ${formatClock(part.to)}: ${part.entry.text}${part.entry.rest ? ' (break)' : ''}`} />
                     ))}
                   </div>
                   <small>{formatClock(span.from)}</small><small>{formatClock(span.to)}</small>
@@ -542,8 +559,11 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
                     const key = refKey(entry.ref);
                     const tied = day.ties[entry.anchor] ?? '';
                     return (
-                      <li key={key} className={`wl-entry${entry.struck ? ' is-struck' : ''}`}>
-                        <time className={entry.clock ? '' : 'is-written'} dateTime={new Date(entry.start).toISOString()} title={entry.clock ? 'The time on the page' : 'When you wrote it'}>{formatClock(entry.start)}</time>
+                      <li key={key} className={`wl-entry${entry.struck ? ' is-struck' : ''}${entry.rest ? ' is-rest' : ''}`}>
+                        <button type="button" className={`wl-when${entry.clock || entry.until ? '' : ' is-written'}`} title={`${entry.clock || entry.until ? 'The time on the page' : 'When you wrote it'}. Tap to change it`} onClick={() => { setEditing(null); setTiming(timing === key ? null : key); }}>
+                          <time dateTime={new Date(entry.start).toISOString()}>{formatClock(entry.start)}</time>
+                          {entry.point ? <small>finished</small> : entry.end !== undefined ? <small>to {formatClock(entry.end)}</small> : null}
+                        </button>
                         <i className="wl-dot" style={tint(tied)} aria-hidden />
                         <div className="wl-body">
                           {editing === key ? editBox(entry) : (
@@ -551,20 +571,28 @@ export default function WorkLogDay({ date, onDate, compact = false, beforeLoad, 
                               {entry.text || 'Writing that couldn’t be read: tap to type it'}
                             </button>
                           )}
-                          {named.length > 0 && !entry.struck && tieSelect(tied, (todo) => void change({ action: 'tie', entry: entry.anchor, todo: todo || null }), 'Which to-do this was for')}
+                          {timing === key && (
+                            <TimesEdit entry={entry} date={date} busy={busy} onCancel={() => setTiming(null)}
+                              onSave={(clock, rest) => void change({ action: 'times', ref: entry.ref, clock, ...(rest === entry.rest ? {} : { rest }) }).then((out) => { if (out) setTiming(null); })} />
+                          )}
+                          {running === entry && timing !== key && <button type="button" className="wl-link wl-finish" disabled={busy} onClick={() => finish(entry)}>{entry.rest ? 'End the break' : 'Finish now'}</button>}
+                          {named.length > 0 && !entry.struck && !entry.rest && tieSelect(tied, (todo) => void change({ action: 'tie', entry: entry.anchor, todo: todo || null }), 'Which to-do this was for')}
                         </div>
-                        {entry.minutes !== null && <span className="wl-span" title="Until the next entry">{formatMinutes(entry.minutes)}</span>}
+                        {entry.minutes !== null && <span className="wl-span" title={entry.end === undefined ? 'Until you started something else' : undefined}>{formatMinutes(entry.minutes)}{entry.rest ? ' break' : ''}</span>}
                         {editing !== key && <span className="wl-tools">{removeButton(entry, 'log')}</span>}
                       </li>
                     );
                   })}
                 </ol>
-              ) : <p className="wl-quiet">{compact ? 'Write what you do on the log lines. The time is written in for you.' : 'Nothing logged. Write what you’re doing on the log lines as you go: Notes writes the time in beside it, or write one yourself (“9:30 standup”).'}</p>}
+              ) : <p className="wl-quiet">{compact ? 'Write what you do on the log lines. The time is written in for you.' : 'Nothing logged. Write what you’re doing on the log lines as you go: Notes writes the time in beside it, or write one yourself: “9:30 standup”, “9:30-10:15 standup”, or “-10:15 standup” for when it finished.'}</p>}
               {takenOff('log')}
               <form className="wl-add is-log" onSubmit={(e) => void addLog(e)}>
-                <input type="text" value={logText} maxLength={300} placeholder={date === today ? 'What are you doing now?' : 'Add an entry (start it with a time)'} aria-label="Add a log entry" onChange={(e) => setLogText(e.target.value)} />
-                {named.length > 0 && tieSelect(logFor, setLogFor, 'Which to-do it’s for')}
-                <button type="submit" className="wl-pill" disabled={busy || !logText.trim()}>Log</button>
+                <input type="text" value={logText} maxLength={300} placeholder={date === today || logKind !== 'start' ? LOG_KINDS[logKind].ask : 'Add an entry (start it with a time)'} aria-label="Add a log entry" onChange={(e) => setLogText(e.target.value)} />
+                <button type="submit" className="wl-pill" disabled={busy || (!logText.trim() && logKind !== 'rest')}>Log</button>
+                <div className="wl-log-opts">
+                  <LogKindPick kind={logKind} took={took} onKind={(kind) => { setLogKind(kind); setTook(''); }} onTook={setTook} disabled={busy} />
+                  {named.length > 0 && logKind !== 'rest' && tieSelect(logFor, setLogFor, 'Which to-do it’s for')}
+                </div>
               </form>
             </section>
           </div>

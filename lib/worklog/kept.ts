@@ -19,6 +19,8 @@ export type Kept = {
   ties: Record<string, { todo: string; date: DateKey }>;
   notes?: Record<string, { text: string; date: DateKey }>;
   dropped?: Record<string, Omit<Dropped, 'anchor'> & { date: DateKey }>;
+  /** Log entries said to be a break, or said not to be one, whatever their words. */
+  breaks?: Record<string, { on: boolean; date: DateKey }>;
   repeats?: Repeat[];
 };
 
@@ -50,6 +52,7 @@ export async function readKeptDay(userId: string, date: DateKey) {
     ties: Object.fromEntries(ofDay(file.ties, date).map(([entry, tie]) => [entry, tie.todo])),
     notes: Object.fromEntries(ofDay(file.notes, date).map(([anchor, note]) => [anchor, note.text])),
     dropped: ofDay(file.dropped, date).map(([anchor, { kind, text, note, at }]): Dropped => ({ anchor, kind, text, note, at })).sort((a, b) => a.at - b.at),
+    breaks: Object.fromEntries(ofDay(file.breaks, date).map(([anchor, held]) => [anchor, held.on])),
     /** Something that comes round again hasn't been written onto this day yet (if it's today). */
     due: (file.repeats ?? []).some((repeat) => isDue(repeat, date)),
   };
@@ -62,6 +65,15 @@ export async function setTie(userId: string, date: DateKey, entry: string, todo:
     if (todo) file.ties[entry] = { todo, date };
     else delete file.ties[entry];
     trim(file.ties);
+  });
+}
+
+/** Say a log entry is a break (not time worked), or that it isn't. */
+export async function setBreak(userId: string, date: DateKey, entry: string, on: boolean) {
+  await change(userId, (file) => {
+    file.breaks = file.breaks ?? {};
+    file.breaks[entry] = { on, date };
+    trim(file.breaks);
   });
 }
 
