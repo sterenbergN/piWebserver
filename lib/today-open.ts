@@ -58,6 +58,8 @@ export type OpenSources = {
   study?: Pick<PlanData, 'tasks' | 'deadlines'>;
   followUps?: OpenFollowUp[];
   worklog?: { date: DateKey; text: string; anchor: string; ref: ItemRef }[];
+  /** The work log's to-dos for when there's time, which wait off its pages. */
+  whenever?: { id: string; text: string }[];
   notes?: QuickNote[];
   /** Things left to buy, and meal prep still to cook this week. */
   kitchen?: { left: number; prep: { id: string; title: string; servings: number }[]; weekEnd: DateKey };
@@ -139,6 +141,7 @@ export function openItems(sources: OpenSources, today: DateKey): OpenItem[] {
     out.push({ id: `followUp:${f.date}:${f.talkId}:${f.index}`, kind: 'followUp', title: f.text, day: null, href: `/journal?date=${f.date}`, detail: join(f.when, `from ${shortDay(f.date)}`), tick: { type: 'followUp', date: f.date, talkId: f.talkId, index: f.index } });
   }
   for (const t of sources.worklog ?? []) out.push({ id: `worklog:${t.date}:${t.anchor}`, kind: 'worklog', title: t.text, day: t.date, href: `/worklog?date=${t.date}`, tick: { type: 'worklog', date: t.date, ref: t.ref } });
+  for (const w of sources.whenever ?? []) out.push({ id: `worklog-whenever:${w.id}`, kind: 'worklog', title: w.text, day: null, href: '/worklog', detail: 'When there’s time' });
   for (const n of sources.notes ?? []) out.push({ id: `note:${n.id}`, kind: 'note', title: n.text, day: null, href: `/quick-notes#${spotId(n.id)}`, tick: { type: 'note', id: n.id } });
 
   // Stable, so what shares a day keeps the order above.

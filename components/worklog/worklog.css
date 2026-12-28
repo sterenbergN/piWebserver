@@ -89,6 +89,41 @@ li:hover > .wl-tools .wl-icon, .wl-carry li:hover .wl-icon, .wl-icon:focus-visib
 .wl-icon:hover:not(:disabled) { color: var(--accent-light); background: var(--input-bg); }
 .wl-icon.is-remove:hover:not(:disabled) { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.12); }
 .wl-icon:focus-visible { outline: 2px solid var(--accent-light); outline-offset: -2px; }
+.wl-icon.is-bang { font-weight: 800; }
+/* How much a to-do matters: "!" and "!!", as in the page's margin. */
+.wl-bang {
+  flex-shrink: 0; min-width: 1.3rem; height: 1.3rem; margin-top: 0.05rem; padding: 0 0.3rem; display: inline-grid; place-items: center; border: 0; border-radius: 6px;
+  font: inherit; font-size: 0.85rem; font-weight: 800; line-height: 1; letter-spacing: 0.05em; color: var(--warning-text); background: color-mix(in srgb, var(--warning) 18%, transparent);
+}
+button.wl-bang { cursor: pointer; }
+button.wl-bang:focus-visible { outline: 2px solid var(--accent-light); outline-offset: 2px; }
+.wl-bang[data-level="2"] { color: var(--danger-text); background: rgba(var(--danger-rgb), 0.16); }
+b.wl-bang { margin: 0 0.45rem 0 0; }
+.wl-todo.is-done .wl-bang, .wl-todo.is-moved .wl-bang { opacity: 0.55; }
+
+/* Notes: how a to-do ended, or why something was taken off. */
+.wl-note { align-self: flex-start; margin: 0.15rem 0 0; padding: 0.1rem 0 0.1rem 0.6rem; border: 0; border-left: 3px solid var(--surface-border); background: none; color: var(--foreground); font: inherit; font-size: 0.88rem; text-align: left; overflow-wrap: anywhere; cursor: text; }
+.wl-note:hover { border-left-color: var(--accent-light); }
+input.wl-edit.is-note { margin-top: 0.25rem; font-size: 0.88rem; }
+.wl-gone { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.55rem 0.7rem; border-radius: 10px; background: var(--input-bg); font-size: 0.88rem; overflow-wrap: anywhere; }
+.wl-dropped h4, .wl-next h4 { margin: 0; font-size: 0.82rem; font-weight: 600; color: var(--muted); }
+.wl-dropped ul, .wl-next ul, .wl-repeats ul { list-style: none; margin: 0; padding: 0; }
+.wl-dropped li { display: flex; align-items: center; gap: 0.5rem; font-size: 0.88rem; }
+.wl-dropped li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.wl-dropped s { margin-right: 0.35rem; color: var(--muted); }
+.wl-dropped li:hover .wl-icon { opacity: 1; }
+
+/* To-dos that come round again: what could go on the day, and the whole list in its sheet. */
+.wl-next { display: flex; flex-direction: column; gap: 0.35rem; padding-top: 0.75rem; border-top: 1px solid var(--surface-border); }
+.wl-next-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; }
+.wl-next-head .wl-link { flex-shrink: 0; font-size: 0.82rem; }
+.wl-next li { display: flex; align-items: center; gap: 0.6rem; padding: 0.25rem 0; }
+.wl-next-text { flex: 1; min-width: 0; font-size: 0.95rem; overflow-wrap: anywhere; }
+.wl-next-text small { display: block; font-size: 0.78rem; color: var(--muted); }
+.wl-repeats + .wl-repeats { margin-top: 1.1rem; }
+.wl-repeats h3 { margin: 0 0 0.3rem; font-size: 0.92rem; }
+.wl-repeats li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0.1rem 0.4rem; padding: 0.25rem 0; }
+.wl-repeats small { grid-column: 1 / -1; padding-left: 0.5rem; font-size: 0.78rem; color: var(--muted); }
 .wl-move { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; padding-top: 0.35rem; }
 .wl-date-pick { width: auto; max-width: 11rem; padding: 0.25rem 0.5rem; font-size: 0.82rem; }
 
@@ -113,7 +148,7 @@ select.wl-tie {
   background-color: transparent; color: var(--muted); font-size: 0.78rem; text-overflow: ellipsis; cursor: pointer;
 }
 select.wl-tie:hover, select.wl-tie:focus-visible { border-color: var(--surface-border); color: var(--foreground); }
-.wl-add.is-log select.wl-tie { align-self: center; margin: 0; max-width: 11rem; border-color: var(--surface-border); }
+.wl-add select.wl-tie, .wl-repeats select.wl-tie { align-self: center; margin: 0; max-width: 11rem; border-color: var(--surface-border); }
 
 .wl-add { display: flex; gap: 0.5rem; padding-top: 0.2rem; }
 .wl-add input { flex: 1; min-width: 0; padding: 0.55rem 0.8rem; }
@@ -146,20 +181,23 @@ input.wl-edit { padding: 0.3rem 0.5rem; font-size: 0.97rem; }
 .wl-page-foot { margin-top: 0.75rem; }
 
 @media (max-width: 640px) {
-  .wl-add input, input.wl-edit, .wl-jump { font-size: 16px; }
+  .wl-add input, input.wl-edit, input.wl-edit.is-note, .wl-jump { font-size: 16px; }
   .wl-card { padding: 0.9rem 0.8rem 0.95rem; border-radius: 14px; }
   .wl-page { padding-top: 0.75rem; }
   .wl-week { display: grid; grid-template-columns: auto repeat(7, minmax(0, 1fr)) auto; gap: 0.1rem; }
   .wl-week .wl-step { width: 1.7rem; height: 2.75rem; }
   .wl-jump { grid-column: 1 / -1; justify-self: start; margin: 0.35rem 0 0; max-width: 100%; }
-  .wl-add.is-log { flex-wrap: wrap; }
-  .wl-add.is-log input { flex-basis: 100%; }
+  .wl-add { flex-wrap: wrap; }
+  .wl-add input { flex-basis: 100%; }
+  .wl-repeats li { grid-template-columns: minmax(0, 1fr) auto; padding: 0.4rem 0; }
+  .wl-repeats li .wl-icon { grid-area: 1 / 2; }
+  .wl-repeats select.wl-tie { grid-area: 2 / 1; justify-self: start; margin-top: 0.25rem; }
   .wl-entry { gap: 0.5rem; }
   .wl-entry time { width: 4rem; font-size: 0.8rem; }
   .wl-entry:not(:last-child)::after { left: calc(4.9rem + 4.5px); }
 }
 @media (hover: none) {
-  .wl-add input, input.wl-edit, select.wl-tie, .wl-date-pick { font-size: 16px; }
+  .wl-add input, input.wl-edit, input.wl-edit.is-note, select.wl-tie, .wl-date-pick { font-size: 16px; }
   .wl-icon { opacity: 0.85; width: 2.4rem; height: 2.4rem; }
   .wl-tools { margin: -0.45rem -0.4rem -0.45rem 0; }
 }

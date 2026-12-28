@@ -20,12 +20,19 @@ export type ItemRef = { page: string; ink: string } | { page: string; text: stri
 /** A time written at the start of an entry, as written: `pm` only when it said so. */
 export type Clock = { h: number; m: number; pm?: boolean };
 
+/** How much a to-do matters: "!" beside it is 1, "!!" is 2. */
+export type Priority = 0 | 1 | 2;
+
 export type Todo = {
   /** Stays the same while its first piece of writing does: what log entries are tied to. */
   anchor: string;
   ref: ItemRef; refs: ItemRef[]; text: string; done: boolean; at: number; doneAt?: number; doneBy: string[];
   /** A ">" in its box: put off to another day, `movedTo` when it says which ("→ Dec 19"). */
   moved: boolean; movedTo?: string; movedBy: string[]; moveRef?: ItemRef;
+  /** "!" or "!!", in the margin beside its box or at the start of its words. */
+  priority: Priority;
+  /** What says so: typed in the margin, drawn there, or (`words`) written with the to-do itself. */
+  bangs: { refs: ItemRef[]; strokes: string[]; words: boolean };
   page: string; y: number; box: Box;
 };
 export type LogEntry = { anchor: string; ref: ItemRef; refs: ItemRef[]; text: string; at: number; clock?: Clock; until?: Clock; struck: boolean;
@@ -112,6 +119,18 @@ export function parseMove(text: string, from?: string): { date: string; rest: st
 /** "→ Dec 19", as it's written after a to-do that's been moved. */
 export const moveLabel = (date: string) => `→ ${new Date(`${date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })}`;
 
+/** What a line says, however it's spaced and punctuated: two that match are the same to-do. */
+export const sameWords = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+
+const BANGS = /^\s*(!+)\s*/;
+/** "!! Call Sam": how much it matters, and the words after. */
+export function parsePriority(text: string): { priority: Priority; rest: string } {
+  const match = BANGS.exec(text);
+  const rest = match ? text.slice(match[0].length).trim() : '';
+  if (!match || !rest) return { priority: 0, rest: text };
+  return { priority: match[1].length > 1 ? 2 : 1, rest };
+}
+
 const middleY = (box: Box) => box.y + box.h / 2;
 
 /** Pieces of writing on one row of the page, put together left to right. */
@@ -166,6 +185,16 @@ export function isChevron(pts: number[]) {
   return tipAt > 0.25 && tipAt < 0.75 && startsLeft && endsApart;
 }
 
+/**
+ * A mark drawn left of the tick boxes: an upright stroke is a "!" and a speck is its dot. Anything
+ * else there (a big loose tick) is null, and still counts as ticking the to-do off.
+ */
+export function marginMark(box: Box, layout: WorklogLayout): 'bang' | 'dot' | null {
+  if (box.x + box.w > layout.todo.box.x - layout.todo.box.r + 1) return null;
+  if (box.w < 4 && box.h < 4) return 'dot';
+  return box.h >= 5 && box.w <= box.h * 0.45 ? 'bang' : null;
+}
+
 function piecesOf(page: DayPage, layout: WorklogLayout, unit: number) {
   const made = new Map(page.strokes.map((stroke) => [stroke.id, stroke.createdAt]));
   const pieces: Piece[] = [];
@@ -203,7 +232,10 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
     const { ticks, flats, unit } = splitWorklogInk(page.strokes, layout);
     const made = new Map(page.strokes.map((stroke) => [stroke.id, stroke.createdAt]));
     const pieces = piecesOf(page, layout, unit);
-    const inTodo = pieces.filter((piece) => sectionAt(layout, middleY(piece.box)) === 'todo');
+    const allTodo = pieces.filter((piece) => sectionAt(layout, middleY(piece.box)) === 'todo');
+    // A "!" typed in the margin goes with the to-do beside it, and isn't one of its words.
+    const typedBangs = allTodo.filter((piece) => !piece.ink && /^!+$/.test(piece.text) && piece.box.x + piece.box.w / 2 < layout.todo.textX - 4);
+    const inTodo = allTodo.filter((piece) => !typedBangs.includes(piece));
     const inLog = pieces.filter((piece) => sectionAt(layout, middleY(piece.box)) === 'log');
 
     const pageTodos: Todo[] = rows(inTodo).map((row) => {
@@ -224,11 +256,13 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
         text = written.rest;
         movedTo = written.date;
       }
+      const urgent = parsePriority(text);
+      text = urgent.rest;
       const box = joinBoxes(words.map((piece) => piece.box));
       return {
         anchor: words[0].anchor, ref: words[0].ref, refs: words.map((piece) => piece.ref), text,
         done: false, at: Math.min(...words.map((piece) => piece.at)), doneBy: [], moved: !!movedTo, ...(movedTo ? { movedTo } : {}), movedBy: [],
-        ...(moveRef ? { moveRef } : {}), page: page.id, y: middleY(box), box,
+        ...(moveRef ? { moveRef } : {}), priority: urgent.priority, bangs: { refs: [], strokes: [], words: urgent.priority > 0 }, page: page.id, y: middleY(box), box,
       };
     });
     const markDone = (todo: Todo, stroke: string) => {
@@ -238,19 +272,36 @@ export function parseDay(pages: DayPage[], date?: string): ParsedDay {
       if (at !== undefined) todo.doneAt = Math.min(todo.doneAt ?? at, at);
     };
     // A mark in the box goes with the to-do on its row: the nearest, within most of a row's height.
-    for (const tick of ticks) {
-      const y = middleY(tick.box);
+    const nearest = (y: number) => {
       let best: Todo | null = null;
       for (const todo of pageTodos) {
         const away = Math.abs(todo.y - y);
         if (away <= layout.todo.rowH * 0.8 && (!best || away < Math.abs(best.y - y))) best = todo;
       }
+      return best;
+    };
+    for (const piece of typedBangs) {
+      const todo = nearest(middleY(piece.box));
+      if (!todo) continue;
+      todo.bangs.refs.push(piece.ref);
+      todo.priority = Math.max(todo.priority, piece.text.length > 1 ? 2 : 1) as Priority;
+    }
+    const drawn = new Map<Todo, number>();
+    for (const tick of ticks) {
+      const best = nearest(middleY(tick.box));
       if (!best) continue;
+      const mark = marginMark(tick.box, layout);
+      if (mark) {
+        best.bangs.strokes.push(tick.id);
+        if (mark === 'bang') drawn.set(best, (drawn.get(best) ?? 0) + 1);
+        continue;
+      }
       if (isChevron(tick.pts)) {
         best.moved = true;
         best.movedBy.push(tick.id);
       } else markDone(best, tick.id);
     }
+    for (const [todo, bangs] of drawn) todo.priority = Math.max(todo.priority, Math.min(2, bangs)) as Priority;
     for (const flat of flats) {
       const todo = pageTodos.find((item) => strikes(flat.box, item.box));
       if (todo) markDone(todo, flat.id);

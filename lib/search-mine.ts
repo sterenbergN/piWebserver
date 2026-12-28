@@ -25,6 +25,8 @@ import { studyFolder } from '@/lib/study/store';
 import { normalizeTests } from '@/lib/study/study';
 import { listsFile } from '@/lib/wishlist/store';
 import { normalizeWishlist } from '@/lib/wishlist/model';
+import type { Kept } from '@/lib/worklog/kept';
+import { EVERY, type Repeat } from '@/lib/worklog/repeats';
 import { pageDay } from '@/lib/worklog/store';
 import { isWorklogTemplate } from '@/lib/worklog/layout';
 
@@ -163,6 +165,20 @@ async function typedOn(file: string) {
   if (!raw.includes('"kind":"text"') && !raw.includes('"kind":"mark"')) return '';
   const elements = alive((JSON.parse(raw) as RecordFile<PageElement>).items);
   return text(...elements.map((e) => (e.kind === 'text' ? (e.md ? markdownToPlain(e.text) : e.text) : e.kind === 'mark' ? e.label : '')));
+}
+
+/** What the work log keeps off its pages: notes on to-dos, what was taken off and why, and the to-dos that come round again. */
+async function worklogKept(userId: string, shelf: Shelf) {
+  return fromFile<Partial<Kept>>(shelf, data('worklog', `${userId}.json`), (kept) => {
+    const days = new Map<string, string[]>();
+    const add = (date: string, ...words: string[]) => days.set(date, [...(days.get(date) ?? []), ...words]);
+    for (const note of Object.values(kept.notes ?? {})) add(note.date, note.text);
+    for (const item of Object.values(kept.dropped ?? {})) add(item.date, item.text, item.note);
+    return [
+      ...[...days].map(([day, words]): Doc => ({ kind: 'worklog', title: `${dayName(day)}, notes`, subtitle: 'Work log', at: day, url: `/worklog?date=${day}`, body: text(...words) })),
+      ...list<Repeat>(kept.repeats).map((repeat): Doc => ({ kind: 'worklog', title: repeat.text, subtitle: EVERY[repeat.every]?.label, at: new Date(repeat.createdAt).toISOString(), url: '/worklog', body: '' })),
+    ];
+  });
 }
 
 async function notebookDocs(folder: string, notebook: Notebook, shelf: Shelf): Promise<Doc[]> {
@@ -365,7 +381,7 @@ async function coffee(userId: string, shelf: Shelf) {
   });
 }
 
-const PLACES = [quickNotes, notes, journal, privatePosts, reader, skills, chores, habits, study, wishlist, golf, recipes, workouts, coffee];
+const PLACES = [quickNotes, notes, worklogKept, journal, privatePosts, reader, skills, chores, habits, study, wishlist, golf, recipes, workouts, coffee];
 
 async function gather(userId: string, shelf: Shelf): Promise<Doc[]> {
   // One damaged or half-written file only leaves its own things out. The reason stays out of the logs: it could quote what's in the file.

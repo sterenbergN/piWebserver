@@ -10,7 +10,7 @@ import { countKinds, groupOf, groupOpen, openItems, withoutUnsent, type OpenItem
 import type { Change } from '../lib/offline/outbox';
 import { readChores } from '../lib/chores/store';
 import { loadOpen } from '../lib/today-open-load';
-import { addTodo, getDay, openTodos, setDone } from '../lib/worklog/store';
+import { addTodo, getDay, openTodos, saveRepeat, setDone } from '../lib/worklog/store';
 import { data, enterSeededSite, TODAY, WEEK, write, YESTERDAY, ZONE } from './today-seed';
 
 const smoke = readFileSync('scripts/smoke-check.mjs', 'utf-8');
@@ -127,6 +127,13 @@ test('work log to-dos: what’s left on recent days, once, and not what was done
   assert.equal((await openTodos('carol', TODAY)).length, 1);
   await setDone('carol', date, ref, false);
   assert.equal((await openTodos('carol', TODAY)).length, 2);
+
+  // What waits for when there's time is here with no date, unless it's on a page already.
+  await saveRepeat('carol', 'WinCC OA training', 'whenever');
+  await saveRepeat('carol', 'Order parts', 'whenever');
+  await saveRepeat('carol', 'Engineering question', 'daily');
+  const after = (await loadOpen('carol', { today: TODAY, timeZone: ZONE })).items.filter((i) => i.kind === 'worklog');
+  assert.deepEqual(after.map((i) => [i.title, i.day, i.tick?.type]), [['Quote for Acme', before, 'worklog'], ['order parts', TODAY, 'worklog'], ['WinCC OA training', null, undefined]]);
 });
 
 test('what this device ticked and hasn’t sent is off the list; what it took back is on it', async () => {

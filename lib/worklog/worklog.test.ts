@@ -11,10 +11,12 @@ import { splitWorklogInk } from './ink';
 import type { PageRecord, StrokeElement, TextElement } from '@/lib/notes/items';
 import { sectionAt, todoBoxCentre, typedTop, worklogLayout } from './layout';
 import { nextWorklogPage } from './pages';
-import { isChevron, parseClock, parseDay, parseMove, type DayPage, type DayStroke } from './parse';
+import { isChevron, parseClock, parseDay, parseMove, parsePriority, sameWords, type DayPage, type DayStroke } from './parse';
+import { readRepeats, removeRepeat } from './kept';
+import { isDue, upNext } from './repeats';
 import { pageFull, stampFor, stampText } from './rows';
-import { addLog, addMorePage, addTodo, carryOver, cleanRemoved, fixText, getDay, moveTodo, openDay, removeItem, restoreItem, setDone, tieEntry } from './store';
-import { clockOn, dayMarkdown, daySpan, timeline } from './timeline';
+import { addLog, addMorePage, addTodo, carryOver, cleanRemoved, editRepeat, fixText, getDay, moveTodo, noteDropped, noteTodo, openDay, openTodos, putDue, putRepeat, removeItem, repeatsAt, restoreItem, saveRepeat, setDone, setPriority, tieEntry } from './store';
+import { byPriority, clockOn, dayMarkdown, daySpan, timeline } from './timeline';
 
 const layout = worklogLayout();
 const T0 = new Date(2026, 11, 17, 9, 0).getTime();
@@ -136,11 +138,12 @@ test('the timeline picks am or pm by when it was written, and runs each entry to
   assert.deepEqual(entries.map((e) => e.minutes), [15, 45, null, 30, null]);
 
   const md = dayMarkdown(date, [
-    { anchor: 'k', ref: { page: 'p', ink: 'k' }, refs: [], text: 'Email Sam', done: true, at: 0, doneBy: [], moved: false, movedBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
-    { anchor: 'j', ref: { page: 'p', ink: 'j' }, refs: [], text: 'Order parts', done: false, at: 0, doneBy: [], moved: true, movedTo: '2026-12-18', movedBy: [], page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
-  ], entries, { 'login bug': 'k', standup: 'k' }, (ms) => `${new Date(ms).getHours()}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`);
+    { anchor: 'k', ref: { page: 'p', ink: 'k' }, refs: [], text: 'Email Sam', done: true, at: 0, doneBy: [], moved: false, movedBy: [], priority: 0, bangs: { refs: [], strokes: [], words: false }, page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
+    { anchor: 'j', ref: { page: 'p', ink: 'j' }, refs: [], text: 'Order parts', done: false, at: 0, doneBy: [], moved: true, movedTo: '2026-12-18', movedBy: [], priority: 2, bangs: { refs: [], strokes: [], words: false }, page: 'p', y: 0, box: { x: 0, y: 0, w: 1, h: 1 } },
+  ], entries, { 'login bug': 'k', standup: 'k' }, (ms) => `${new Date(ms).getHours()}:${String(new Date(ms).getMinutes()).padStart(2, '0')}`, { notes: { k: 'Sent him v2' }, dropped: [{ anchor: 'd', kind: 'todo', text: 'Book the van', note: 'Sam is driving', at: 0 }] });
+  assert.match(md, /### Taken off\n- Book the van: Sam is driving/);
   // Time spent on a to-do adds up from the entries tied to it.
-  assert.match(md, /- \[x\] Email Sam \(1h\)\n- \[>\] Order parts \(moved to .*Dec 18\)/);
+  assert.match(md, /- \[x\] Email Sam \(1h\)\n {2}- Sent him v2\n- \[>\] !! Order parts \(moved to .*Dec 18\)/);
   assert.match(md, /- 9:30: standup \(15m, for: Email Sam\)\n- 9:45: login bug \(45m, for: Email Sam\)\n- 10:30: review \(30m\)\n- 17:00: home/);
   assert.doesNotMatch(md, /mistake/);
   assert.match(md, /Logged: 1h 30m/);
@@ -464,6 +467,164 @@ test('yesterday’s unfinished to-do can be taken off from here, and isn’t off
 
 test('what comes back to be restored is checked', () => {
   for (const bad of [null, [], [{}], [{ page: 'p', elements: 'x', readings: [] }], [{ page: 7, elements: [], readings: [] }]]) assert.equal(cleanRemoved(bad), null);
+});
+
+// ── What matters most ────────────────────────────────────────────────────────
+
+test('a "!" drawn or typed beside a to-do, or written before it, says how much it matters', () => {
+  assert.deepEqual(parsePriority('!! Call Sam'), { priority: 2, rest: 'Call Sam' });
+  assert.deepEqual(parsePriority('!Call Sam'), { priority: 1, rest: 'Call Sam' });
+  assert.deepEqual(parsePriority('Call Sam!'), { priority: 0, rest: 'Call Sam!' });
+  assert.deepEqual(parsePriority('!!'), { priority: 0, rest: '!!' });
+
+  /** A "!" by hand in the margin: an upright stroke and its dot. */
+  const bang = (id: string, row: number, x: number): DayStroke[] => {
+    const { y } = todoBoxCentre(layout, row);
+    return [{ id, pts: [x, y - 7, 0.5, x + 0.4, y - 2, 0.5, x + 0.2, y + 3, 0.5], width: 1.4, createdAt: min(2) }, { id: `${id}-dot`, pts: [x, y + 6, 0.5, x + 0.6, y + 6.4, 0.5], width: 1.4, createdAt: min(2) }];
+  };
+  const strokes = [0, 1, 2, 3].map((row) => word(`w${row}`, 60, todoBaseline(row), 80, min(row)));
+  strokes.push(...bang('one', 0, 20), ...bang('two-a', 1, 14), ...bang('two-b', 1, 22), tick('done', 1, min(9)), tick('plain', 3, min(9)));
+  const typed: DayPage['texts'] = [{ id: 'mark', x: 14, y: typedTop(layout, 'todo', 2, 13), w: 15, h: 17, text: '!!', size: 13, createdAt: min(5) }];
+  const { todos } = parseDay([readPage('p1', strokes, { w0: 'Email', w1: 'Order', w2: 'Call', w3: '! Pack' }, typed)], '2026-12-17');
+  assert.deepEqual(todos.map((t) => [t.text, t.priority, t.done, t.anchor]), [['Email', 1, false, 'w0'], ['Order', 2, true, 'w1'], ['Call', 2, false, 'w2'], ['Pack', 1, true, 'w3']]);
+  assert.deepEqual(byPriority(todos).map((t) => t.text), ['Order', 'Call', 'Email', 'Pack'], 'the ones that matter most first, otherwise as they are on the page');
+});
+
+test('a priority set from the computer goes in the margin, once, and follows the to-do', async () => {
+  const DAY = '2027-01-11';
+  await addTodo(USER, DAY, '!! Call Sam');
+  await addTodo(USER, DAY, 'Order parts');
+  let day = await getDay(USER, DAY);
+  assert.deepEqual(day.todos.map((t) => [t.text, t.priority, t.bangs.words]), [['Call Sam', 2, false], ['Order parts', 0, false]]);
+  const [sam, parts] = day.todos;
+  const marks = async () => (await readPageFile(USER, day.notebook!, day.pages[0].id)).elements.filter((e): e is TextElement => e.kind === 'text' && /^!+$/.test(e.text)).map((e) => e.text);
+  await setPriority(USER, DAY, parts.ref, 1);
+  await setPriority(USER, DAY, parts.ref, 2);
+  await setPriority(USER, DAY, sam.ref, 0);
+  assert.deepEqual(await marks(), ['!!'], 'one mark, for the one that has it');
+  day = await getDay(USER, DAY);
+  assert.deepEqual(day.todos.map((t) => [t.anchor, t.priority]), [[sam.anchor, 0], [parts.anchor, 2]]);
+
+  // Written into its words by a correction, then set from the button: said in one place.
+  await fixText(USER, DAY, sam.ref, '! Call Sam');
+  day = await getDay(USER, DAY);
+  assert.deepEqual([day.todos[0].text, day.todos[0].priority, day.todos[0].bangs.words], ['Call Sam', 1, true]);
+  await setPriority(USER, DAY, day.todos[0].ref, 0);
+  day = await getDay(USER, DAY);
+  assert.deepEqual([day.todos[0].text, day.todos[0].priority], ['Call Sam', 0]);
+
+  await moveTodo(USER, DAY, parts.ref, '2027-01-12');
+  assert.deepEqual((await getDay(USER, '2027-01-12')).todos.map((t) => [t.text, t.priority]), [['Order parts', 2]]);
+  const removed = await removeItem(USER, DAY, parts.ref);
+  assert.deepEqual(await marks(), [], 'its mark goes with it');
+  await restoreItem(USER, DAY, removed!);
+  assert.equal((await getDay(USER, DAY)).todos[1].priority, 2);
+});
+
+// ── Notes ────────────────────────────────────────────────────────────────────
+
+test('a note stays with its to-do, and why something was taken off stays with the day', async () => {
+  const DAY = '2027-01-13';
+  await addTodo(USER, DAY, 'Send the quote');
+  await addTodo(USER, DAY, 'Book the van');
+  let day = await getDay(USER, DAY);
+  const [quote, van] = day.todos;
+  await setDone(USER, DAY, quote.ref, true);
+  assert.equal(await noteTodo(USER, DAY, quote.anchor, '  Sent v2,\nwaiting on Sam '), true);
+  assert.equal(await noteTodo(USER, DAY, 'nope', 'x'), false);
+  assert.deepEqual((await getDay(USER, DAY)).notes, { [quote.anchor]: 'Sent v2, waiting on Sam' });
+  // Taken off and put back: the note's still its own.
+  const gone = await removeItem(USER, DAY, quote.ref);
+  assert.deepEqual((await getDay(USER, DAY)).notes, {});
+  await restoreItem(USER, DAY, gone!);
+  assert.deepEqual((await getDay(USER, DAY)).notes, { [quote.anchor]: 'Sent v2, waiting on Sam' });
+  await noteTodo(USER, DAY, quote.anchor, '');
+  assert.deepEqual((await getDay(USER, DAY)).notes, {});
+
+  await removeItem(USER, DAY, van.ref);
+  await noteDropped(USER, DAY, { anchor: van.anchor, kind: 'todo', text: 'Book the van', note: 'Sam is driving' });
+  day = await getDay(USER, DAY);
+  assert.deepEqual(day.dropped.map(({ at: _at, ...d }) => d), [{ anchor: van.anchor, kind: 'todo', text: 'Book the van', note: 'Sam is driving' }]);
+  assert.deepEqual((await getDay(USER, '2027-01-14')).dropped, []);
+  await noteDropped(USER, DAY, { anchor: van.anchor, kind: 'todo', text: '', note: '' });
+  assert.deepEqual((await getDay(USER, DAY)).dropped, []);
+});
+
+// ── To-dos that come round again ─────────────────────────────────────────────
+
+test('when a repeating to-do is due', () => {
+  // 2027-01-16 is a Saturday.
+  assert.equal(isDue({ every: 'daily', last: '2027-01-15' }, '2027-01-16'), true);
+  assert.equal(isDue({ every: 'daily', last: '2027-01-16' }, '2027-01-16'), false);
+  assert.equal(isDue({ every: 'daily', last: '2027-01-17' }, '2027-01-16'), false, 'not onto a day gone by');
+  assert.equal(isDue({ every: 'weekdays' }, '2027-01-16'), false);
+  assert.equal(isDue({ every: 'weekdays', last: '2027-01-15' }, '2027-01-18'), true);
+  assert.equal(isDue({ every: 'monthly', last: '2027-01-02' }, '2027-01-31'), false);
+  assert.equal(isDue({ every: 'monthly', last: '2027-01-31' }, '2027-02-01'), true);
+  assert.equal(isDue({ every: 'monthly' }, '2027-01-16'), true);
+  assert.equal(isDue({ every: 'whenever' }, '2027-01-16'), false);
+});
+
+test('daily and monthly to-dos go onto the day by themselves, once; the rest wait to be put there', async () => {
+  const ME = 'repeats-user';
+  assert.equal(await putDue(ME, '2027-01-18'), 0);
+  assert.equal((await getDay(ME, '2027-01-18')).notebook, null, 'nothing due makes no work log');
+  await saveRepeat(ME, '! Engineering question', 'daily');
+  await saveRepeat(ME, 'Siemens Partner Academy course', 'monthly');
+  await saveRepeat(ME, 'WinCC OA training', 'whenever');
+  assert.equal((await getDay(ME, '2027-01-18')).due, true);
+  // Two devices opening the day at once.
+  const put = await Promise.all([putDue(ME, '2027-01-18'), putDue(ME, '2027-01-18')]);
+  assert.deepEqual(put.sort(), [0, 2]);
+  let day = await getDay(ME, '2027-01-18');
+  assert.deepEqual([day.due, day.todos.map((t) => [t.text, t.priority])], [false, [['Engineering question', 1], ['Siemens Partner Academy course', 0]]]);
+  // Not today: taken off, it stays off.
+  await removeItem(ME, '2027-01-18', day.todos[0].ref);
+  assert.equal(await putDue(ME, '2027-01-18'), 0);
+  // The next day: the daily one again, not the monthly one, which is offered as unfinished.
+  assert.equal(await putDue(ME, '2027-01-19'), 1);
+  day = await getDay(ME, '2027-01-19');
+  assert.deepEqual([day.todos.map((t) => t.text), day.carry?.todos.map((t) => t.text)], [['Engineering question'], ['Siemens Partner Academy course']]);
+
+  const waiting = async (date: string) => upNext(await repeatsAt(ME, date), new Set((await getDay(ME, date)).todos.map((t) => sameWords(t.text))), sameWords).map((r) => r.text);
+  assert.deepEqual(await waiting('2027-01-19'), ['Siemens Partner Academy course', 'WinCC OA training']);
+  const wincc = (await readRepeats(ME)).find((r) => r.every === 'whenever')!;
+  await putRepeat(ME, wincc.id, '2027-01-19');
+  await putRepeat(ME, wincc.id, '2027-01-19');
+  day = await getDay(ME, '2027-01-19');
+  assert.deepEqual(day.todos.map((t) => t.text), ['Engineering question', 'WinCC OA training'], 'not twice');
+  assert.deepEqual(await waiting('2027-01-20'), ['Siemens Partner Academy course', 'WinCC OA training'], 'and there again for another day');
+
+  // Ticked on its page, the monthly one isn't offered again until the next month.
+  const course = (await getDay(ME, '2027-01-18')).todos[0];
+  await setDone(ME, '2027-01-18', course.ref, true);
+  assert.deepEqual(await waiting('2027-01-20'), ['WinCC OA training']);
+  assert.equal((await repeatsAt(ME, '2027-01-20')).find((r) => r.every === 'monthly')!.doneOn, '2027-01-18');
+  assert.equal(await putDue(ME, '2027-02-01'), 2);
+
+  // Already on the day by hand: marked as put there, not written twice.
+  await addTodo(ME, '2027-02-02', 'engineering question!');
+  assert.equal(await putDue(ME, '2027-02-02'), 0);
+  assert.equal((await getDay(ME, '2027-02-02')).todos.length, 1);
+});
+
+test('a repeating to-do can be changed, said again another way, and stopped', async () => {
+  const ME = 'repeats-edit';
+  await saveRepeat(ME, 'Read the news', 'daily');
+  await saveRepeat(ME, 'read the news.', 'weekdays');
+  let list = await readRepeats(ME);
+  assert.deepEqual(list.map((r) => r.every), ['weekdays'], 'one, not two');
+  await editRepeat(ME, list[0].id, { text: '!! Read the paper' });
+  list = await readRepeats(ME);
+  assert.deepEqual([list[0].text, list[0].priority, list[0].every], ['Read the paper', 2, 'weekdays']);
+  assert.equal(await removeRepeat(ME, list[0].id), true);
+  assert.equal(await removeRepeat(ME, list[0].id), null);
+  assert.deepEqual(await openTodos(ME, '2027-01-18'), []);
+});
+
+test('Notes puts the day’s repeating to-dos on after its own page has been sent', async () => {
+  const view = await fs.readFile(path.join(original, 'components/notes/NotebookView.tsx'), 'utf8');
+  assert.match(view, /if \(!worklogToday\) return;[\s\S]{0,60}await syncNow\(\);[\s\S]{0,220}action: 'due'/);
 });
 
 test('a day that runs out of lines carries on over another page, headed with the day', async () => {

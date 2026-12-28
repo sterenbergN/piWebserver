@@ -9,7 +9,7 @@ import { applyHabitAction, emptyHabitsData } from '../lib/habits/habits';
 import { localToday } from '../lib/habits/dates';
 import type { QuickNote } from '../lib/quick-notes/quick-notes';
 import { applyKitchenAction, emptyKitchen, normalizeKitchen, type KitchenAction } from '../lib/recipes/kitchen';
-import { addTodo, fixText, getDay } from '../lib/worklog/store';
+import { addTodo, getDay, removeItem } from '../lib/worklog/store';
 
 // Turning a quick note into something, against the features' own logic behind a stand-in fetch.
 
@@ -41,7 +41,8 @@ before(async () => {
     }
     if (url === '/api/worklog') {
       if (body.action === 'add-todo') await addTodo(USER, body.date, body.text);
-      else await fixText(USER, body.date, body.ref, body.text);
+      else if (body.action === 'remove') await removeItem(USER, body.date, body.ref);
+      else throw new Error(`unexpected ${body.action}`);
       return say({ success: true, day: await getDay(USER, body.date) });
     }
     throw new Error(`unexpected ${url}`);
@@ -83,6 +84,11 @@ test('a work log to-do goes on today’s page, and undo takes that line off', as
   assert.equal(made.path, `/worklog?date=${today}`);
   assert.deepEqual((await getDay(USER, today)).todos.map((t) => t.text), ['Email Sam', 'Order parts', 'Email Sam']);
   await made.remove!();
+  assert.deepEqual((await getDay(USER, today)).todos.map((t) => t.text), ['Email Sam', 'Order parts']);
+  // One that matters: its "!" is in the margin, not in the words, and undo still finds it.
+  const urgent = await turnInto('worklog', note('!! Call Lee'));
+  assert.deepEqual((await getDay(USER, today)).todos.map((t) => [t.text, t.priority]).pop(), ['Call Lee', 2]);
+  await urgent.remove!();
   assert.deepEqual((await getDay(USER, today)).todos.map((t) => t.text), ['Email Sam', 'Order parts']);
 });
 

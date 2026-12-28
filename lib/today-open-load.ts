@@ -14,6 +14,8 @@ import { readVisibleRecipes } from '@/lib/recipes/book';
 import { emptyKitchen, mealsToday } from '@/lib/recipes/kitchen';
 import { readKitchen } from '@/lib/recipes/kitchen-read';
 import { readPlan } from '@/lib/study/store';
+import { readRepeats } from '@/lib/worklog/kept';
+import { sameWords } from '@/lib/worklog/parse';
 import { openTodos } from '@/lib/worklog/store';
 import { kitchenNow } from './today-kitchen';
 import { openItems, type OpenItem, type OpenKind, type OpenSources } from './today-open';
@@ -61,7 +63,12 @@ export async function loadOpen(userId: string, { today, timeZone, isAdmin = fals
     read(['habit'], async () => { sources.habits = await readHabits(userId, today); }),
     read(['study'], async () => { sources.study = await readPlan(userId); }),
     read(['followUp'], async () => { sources.followUps = openFollowUps(await readJournal(userId), today); }),
-    read(['worklog'], async () => { sources.worklog = await openTodos(userId, today); }),
+    read(['worklog'], async () => { 
+      sources.worklog = await openTodos(userId, today);
+      // One that's on a page already is there as itself.
+      const onPage = new Set(sources.worklog.map((t) => sameWords(t.text)));
+      sources.whenever = (await readRepeats(userId)).filter((r) => r.every === 'whenever' && !onPage.has(sameWords(r.text)));
+    }),
     read(['note'], async () => { sources.notes = openNotes(await readQuickNotes(userId)); }),
   ]);
   return { today, items: openItems(sources, today), failed: [...failed] };

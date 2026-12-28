@@ -7,22 +7,25 @@ import { orderBetween, type LibraryRecord, type Notebook, type PageElement, type
 import { readerStatus } from '@/lib/notes/recognizer';
 import { addInkLines, editInkLine, readBookItems, readInkText, readLibrary, readPageFile, syncBook, syncLibrary, syncPage } from '@/lib/notes/store';
 import { isWorklogTemplate, layoutOf, rowAt, todoBoxCentre, typedTop, WORKLOG_PAGE, worklogLayout } from './layout';
-import { idsOfKey, moveLabel, parseClock, parseDay, type DayPage, type ItemRef, type LogEntry, type ParsedDay, type Todo } from './parse';
+import { addRepeat, changeRepeat, claimDue, readKeptDay, readRepeats, setDropped, setNote, setTie, type Dropped } from './kept';
+import { idsOfKey, moveLabel, parseClock, parseDay, parsePriority, sameWords, type DayPage, type ItemRef, type LogEntry, type ParsedDay, type Priority, type Todo } from './parse';
+import type { Every, Repeat, RepeatNow } from './repeats';
 import { isPen, nextFreeRow, STAMP_SIZE } from './rows';
-import { readTies, setTie } from './ties';
 
 // The work log on the server: a notebook in Notes with a page a day (and continuation pages when
 // a day runs over), read into to-dos and log entries. Everything the formatted view changes goes
 // onto the pages themselves, as a Notes device would put it there: a to-do typed on the computer
 // is a text box on the next free to-do line, ticking one draws a tick in its box, moving one to
-// another day draws a ">" in its box and writes "→ Dec 19" after it, removing one rubs it out,
-// and a correction to what the reader made of some writing is kept with that writing's reading.
-// So the pages stay the record, and the iPad shows whatever was done from the computer. The one exception is which
-// log entries are for which to-do (ties.ts).
+// another day draws a ">" in its box and writes "→ Dec 19" after it, one that matters gets a "!"
+// in the margin, removing one rubs it out, and a correction to what the reader made of some
+// writing is kept with that writing's reading. So the pages stay the record, and the iPad shows
+// whatever was done from the computer. What there's no place on the paper for (which log entries
+// were for which to-do, notes, to-dos that come round again) is in kept.ts.
 
 const NOTEBOOK_TITLE = 'Work log';
 const INK = '#1f2937';
 const TICK = '#2563eb';
+const URGENT = '#dc2626';
 const TYPED_SIZE = 13;
 const LINE_HEIGHT = 1.3;
 export const MAX_ITEM_CHARS = 300;
@@ -150,9 +153,15 @@ export type WorklogDay = ParsedDay & {
   reader: { state: string; problem: string };
   days: string[];
   /** Unfinished to-dos on the last day before this one, to bring forward. */
-  carry: { from: string; todos: { text: string; ref: ItemRef }[] } | null;
+  carry: { from: string; todos: { text: string; ref: ItemRef; anchor: string; priority: Priority }[] } | null;
   /** Which to-do each log entry was for, by their anchors. */
   ties: Record<string, string>;
+  /** Notes on to-dos, by their anchors: how it ended, usually. */
+  notes: Record<string, string>;
+  /** What was taken off with a word on why. */
+  dropped: Dropped[];
+  /** To-dos that come round again are waiting to be written on this day, if it's today. */
+  due: boolean;
 };
 
 /** Open to-dos worth bringing forward: not done, and not already moved to a day of their own. */
@@ -161,8 +170,8 @@ const leftOpen = (todos: Todo[]) => todos.filter((todo) => !todo.done && !todo.m
 /** A day of the log, read. Starts reading any writing that hasn't been, and says so. */
 export async function getDay(userId: string, date: string): Promise<WorklogDay> {
   const reader = readerStatus();
-  const notebook = await findWorklog(userId);
-  if (!notebook) return { notebook: null, date, pages: [], todos: [], log: [], reading: false, reader, days: [], carry: null, ties: {} };
+  const [notebook, kept] = await Promise.all([findWorklog(userId), readKeptDay(userId, date)]);
+  if (!notebook) return { notebook: null, date, pages: [], todos: [], log: [], reading: false, reader, days: [], carry: null, ...kept, ties: {}, notes: {} };
   const all = await pagesOf(userId, notebook.id);
   const days = daysOf(all);
   const loaded = await loadDayPages(userId, notebook.id, date);
@@ -174,11 +183,11 @@ export async function getDay(userId: string, date: string): Promise<WorklogDay> 
   if (earlier) {
     const open = leftOpen(parseLoaded(await loadDayPages(userId, notebook.id, earlier), earlier).todos);
     const have = new Set(parsed.todos.map((todo) => normal(todo.text)));
-    const missing = open.filter((todo) => !have.has(normal(todo.text))).map(({ text, ref }) => ({ text, ref }));
+    const missing = open.filter((todo) => !have.has(normal(todo.text))).map(({ text, ref, anchor, priority }) => ({ text, ref, anchor, priority }));
     if (missing.length) carry = { from: earlier, todos: missing };
   }
   const anchors = new Set([...parsed.todos.map((todo) => todo.anchor)]);
-  const ties = Object.fromEntries(Object.entries(await readTies(userId, date)).filter(([entry, todo]) => anchors.has(todo) && parsed.log.some((e) => e.anchor === entry)));
+  const ties = Object.fromEntries(Object.entries(kept.ties).filter(([entry, todo]) => anchors.has(todo) && parsed.log.some((e) => e.anchor === entry)));
   return {
     notebook: notebook.id, date, ...parsed,
     pages: loaded.map((page) => {
@@ -189,7 +198,7 @@ export async function getDay(userId: string, date: string): Promise<WorklogDay> 
       };
     }),
     reading: loaded.some((page) => page.stale) && reader.state !== 'unavailable',
-    reader, days, carry, ties,
+    reader, days, carry, ties, notes: Object.fromEntries(Object.entries(kept.notes).filter(([anchor]) => anchors.has(anchor))), dropped: kept.dropped, due: kept.due,
   };
 }
 
@@ -212,10 +221,10 @@ export async function openTodos(userId: string, today: string, days = 14) {
   return out;
 }
 
-const normal = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const normal = sameWords;
 
-/** A typed line as it goes on the page: a log entry's time in the time column, its words after it. */
-type Typed = string | { time: string; text: string };
+/** A typed line as it goes on the page: a log entry's time in the time column, a to-do's "!" in the margin. */
+type Typed = { text: string; time?: string; priority?: Priority };
 
 /**
  * Type lines onto the day's pages, each on the next free line of its section after anything
@@ -248,11 +257,13 @@ async function typeLines(userId: string, date: string, section: 'todo' | 'log', 
       const right = page.record.w - 24;
       const out = placed[page.record.id] ??= [];
       const first = out.length;
-      if (section === 'todo') out.push(box(layout.todo.textX, right - layout.todo.textX, typeof item === 'string' ? item : item.text));
-      else {
+      if (section === 'todo') {
+        out.push(box(layout.todo.textX, right - layout.todo.textX, item.text));
+        if (item.priority) out.push(bangBox(item.priority, y + (TYPED_SIZE * LINE_HEIGHT) / 2, now));
+      } else {
         const words = layout.log.gutter + 6;
-        if (typeof item !== 'string' && item.time) out.push(box(layout.log.textX, layout.log.gutter - layout.log.textX + 4, item.time));
-        out.push(box(words, right - words, typeof item === 'string' ? item : item.text));
+        if (item.time) out.push(box(layout.log.textX, layout.log.gutter - layout.log.textX + 4, item.time));
+        out.push(box(words, right - words, item.text));
       }
       anchors.push(`${out[first].id}.0`);
       index += 1;
@@ -267,11 +278,19 @@ async function typeLines(userId: string, date: string, section: 'todo' | 'log', 
   return anchors;
 }
 
+/** "!" or "!!" in the margin, left of a to-do's box and level with its words. */
+const bangBox = (priority: Priority, middle: number, now: number): TextElement => ({
+  id: newId(), kind: 'text', x: 14, y: middle - (TYPED_SIZE * LINE_HEIGHT) / 2, w: 15, h: TYPED_SIZE * LINE_HEIGHT, rot: 0,
+  text: '!'.repeat(priority), size: TYPED_SIZE, color: URGENT, font: 'sans', bold: true, createdAt: now, updatedAt: now,
+});
+
 const clean = (text: string) => text.replace(/\s+/g, ' ').trim().slice(0, MAX_ITEM_CHARS);
 
 export async function addTodo(userId: string, date: string, text: string) {
   const line = clean(text);
-  if (line) await typeLines(userId, date, 'todo', [line]);
+  if (!line) return;
+  const { priority, rest } = parsePriority(line);
+  await typeLines(userId, date, 'todo', [{ text: rest, priority }]);
 }
 
 /** A log entry typed in, with the time it's for as the person sees it ("2:15"), and the to-do it was for. */
@@ -281,7 +300,7 @@ export async function addLog(userId: string, date: string, text: string, clock: 
   // A time typed at the start wins over the time it was typed.
   const typed = parseClock(line);
   const time = typed ? line.slice(0, line.length - typed.rest.length).trim() : /^\d{1,2}:\d{2}(\s?[ap]m)?$/i.test(clock.trim()) ? clock.trim() : '';
-  const [anchor] = await typeLines(userId, date, 'log', [time ? { time, text: typed ? typed.rest : line } : line]);
+  const [anchor] = await typeLines(userId, date, 'log', [{ time, text: time && typed ? typed.rest : line }]);
   if (todo && anchor) await setTie(userId, date, anchor, todo);
 }
 
@@ -342,6 +361,26 @@ export async function setDone(userId: string, date: string, ref: ItemRef, done: 
   return true;
 }
 
+/** Say how much a to-do matters: "!" or "!!" in the margin beside it, in place of any mark already saying so. */
+export async function setPriority(userId: string, date: string, ref: ItemRef, priority: Priority) {
+  let found = await findItem(userId, date, ref);
+  if (!found?.todo) return false;
+  if (found.todo.bangs.words) {
+    // Written with the to-do ("!! Call Sam"): out of its words, so the margin is the one place that says it.
+    await fixText(userId, date, ref, found.todo.text);
+    found = await findItem(userId, date, ref);
+    if (!found?.todo) return false;
+  }
+  const { todo } = found;
+  const page = found.pages.find((held) => held.record.id === todo.page)!;
+  const now = Date.now();
+  const old = new Set([...todo.bangs.strokes, ...todo.bangs.refs.flatMap((held) => ('text' in held ? [held.text] : []))]);
+  const changes = page.elements.filter((element) => old.has(element.id)).map((element) => ({ ...element, deleted: true, updatedAt: now }) as PageElement);
+  if (priority) changes.push(bangBox(priority, todo.y, now));
+  if (changes.length) await syncPage(userId, found.notebook, page.record.id, Number.MAX_SAFE_INTEGER, changes, now);
+  return true;
+}
+
 /** What marks a to-do as moved to `to` on its page: a ">" in its box (unless there is one), and "→ Dec 19" after it. */
 function moveMarks(page: LoadedPage, todo: Todo, to: string, now: number): PageElement[] {
   const out: PageElement[] = [];
@@ -368,7 +407,7 @@ async function moveTodos(userId: string, date: string, todos: Todo[], to: string
   if (!notebook || !todos.length) return 0;
   const there = parseLoaded(await loadDayPages(userId, notebook.id, to), to).todos;
   const have = new Set(there.map((todo) => normal(todo.text)));
-  const fresh = todos.map((todo) => clean(todo.text)).filter((text) => text && !have.has(normal(text)));
+  const fresh = todos.map(({ text, priority }) => ({ text: clean(text), priority })).filter(({ text }) => text && !have.has(normal(text)));
   if (fresh.length) await typeLines(userId, to, 'todo', fresh);
   const pages = await loadDayPages(userId, notebook.id, date);
   const now = Date.now();
@@ -402,12 +441,86 @@ export async function carryOver(userId: string, date: string) {
   return moveTodos(userId, from, open, date);
 }
 
+// ── Notes, and to-dos that come round again ──────────────────────────────────
+
+/** A note on one of the day's to-dos (how it ended), or none. */
+export async function noteTodo(userId: string, date: string, anchor: string, text: string) {
+  if (text.trim() && !(await getDay(userId, date)).todos.some((todo) => todo.anchor === anchor)) return false;
+  await setNote(userId, date, anchor, text);
+  return true;
+}
+
+/** Keep why something was taken off (`removeItem`), with the day it was decided on. */
+export const noteDropped = (userId: string, date: string, dropped: Omit<Dropped, 'at'>) => setDropped(userId, date, dropped);
+
+/** Write repeats onto a day, less any it already has. */
+async function putOn(userId: string, date: string, repeats: Repeat[]) {
+  const notebook = await findWorklog(userId);
+  const there = notebook ? parseLoaded(await loadDayPages(userId, notebook.id, date), date).todos : [];
+  const have = new Set(there.map((todo) => normal(todo.text)));
+  const fresh = repeats.filter((repeat) => !have.has(normal(repeat.text)));
+  if (fresh.length) await typeLines(userId, date, 'todo', fresh.map(({ text, priority }) => ({ text, priority })));
+  return fresh.length;
+}
+
+/** Write what's due today onto today's page, once: a to-do taken off again stays off until it's next due. */
+export async function putDue(userId: string, today: string) {
+  const { due, release } = await claimDue(userId, today);
+  if (!due.length) return 0;
+  try {
+    return await putOn(userId, today, due);
+  } catch (error) {
+    await release();
+    throw error;
+  }
+}
+
+/** Put one on a day by hand, whether it's due or not. */
+export async function putRepeat(userId: string, id: string, date: string) {
+  const repeat = await changeRepeat(userId, id, { last: date });
+  if (!repeat) return false;
+  await putOn(userId, date, [repeat]);
+  return true;
+}
+
+export async function saveRepeat(userId: string, text: string, every: Every, last?: string) {
+  const { priority, rest } = parsePriority(clean(text));
+  return rest ? addRepeat(userId, { text: rest, every, priority, last }) : null;
+}
+
+export async function editRepeat(userId: string, id: string, next: { text?: string; every?: Every }) {
+  const written = next.text ? parsePriority(clean(next.text)) : null;
+  return changeRepeat(userId, id, { every: next.every, ...(written ? { text: written.rest, priority: written.priority } : {}) });
+}
+
+/** The to-dos that come round again, the monthly ones with the day they were done in `date`'s month. */
+export async function repeatsAt(userId: string, date: string): Promise<RepeatNow[]> {
+  const repeats: RepeatNow[] = await readRepeats(userId);
+  const month = date.slice(0, 7);
+  const waiting = new Map(repeats.filter((r) => r.every === 'monthly' && r.last && r.last.slice(0, 7) >= month).map((r) => [normal(r.text), r]));
+  const notebook = waiting.size ? await findWorklog(userId) : null;
+  if (!notebook) return repeats;
+  // Read off the pages, so one ticked with the pencil counts.
+  const all = await pagesOf(userId, notebook.id);
+  for (const day of daysOf(all).filter((d) => d.startsWith(month))) {
+    if (!waiting.size) break;
+    const { todos } = parseLoaded(await Promise.all(dayPages(all, day).map((page) => loadPage(userId, notebook.id, page))), day);
+    for (const todo of todos) {
+      const repeat = todo.done ? waiting.get(normal(todo.text)) : undefined;
+      if (!repeat) continue;
+      repeat.doneOn = day;
+      waiting.delete(normal(todo.text));
+    }
+  }
+  return repeats;
+}
+
 /** What was taken off a page, to put it back: the writing itself, and what it read as. */
 export type Removed = { page: string; elements: PageElement[]; readings: { ids: string[]; text: string }[] };
 
 /**
- * Take a to-do or a log entry off its page: its writing, and the ticks, strike-throughs, ">" and
- * "→ Dec 19" that go with it. A line of a longer text box is emptied, so the lines under it stay
+ * Take a to-do or a log entry off its page: its writing, and the ticks, strike-throughs, "!", ">"
+ * and "→ Dec 19" that go with it. A line of a longer text box is emptied, so the lines under it stay
  * where they are. Deleting leaves only a tombstone in Notes, so what's needed to undo it goes back
  * with the answer (one part a page) and `restoreItem` takes it.
  */
@@ -415,8 +528,8 @@ export async function removeItem(userId: string, date: string, ref: ItemRef): Pr
   const found = await findItem(userId, date, ref);
   const item = found?.todo ?? found?.entry;
   if (!found || !item) return null;
-  const refs = found.todo?.moveRef ? [...item.refs, found.todo.moveRef] : item.refs;
-  const marks = found.todo ? [...found.todo.doneBy, ...found.todo.movedBy] : found.entry!.struckBy;
+  const refs = found.todo ? [...item.refs, ...(found.todo.moveRef ? [found.todo.moveRef] : []), ...found.todo.bangs.refs] : item.refs;
+  const marks = found.todo ? [...found.todo.doneBy, ...found.todo.movedBy, ...found.todo.bangs.strokes] : found.entry!.struckBy;
   const now = Date.now();
   const out: Removed[] = [];
   for (const page of found.pages) {

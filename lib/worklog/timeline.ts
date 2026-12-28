@@ -1,3 +1,4 @@
+import type { Dropped } from './kept';
 import type { Clock, LogEntry, Todo } from './parse';
 
 // The log as a timeline, worked out where the person is (the browser), since a written "2:15"
@@ -68,8 +69,11 @@ export function todoMinutes(entries: TimedEntry[], ties: Record<string, string>)
 
 const shortDate = (date: string) => new Date(`${date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
 
+/** The to-dos that matter most first, otherwise as they are on the page. */
+export const byPriority = (todos: Todo[]) => [...todos].sort((a, b) => b.priority - a.priority);
+
 /** The day as Markdown, to paste into a stand-up, a timesheet or an email. Struck-out lines are left off. */
-export function dayMarkdown(date: string, todos: Todo[], entries: TimedEntry[], ties: Record<string, string> = {}, clock = formatClock) {
+export function dayMarkdown(date: string, todos: Todo[], entries: TimedEntry[], ties: Record<string, string> = {}, clock = formatClock, kept: { notes?: Record<string, string>; dropped?: Dropped[] } = {}) {
   const out = [`## ${longDate(date)}`, ''];
   const spent = todoMinutes(entries, ties);
   const named = new Map(todos.map((todo) => [todo.anchor, todo.text]));
@@ -78,19 +82,21 @@ export function dayMarkdown(date: string, todos: Todo[], entries: TimedEntry[], 
     for (const todo of todos) {
       const mark = todo.done ? 'x' : todo.moved ? '>' : ' ';
       const extra = [spent[todo.anchor] ? formatMinutes(spent[todo.anchor]) : '', todo.movedTo && !todo.done ? `moved to ${shortDate(todo.movedTo)}` : ''].filter(Boolean).join(', ');
-      out.push(`- [${mark}] ${todo.text || '(unread writing)'}${extra ? ` (${extra})` : ''}`);
+      out.push(`- [${mark}] ${todo.priority ? `${'!'.repeat(todo.priority)} ` : ''}${todo.text || '(unread writing)'}${extra ? ` (${extra})` : ''}`);
+      if (kept.notes?.[todo.anchor]) out.push(`  - ${kept.notes[todo.anchor]}`);
     }
     out.push('');
   }
-  const kept = entries.filter((entry) => !entry.struck);
-  if (kept.length) {
+  const live = entries.filter((entry) => !entry.struck);
+  if (live.length) {
     out.push('### Log');
-    for (const entry of kept) {
+    for (const entry of live) {
       const extra = [entry.minutes ? formatMinutes(entry.minutes) : '', named.get(ties[entry.anchor] ?? '') ? `for: ${named.get(ties[entry.anchor])}` : ''].filter(Boolean).join(', ');
       out.push(`- ${clock(entry.start)}: ${entry.text || '(unread writing)'}${extra ? ` (${extra})` : ''}`);
     }
     const total = loggedMinutes(entries);
     if (total) out.push('', `Logged: ${formatMinutes(total)}`);
   }
+  if (kept.dropped?.length) out.push(...(live.length ? [''] : []), '### Taken off', ...kept.dropped.map((item) => `- ${item.text || '(unread writing)'}: ${item.note}`));
   return out.join('\n').trim();
 }

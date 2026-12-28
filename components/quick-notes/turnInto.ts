@@ -3,6 +3,7 @@
 import type { HabitInput } from '@/lib/habits/habits';
 import { localToday } from '@/lib/habits/dates';
 import type { BecameKind, QuickNote } from '@/lib/quick-notes/quick-notes';
+import { parsePriority } from '@/lib/worklog/parse';
 import { becamePath, choreFrom, dueWords, groceriesFrom, oneLine } from '@/lib/quick-notes/turn-into';
 
 // Making a quick note into something else, through each feature's own API. Each answers
@@ -68,11 +69,12 @@ async function worklog(note: QuickNote): Promise<Turned> {
   const date = localToday();
   const text = oneLine(note.text, 300);
   const { day } = await post<{ day: { todos: WorklogTodo[] } }>('/api/worklog', { action: 'add-todo', date, text }, 'Couldn’t write it on today’s page.');
-  // The line just typed: the latest that says this. Emptying it takes it off the page.
-  const line = day.todos.filter((t) => t.text === text && !t.done && t.ref.text).sort((a, b) => b.at - a.at)[0];
+  // The line just typed: the latest that says this (a "!" at its start goes in the margin).
+  const words = parsePriority(text).rest;
+  const line = day.todos.filter((t) => t.text === words && !t.done && t.ref.text).sort((a, b) => b.at - a.at)[0];
   return {
     kind: 'worklog', path: becamePath('worklog', date), text: `On today’s work log: ${text}`,
-    remove: line && (async () => { await post('/api/worklog', { action: 'fix', date, ref: line.ref, text: '' }, 'Couldn’t take it off the page.'); }),
+    remove: line && (async () => { await post('/api/worklog', { action: 'remove', date, ref: line.ref }, 'Couldn’t take it off the page.'); }),
   };
 }
 

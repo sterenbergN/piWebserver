@@ -408,6 +408,17 @@ export default function NotebookView({ notebook, startPage, returnTo, returnUrl,
     const full = pageFull(here, doc.elementsOf(here.id));
     return full.log || full.todo ? ofDay.length + 1 : 0;
   }, [here?.id, worklogVersion, doc.pages.length]);
+  // Today's daily and monthly to-dos (lib/worklog/repeats.ts) go onto its page once there is one.
+  // It's sent up first, or the server would start a second page for the day.
+  const worklogToday = !!info?.worklog && doc.pages.some((page) => isWorklogTemplate(page.template) && dayOfPage(page) === localToday());
+  useEffect(() => {
+    if (!worklogToday) return;
+    void (async () => {
+      await syncNow();
+      const res = await fetch('/api/worklog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'due', date: localToday() }) });
+      if (((await res.json()) as { put?: number }).put) scheduleSync(0);
+    })().catch(() => { /* Offline or signed out: they go on when it's next opened. */ });
+  }, [worklogToday]);
   /** Carry the page's day on over its next page. */
   const worklogNext = () => addPage({ template: 'worklog-more' });
 

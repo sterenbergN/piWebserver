@@ -46,6 +46,10 @@ async function seedAccount(id: string, NAME: string) {
     subjects: [{ id: `s-${id}`, name: `${m} subject`, topics: [{ id: 't', name: `${m} topic` }], resources: [{ id: 'r', title: `${m} resource`, kind: 'book' }], updatedAt: T }],
     inquiries: [{ id: `q-${id}`, question: `${m} question?`, status: 'open', updatedAt: T }],
   });
+  await write(data('worklog', `${id}.json`), {
+    ties: {}, notes: { a: { text: `${m} note`, date: '2026-03-03' } }, dropped: { b: { kind: 'todo', text: 'Book the van', note: `${m} reason`, at: MS, date: '2026-03-05' } },
+    repeats: [{ id: 'r', text: `${m} training`, every: 'whenever', createdAt: MS }],
+  });
   await write(data('habits', `${id}.json`), { habits: [{ id: `h-${id}`, name: `${m} habit`, createdOn: '2026-01-01' }], log: {} });
 }
 
@@ -86,7 +90,7 @@ test('finds this account’s own things, each with where to open it', async () =
   }
   const all = urls(groups);
   for (const url of [
-    '/quick-notes#at-qn-alice', '/journal?date=2026-03-04', '/journal/posts/post-alice', '/notes?notebook=nb', '/notes?notebook=nb&page=p1', '/worklog?date=2026-03-02',
+    '/quick-notes#at-qn-alice', '/journal?date=2026-03-04', '/journal/posts/post-alice', '/notes?notebook=nb', '/notes?notebook=nb&page=p1', '/worklog?date=2026-03-02', '/worklog?date=2026-03-03', '/worklog?date=2026-03-05', '/worklog',
     '/skills/s-alice', '/skills/s-alice?tab=topics', '/skills/s-alice#r-r', '/skills?view=inquiries&lookup=q-alice', '/habits#at-h-alice', '/chores#at-c1',
     '/workout/analytics?tab=history#at-w1', '/golf#round/g1', '/recipes?recipe=r1',
   ]) assert.ok(all.includes(url), url);

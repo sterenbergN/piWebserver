@@ -160,7 +160,7 @@ const AREAS: [string, string[]][] = [
   ['Workouts & health', ['.data/workouts/']],
   ['Habits', ['.data/habits/']],
   ['Quick notes', ['.data/quick-notes/']],
-  ['Work log ties', ['.data/worklog/']],
+  ['Work log notes and repeats', ['.data/worklog/']],
   ['Food diary & library', ['.data/food/']],
   ['Wishlists', ['.data/wishlist/']],
   ['Reminder settings', ['.data/reminders/']],
