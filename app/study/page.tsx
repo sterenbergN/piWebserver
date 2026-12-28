@@ -12,17 +12,13 @@ import { Loading, ScoreRing, scoreTone } from '@/components/study/Ui';
 import { usePlan } from '@/components/study/usePlan';
 import { addDays, localToday } from '@/lib/habits/dates';
 import { plateView, upcoming } from '@/lib/study/plan';
+import { useDayWords } from '@/components/useDayWords';
 import type { MapResponse } from '@/components/study/MapTypes';
 import { todaySteps, type StudySummary, type TestSummary } from '@/lib/study/study';
 
 // PA Today: the front page of her own corner of the site. One line on where the day
 // stands, the thing to do next, what's on her plate, and a clear point where it says
 // she can stop.
-
-function greeting(now = new Date()) {
-  const h = now.getHours();
-  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
-}
 
 function nextReview(nextOn: string | null) {
   if (!nextOn) return '';
@@ -114,6 +110,7 @@ export default function PaTodayPage() {
   const [home, setHome] = useState(false);
   const [map, setMap] = useState<MapResponse['coverage'] | null>(null);
   const planner = usePlan();
+  const words = useDayWords();
 
   useEffect(() => {
     let cancelled = false;
@@ -148,15 +145,14 @@ export default function PaTodayPage() {
   const plate = planner.data ? plateView(planner.data.plan, planner.today, planner.data.reviewsDue) : null;
   // The plate holds the reviews and what's planned; a test left part way is the only thing besides.
   const plateClear = !!plate && plate.total === 0;
-  const dateText = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
   const soonest = next[0];
   const hasOpen = !!today?.open.length;
   return (
     <div className="sd animate-fade-in">
       <header className="sd-head is-hero">
         <div>
-          <p className="sd-eyebrow">{dateText}</p>
-          <h1>{greeting()}</h1>
+          <p className="sd-eyebrow">{words.date}</p>
+          <h1>{words.greeting}</h1>
           {plate && (
             <p className="sd-lede">
               {plate.clean ? <>A clean plate. <strong>You can stop here.</strong></>

@@ -22,6 +22,7 @@ import type { Chore, ChoresData } from '@/lib/chores/chores';
 import { levelOf, noXp, type XpSources } from '@/lib/progress/sources';
 import { loadProgress, loadQuestion, loadWorkout, loadXp } from '@/components/today/cards';
 import { summaryHasAccount, summaryPart, useSummaryVisit } from '@/components/today/first-load';
+import { useDayWords } from '@/components/useDayWords';
 import LevelInfo from '@/components/progress/LevelInfo';
 import ExamHelpBanner from '@/components/study/ExamHelpBanner';
 import { isOpen as choreOpen, latestEntry } from '@/lib/chores/chores';
@@ -45,11 +46,6 @@ const STATUS: Record<QuestionStatus, string> = { solved: '✅ Solved', partial: 
 function when(at: string) {
   const said = formatRelativeDay(at);
   return /^(Today|Yesterday|\d+ days ago)$/.test(said) ? said.toLowerCase() : said;
-}
-
-function greeting(now = new Date()) {
-  const h = now.getHours();
-  return h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening';
 }
 
 /** One page for the day: the question, the habits to tick off, chores that are due, and where workouts stand. */
@@ -172,7 +168,7 @@ export default function TodayPage() {
   const habits = data.habits.filter((x) => isActive(x) && (isWeekly(x) || isDueOn(x, today)));
   const daily = habits.filter((x) => !isWeekly(x));
   const doneDaily = daily.filter((x) => (data.log[today]?.[x.id] ?? 0) >= x.target).length;
-  const dateText = new Date(`${today}T12:00:00`).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+  const words = useDayWords(today);
 
   // A hidden question doesn't count toward the day. Its XP still counts toward her level.
   const core = (showQuestion && question !== 'offline' && question) || undefined;
@@ -199,8 +195,8 @@ export default function TodayPage() {
     <div className="td animate-fade-in">
       <header className="td-head">
         <div>
-          <h1>{greeting()}</h1>
-          <p>{dateText}</p>
+          <h1>{words.greeting}</h1>
+          <p>{words.date}</p>
         </div>
         {h.mode !== 'loading' && h.mode !== 'error' && (!signedIn || otherXp) && (
           <button type="button" className="hb-level hb-level-btn" aria-expanded={showLevel} aria-controls="level"
