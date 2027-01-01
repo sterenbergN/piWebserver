@@ -271,6 +271,8 @@ function RaceView({
   const [finalLapBannerKey, setFinalLapBannerKey] = useState(0);
   const [feedItem, setFeedItem] = useState<{ id: number; text: string; color?: string } | null>(null);
   const [needsSoundTap, setNeedsSoundTap] = useState(false);
+  /** Whether a spare tile has its own camera; if not, it shows the track map. */
+  const [spareDrawn, setSpareDrawn] = useState(false);
   const [webglFailed, setWebglFailed] = useState(false);
   // Open on the grid so the host can set up the camera; tucks away once the lights go green
   const [drawerOpen, setDrawerOpen] = useState(true);
@@ -509,6 +511,7 @@ function RaceView({
       if (now - lastHud >= HUD_INTERVAL_MS) {
         lastHud = now;
         setSnap(data);
+        setSpareDrawn(Boolean(sceneRef.current?.drawsSpareTile));
         setNeedsSoundTap(Boolean(audioRef.current) && !audioRef.current!.running);
       }
     });
@@ -561,9 +564,10 @@ function RaceView({
               <DriverHud key={k.id} kart={k} totalLaps={totalLaps} racing={racing} compact={compact} />
             ))}
             {Array.from({ length: spareTiles }).map((_, i) => (
-              <div className="kart-tile" key={i}>
+              <div className={spareDrawn ? 'kart-tile' : 'kart-tile kart-tile-map'} key={i}>
+                {!spareDrawn && <div className="kart-tile-map-box"><TrackMinimap trackId={trackId} karts={allKarts} hazards={snap?.hazards} size={1200} /></div>}
                 <span className="kart-chip" style={{ position: 'absolute', top: '3cqh', left: '2cqw', fontSize: 'clamp(11px, 4cqh, 20px)' }}>
-                  <span style={{ color: '#f87171' }}>●</span> LIVE · {sorted[0]?.name || 'Leader'}
+                  <span style={{ color: '#f87171' }}>●</span> {spareDrawn ? 'LIVE' : 'LEADER'} · {sorted[0]?.name || 'Leader'}
                 </span>
               </div>
             ))}

@@ -1551,6 +1551,8 @@ body.party-tv .host-stage { padding-bottom: 5.5rem; }
 .kart-side-btn[data-on="true"] { background: var(--party-cyan, #06b6d4); color: #04121a; border-color: transparent; }
 .kart-hud-grid { position: absolute; inset: 0; display: grid; pointer-events: none; }
 .kart-tile { position: relative; overflow: hidden; outline: 1.5px solid rgba(0,0,0,0.65); outline-offset: -1px; container-type: size; }
+.kart-tile-map { display: grid; place-items: center; background: radial-gradient(circle at 50% 45%, #18204a, #070914 85%); }
+.kart-tile-map-box { width: min(86cqh, 92cqw); height: min(86cqh, 92cqw); }
 .kart-chip { display: inline-flex; align-items: center; gap: 0.35em; background: rgba(6,8,18,0.72); border-radius: 999px; padding: 0.2em 0.7em; font-weight: 900; backdrop-filter: blur(4px); white-space: nowrap; max-width: 100%; }
 .kart-item-slot:empty { opacity: 0.45; }
 .kart-item-slot { position: absolute; top: 2.5cqh; left: 50%; transform: translateX(-50%); width: clamp(38px, 15cqh, 96px); height: clamp(38px, 15cqh, 96px); border-radius: 22%; display: flex; align-items: center; justify-content: center; background: rgba(6,8,18,0.72); border: 3px solid rgba(255,255,255,0.28); font-size: clamp(22px, 9.5cqh, 60px); backdrop-filter: blur(4px); }

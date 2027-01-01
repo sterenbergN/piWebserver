@@ -186,6 +186,12 @@ export class KartQualityController {
     return this.level !== before;
   }
 
+  /** Starts a race that's known to be heavy at a lower level. Auto still steps up if frames are fast. */
+  beginAt(level: number): void {
+    this.autoLevel = Math.max(this.autoLevel, Math.min(this.levels - 1, level));
+    if (this.mode === 'auto') this.level = this.autoLevel;
+  }
+
   /** Feed one frame (`now` and `frameMs` in milliseconds). Returns true when the level changed. */
   frame(now: number, frameMs: number): boolean {
     const t = this.tuning;
@@ -2564,6 +2570,8 @@ export class KartScene {
   private detailKey = '';
   private tiles = 1;
   private lastTiles = 1;
+  private crowdSeen = false;
+  private spareDrawn = false;
   private farPlane = 5200;
   private particleScale = 1;
   private viewList: SnapKart[] = [];
@@ -2614,7 +2622,46 @@ export class KartScene {
     this.buildEnvironment();
     this.buildTrack();
     this.scene.add(this.additive.points, this.smoke.points);
+    this.splitSharedMaterials();
     this.applyDetail(true);
+  }
+
+  /**
+   * Gives plain, instanced and instance-coloured meshes a material each where they shared one.
+   * three.js keeps one shader setup per material, so drawing a plain mesh after an instanced one with
+   * the same material works the whole setup out again: several times a tile, every frame.
+   */
+  private splitSharedMaterials() {
+    const owner = new Map<THREE.Material, string>();
+    const copies = new Map<string, THREE.Material>();
+    this.scene.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (!mesh.isMesh || Array.isArray(mesh.material) || (mesh.material as THREE.ShaderMaterial).isShaderMaterial) return;
+      const mat = mesh.material;
+      const inst = o as THREE.InstancedMesh;
+      const kind = !inst.isInstancedMesh ? 'plain' : inst.instanceColor ? 'coloured' : 'instanced';
+      const first = owner.get(mat);
+      if (first === undefined) owner.set(mat, kind);
+      if (first === undefined || first === kind) return;
+      const key = `${mat.uuid}:${kind}`;
+      let copy = copies.get(key);
+      if (!copy) {
+        copy = this.track2(mat.clone());
+        copies.set(key, copy);
+        // One that pulses has to go on pulsing in step
+        if (this.pulseMats.includes(mat as THREE.MeshBasicMaterial)) this.pulseMats.push(copy as THREE.MeshBasicMaterial);
+      }
+      mesh.material = copy;
+    });
+  }
+
+  /**
+   * Whether a spare split-screen tile (three racers in a 2 by 2) gets its own camera on the leader.
+   * That's the whole track drawn once more, as much work as another racer, so only a screen running
+   * at the best level does it. The page shows the track map there otherwise.
+   */
+  get drawsSpareTile(): boolean {
+    return this.spareDrawn;
   }
 
   // ─── Quality ───────────────────────────────────────────────────────────────
@@ -5129,6 +5176,12 @@ export class KartScene {
     }
     const grid = mode === 'split' ? computeSplitGrid(viewList.length, width / Math.max(1, height)) : null;
     this.tiles = grid ? grid.cols * grid.rows : 1;
+    if (this.tiles > 2 && !this.crowdSeen) {
+      // Three or more views are three or more times the work: start lower rather than stutter off the line
+      this.crowdSeen = true;
+      this.quality.beginAt(1);
+      this.applyDetail();
+    }
     if (this.quality.frame(now, dtRaw * 1000) || this.tiles !== this.lastTiles) {
       this.lastTiles = this.tiles;
       this.applyDetail();
@@ -5327,7 +5380,9 @@ export class KartScene {
     const tileW = Math.floor(width / cols);
     const tileH = Math.floor(height / rows);
     const total = cols * rows;
+    this.spareDrawn = total > viewList.length && this.quality.level === 0;
     for (let i = 0; i < total; i++) {
+      if (i >= viewList.length && !this.spareDrawn) break;
       const col = i % cols;
       const row = Math.floor(i / cols);
       vp.x = col * tileW;

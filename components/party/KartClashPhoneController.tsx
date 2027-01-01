@@ -6,6 +6,7 @@ import { DRIFT_TIER_COLORS, DRIFT_TIER_LABELS, ITEM_META, MAX_COINS, RANK_COLORS
 import { REACTIONS } from '@/lib/party/avatars';
 import type { KartTelemetrySnapshot } from '@/lib/party/kart-physics';
 import type { TrackId } from '@/lib/party/kart-tracks';
+import { inputDue } from '@/lib/party/kart-input-rate';
 import { openKartStream } from '@/lib/party/kart-wire';
 import TrackMinimap from '@/components/party/kart/TrackMinimap';
 import { EMPTY_HUD, createSnapFeed, createStyleWriter, pickPhoneCue, quantizeSteer, steerVisuals, type PhoneCue, type PhoneCueSound } from '@/components/party/kart/PhoneHud';
@@ -29,8 +30,8 @@ const TILT_SENSITIVITY = [
   { label: 'Med', fullLockDeg: 30 },
   { label: 'High', fullLockDeg: 20 },
 ];
-const INPUT_INTERVAL_MS = 40;
-const INPUT_KEEPALIVE_MS = 250;
+/** How often the phone looks at its steering; whether it then sends is inputDue's call. */
+const INPUT_CHECK_MS = 25;
 const PIT_EMOJIS = REACTIONS.slice(0, 6);
 
 const buzz = (pattern: number | number[]) => {
@@ -178,6 +179,8 @@ export default function KartClashPhoneController({
   const flashSeqRef = useRef(0);
   const padRectRef = useRef<DOMRect | null>(null);
   const onSnapRef = useRef<(snap: KartTelemetrySnapshot) => void>(() => {});
+  /** How many people are racing: the more there are, the less often each phone sends. */
+  const racersRef = useRef(1);
 
   const tryLockLandscape = useCallback(() => {
     if (typeof window === 'undefined') return;
@@ -336,15 +339,15 @@ export default function KartClashPhoneController({
       const now = performance.now();
       const last = lastSentRef.current;
       const steerNow = padSteerRef.current ?? (keySteerRef.current !== 0 ? keySteerRef.current : tiltSteerRef.current);
-      const changed = Math.abs(steerNow - last.steer) >= 0.012 || driftRef.current !== last.drift || brakeRef.current !== last.brake || horizontalRef.current !== last.horizontal;
-      if (inFlightRef.current || (!changed && now - last.at < INPUT_KEEPALIVE_MS)) return;
+      const held = driftRef.current !== last.drift || brakeRef.current !== last.brake || horizontalRef.current !== last.horizontal;
+      if (inFlightRef.current || !inputDue({ turned: Math.abs(steerNow - last.steer), held, sinceMs: now - last.at, racers: racersRef.current })) return;
       inFlightRef.current = true;
       const input = currentInput();
       lastSentRef.current = { steer: input.steer, drift: input.drift, brake: input.brake, horizontal: input.isHorizontal, at: now };
       postInput(input, () => {
         inFlightRef.current = false;
       });
-    }, INPUT_INTERVAL_MS);
+    }, INPUT_CHECK_MS);
     return () => {
       clearInterval(interval);
       inFlightRef.current = false;
@@ -600,6 +603,7 @@ export default function KartClashPhoneController({
   // render), then the frame goes to the feed for the screen.
   useEffect(() => {
     onSnapRef.current = (snap) => {
+      racersRef.current = snap.karts.reduce((n, k) => n + (k.isBot ? 0 : 1), 0);
       const mine = meId ? snap.karts.find((k) => k.id === meId) : undefined;
       if (mine) {
         const canVibrate = typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function';
