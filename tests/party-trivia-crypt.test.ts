@@ -454,3 +454,9 @@ test('phones time the gate themselves: they get the drop, the bat and nothing ab
   assert.equal(publicData.revealAt, s.hostData.revealAt);
   assert.equal(publicData.batBefore, s.hostData.batBefore);
 });
+
+test('with 16 players the money strip drops the names, so the amounts fit', async () => {
+  const strip = async (n: number) => /class="(trv-souls[^"]*)"/.exec(tvHtml(await crypt('password', ['p0', 'p1'], n)))?.[1];
+  assert.equal(await strip(8), 'trv-souls');
+  assert.equal(await strip(16), 'trv-souls crowd', 'they used to run into each other');
+});

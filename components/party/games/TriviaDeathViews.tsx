@@ -66,7 +66,7 @@ function SoulStrip({ state, h }: { state: any; h: any }) {
   const last = alive.length === 1 && ids.length > 1 && ids.every((pid) => shown.statuses[pid] !== 'escaped') ? alive[0] : null;
   const ranked = [...ids].sort((a, b) => (shown.money[b] ?? 0) - (shown.money[a] ?? 0));
   return (
-    <div className="trv-souls">
+    <div className={`trv-souls${ids.length > 10 ? ' crowd' : ''}`}>
       {ranked.map((pid) => {
         const p = state.players[pid];
         const status = shown.statuses[pid];

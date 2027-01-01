@@ -33,6 +33,7 @@ Work like a lead engineer: split big jobs, run the pieces in parallel, and check
 - **A connected AI** isn't set up locally. To see Generate-first layouts, load a page fresh, replace `window.fetch` so `/api/ai` answers `{ ready: true, … }`, then move with `window.next.router.push(…)`. The AI status is cached per page load, so a page that already asked has to be reloaded first.
 - **Self-filed tickets** are only sent from production builds. Set `localStorage['autoTickets:dev'] = '1'` to try them locally.
 - **Install checks:** `node scripts/smoke-check.mjs http://127.0.0.1:3000` is the page check `deploy.sh` and CI run. Add new top-level pages to its list.
+- **Two tests need Node 22.15 or newer** (`zstdCompressSync`: the Lichess puzzle stream and the Anki import). They fail on an older local Node; that is not a regression. Type errors only under `.next/types` are left over from an old build.
 
 ## Gotchas this codebase has already hit
 

@@ -115,6 +115,13 @@
 .trv-soul-name { font-weight: 800; font-size: 1.15rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .trv-soul-cash { display: flex; align-items: center; gap: 0.35rem; color: var(--party-yellow); font-weight: 900; font-size: 1.3rem; font-variant-numeric: tabular-nums; }
 .trv-soul-cash .trv-candles { font-size: 1rem; gap: 0.2em; }
+/* Past ten there's no room for names beside the money: the face stands over it. */
+.trv-souls.crowd { gap: 0.4rem; }
+.trv-souls.crowd .trv-soul { flex-direction: column; justify-content: center; gap: 0.15rem; padding: 0 0.2rem; }
+.trv-souls.crowd .trv-face { width: 2.2rem; height: 2.2rem; font-size: 1.35rem; flex: none; }
+.trv-souls.crowd .trv-soul-name { display: none; }
+.trv-souls.crowd .trv-soul-cash { font-size: 1.1rem; }
+.trv-souls.crowd .trv-soul-cash .trv-candles { position: absolute; right: 0.4rem; top: 0.9rem; font-size: 0.8rem; }
 .trv-soul-tag { position: absolute; left: 50%; bottom: calc(100% - 0.6rem); transform: translateX(-50%); white-space: nowrap; background: #fb923c; color: #2a0f02; border-radius: 99px; padding: 0.05rem 0.7rem; font-weight: 900; font-size: 0.95rem; }
 .trv-gain { position: absolute; right: 0.4rem; top: -1.6rem; color: var(--party-green); font-weight: 900; font-size: 1.5rem; text-shadow: 0 2px 6px rgba(0,0,0,0.7); animation: bumpUp 2.2s ease-out both; }
 
