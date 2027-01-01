@@ -87,7 +87,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.killingFloorPlayers = hd.killingFloorPlayers;
         out.solo = hd.solo;
         // The calls are public (the TV shows them), and so is everything a mini-game puts on the TV.
-        for (const k of ['calls', 'settled', 'callsCloseAt', 'tickAt', 'tickMs', 'grave', 'coffin', 'hotPotatoHolder', 'lock', 'doorRow', 'clues', 'scrambled', 'batBefore', 'fareCap']) {
+        for (const k of ['closing', 'calls', 'settled', 'callsCloseAt', 'tickAt', 'tickMs', 'grave', 'coffin', 'hotPotatoHolder', 'lock', 'doorRow', 'clues', 'scrambled', 'batBefore', 'fareCap']) {
           if (hd[k] !== undefined) out[k] = hd[k];
         }
         // The Falling Gate: when WAIT turns to DROP. It lives here, not in each phone's data,
@@ -104,6 +104,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.killingFloorPlayers = hd.killingFloorPlayers;
         out.dead = hd.dead;
         out.answer = hd.answer;
+        out.why = hd.why;
         out.reserve = hd.reserve;
         out.lastBreathing = hd.lastBreathing;
         out.nobodyBreathing = hd.nobodyBreathing;

@@ -153,7 +153,7 @@ function CallFates({ state, pd, hd, sendAction }: Screen) {
   const [tapped, setTapped] = useState<{ target: string; lives: boolean } | null>(null);
   useEffect(() => { setTapped(null); }, [call?.target, call?.lives]);
   const chosen = tapped ?? call;
-  const closed = usePassed(hd.callsCloseAt, state.paused?.at);
+  const closed = usePassed(hd.callsCloseAt, state.paused?.at) || Boolean(hd.closing);
   const make = async (target: string, lives: boolean) => {
     if (chosen?.target === target && chosen.lives === lives) return;
     setTapped({ target, lives });
@@ -441,7 +441,7 @@ const GAMES: Record<string, (p: Screen) => ReactNode> = {
 
 function CryptResults({ state, pd, hd }: Screen) {
   const me = state.me?.id;
-  const reaction = hd.miniGame === 'reaction' && me ? hd.answer?.[me] : undefined;
+  const why: string | undefined = me ? hd.why?.[me] : undefined;
   const call = pd.call as { target: string; lives: boolean; right: boolean; cash: number; revived: boolean } | null;
   return (
     <PhoneRevealGate revealKey={`trivia-kf-${hd.round ?? ''}-${(hd.killingFloorPlayers || []).join(',')}`} revealMs={hd.revealMs} tip="Who lives? Who dies?">
@@ -450,9 +450,7 @@ function CryptResults({ state, pd, hd }: Screen) {
           <>
             <div className="trp-big">{pd.isDead ? '👻' : '🎉'}</div>
             <div className={`player-waiting-title ${pd.isDead ? 'trp-red' : 'trp-green'}`}>{pd.isDead ? 'You’re a ghost now' : 'You got out!'}</div>
-            {hd.miniGame === 'reaction' && (
-              <div className="player-waiting-sub">{reaction === 'early' ? 'You jumped too early.' : typeof reaction === 'number' ? `You took ${(reaction / 1000).toFixed(2)} s.` : 'You never moved.'}</div>
-            )}
+            {why && <div className="player-waiting-sub">{why.charAt(0).toUpperCase() + why.slice(1)}</div>}
             {hd.miniGame === 'auction' && hd.reserve !== undefined && <div className="player-waiting-sub">The ferryman wanted {money(hd.reserve)}.</div>}
             {pd.isDead && <div className="phone-wait-detail">Light three candles to live again: one for each right answer, and each right call in the Crypt.</div>}
           </>
@@ -470,7 +468,7 @@ function CryptResults({ state, pd, hd }: Screen) {
         <div className="trp-roll">
           {(hd.killingFloorPlayers || []).map((pid: string) => {
             const dead = hd.dead?.includes(pid);
-            return <span key={pid} className={dead ? 'dead' : 'safe'}>{dead ? '👻' : '✓'} {nameOf(state, pid)}</span>;
+            return <span key={pid} className={dead ? 'dead' : 'safe'}>{dead ? '👻' : '✓'} {nameOf(state, pid)}{hd.why?.[pid] && pid !== me && <small>{hd.why[pid]}</small>}</span>;
           })}
         </div>
       </div>

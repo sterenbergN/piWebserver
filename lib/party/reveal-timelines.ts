@@ -113,14 +113,14 @@ export const triviaResultsSeconds = (choices: number, explained: boolean) =>
   revealSeconds(triviaReveal(choices).timeline, explained ? 15 : 0);
 
 /**
- * The Crypt's results: the answer, the survivors, then each death with its own beat; then who
+ * The Crypt's results: the answer (long enough to read it against the players), the survivors, then each death with its own beat; then who
  * called it (`calls`) and the last one breathing (`last`), when there are any (null otherwise).
  */
 export function killingFloorReveal(survivors: number, deaths: number, extra: { calls?: boolean; last?: boolean } = {}) {
   const b = new Beats();
   const answer = b.add(0);
-  const saved = Array.from({ length: survivors }, (_, i) => b.add(i === 0 ? 1000 : 700));
-  const dead = Array.from({ length: deaths }, (_, i) => b.add(i === 0 ? 1500 : 1300));
+  const saved = Array.from({ length: survivors }, (_, i) => b.add(i === 0 ? 2400 : 900));
+  const dead = Array.from({ length: deaths }, (_, i) => b.add(i === 0 ? (survivors ? 1800 : 2600) : 1500));
   const verdict = b.add(1000);
   const calls = extra.calls ? b.add(1100) : null;
   const last = extra.last ? b.add(1500) : null;

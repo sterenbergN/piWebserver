@@ -31,6 +31,13 @@ const call = (s: GameState, pid: string, target: unknown, lives: unknown) => act
 /** The timer running out (a person's Skip carries no deadline). */
 const tick = (s: GameState) => act(s, 'host', { type: s.hostData.autoAdvanceAction, deadline: s.hostData.autoAdvanceAt });
 
+/** Everyone has finished: let the hold on the finished game run out. */
+const settled = async (s: GameState) => {
+  assert.equal(s.hostData.closing, true, 'the room gets a moment first');
+  await tick(s);
+  assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
+};
+
 async function crypt(mg: MiniGame, floor: string[], players = 4, ghosts: string[] = []) {
   const s = makeState('trivia-death', players);
   await T.triviaDeathLogic.onStart(s);
@@ -71,7 +78,7 @@ test('the Crypt: the safe call a fate each; a right call pays more for a death t
   const { exit } = s.gameData.killingFloorData;
   await answer(s, 'p0', exit);
   await answer(s, 'p1', (exit % 5) + 1);
-  assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
+  await settled(s);
   assert.deepEqual(['p2', 'p3', 'p4'].map((p) => s.gameData.money[p] - 500), [150, 300, 0]);
   assert.equal(s.hostData.callResults.p3.right, true);
   assert.equal(s.hostData.callResults.p4.right, false);
@@ -206,7 +213,7 @@ test('Grave Robbers: it always ends, digging to the bottom pays most, and Skip l
   await answer(left, 'p0');
   markLeft(left, 'p1');
   await T.triviaDeathLogic.onPlayerLeft(left, 'p1');
-  assert.equal(left.phase, 'KILLING_FLOOR_RESULTS');
+  await settled(left);
 });
 
 // ─── The Knocking Coffin ────────────────────────────────────────────────────
@@ -240,11 +247,13 @@ test('the Falling Gate: the phone’s own reaction time decides, not the Wi-Fi; 
   s.hostData.revealAt = Date.now() - 900;
   await act(s, 'p0', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', ms: 400 });
   await act(s, 'p1', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', ms: 250 });
+  await settled(s);
   assert.deepEqual(s.hostData.dead, ['p0'], 'p1 was quicker, though it arrived later');
 
   const cheat = await crypt('reaction', ['p0']);
   cheat.hostData.revealAt = Date.now() + 4000;
   await act(cheat, 'p0', { type: 'SUBMIT_KILLING_FLOOR_ANSWER', ms: 1 });
+  await settled(cheat);
   assert.deepEqual(cheat.hostData.dead, ['p0'], 'before the drop is early whatever the phone says');
 });
 
@@ -342,6 +351,73 @@ test('pausing the Crypt moves the calls’ close, the gate’s drop and the next
     assert.equal(s.hostData.callsCloseAt - close, 10000);
     assert.equal(s.hostData[key] - at, 10000);
   }
+});
+
+// ─── Time to follow it, and why each one lived or died ──────────────────────
+
+test('the results don’t cut in on the last tap: the finished game stays up for a moment', async () => {
+  const s = await crypt('password', ['p0']);
+  const { exit } = s.gameData.killingFloorData;
+  const before = Date.now();
+  await answer(s, 'p0', exit);
+  assert.equal(s.phase, 'KILLING_FLOOR', 'one quick player used to end it on the spot');
+  assert.ok(s.hostData.autoAdvanceAt - before >= T.CRYPT_HOLD_MS);
+  assert.match(tvHtml(s), /That’s everyone/);
+  assert.doesNotMatch(phoneHtml(s, 'p1'), /Doomed/, 'nothing left to call');
+  // It can be paused, and Skip ends it at once.
+  assert.equal(pause.canPause(s), true);
+  await act(s, 'host', { type: s.hostData.autoAdvanceAction });
+  assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
+  const { timeline, beats } = timelines.killingFloorReveal(1, 0);
+  assert.ok(timeline[beats.saved[0]] >= 2000, 'and the answer can be read before the first fate');
+
+  // Out of the grave early: no more scoops for an empty one.
+  const g = await crypt('spin', ['p0']);
+  await rolling(NEVER, () => tick(g));
+  await answer(g, 'p0');
+  await act(g, 'host', { type: 'GRAVE_DIG', deadline: 1 });
+  assert.equal(g.gameData.killingFloorData.scoop, 2);
+  await rolling(0, () => settled(g));
+  assert.deepEqual(g.hostData.survived, ['p0']);
+
+  // Someone who jumped before the gate gets to see it drop.
+  const r = await crypt('reaction', ['p0']);
+  await answer(r, 'p0');
+  assert.ok(r.hostData.autoAdvanceAt > r.hostData.revealAt);
+});
+
+test('the Crypt says why each of them lived or died, in every mini-game', async () => {
+  const why = async (mg: MiniGame, floor: string[], play: (s: GameState, d: any) => Promise<unknown>) => {
+    const s = await crypt(mg, floor, 5);
+    await play(s, s.gameData.killingFloorData);
+    for (let i = 0; s.phase === 'KILLING_FLOOR' && i < 10; i++) await tick(s);
+    assert.deepEqual(Object.keys(s.hostData.why).sort(), [...floor].sort(), mg);
+    for (const text of Object.values(s.hostData.why)) assert.ok(text && String(text).length <= 45, `${mg}: ${text}`);
+    assert.deepEqual(playerStream.buildPlayerPayload(s, floor[0]).publicData.why, s.hostData.why);
+    return s.hostData.why;
+  };
+  const tap = (s: GameState, pid: string, ms: number) => act(s, pid, { type: 'SUBMIT_KILLING_FLOOR_ANSWER', ms });
+  const dropped = (s: GameState) => { s.hostData.revealAt = Date.now() - 900; };
+
+  // The one nobody could follow: the slowest lives when somebody else broke the rules.
+  assert.deepEqual(await why('reaction', ['p0', 'p1', 'p2'], async (s) => { dropped(s); await tap(s, 'p0', 300); await tap(s, 'p1', 620); }),
+    { p0: '0.30 s', p1: '0.62 s: slowest, but someone else fell', p2: 'never jumped' });
+  assert.deepEqual(await why('reaction', ['p0', 'p1'], async (s) => { dropped(s); await tap(s, 'p0', 300); await tap(s, 'p1', 620); }), { p0: '0.30 s', p1: '0.62 s: the slowest' });
+  assert.deepEqual(await why('auction', ['p0', 'p1'], async (s) => { await answer(s, 'p0', 100); await answer(s, 'p1', 200); }), { p0: 'paid $100: the smallest fare', p1: 'paid $200' });
+  assert.match((await why('auction', ['p0', 'p1'], async (s) => { await answer(s, 'p0', 0); await answer(s, 'p1', 0); })).p0, /^all paid \$0: (the ferryman picked|not picked)$/);
+  const doors = await why('password', ['p0', 'p1', 'p2'], async (s, d) => { await answer(s, 'p0', d.exit); await answer(s, 'p1', (d.exit % 5) + 1); });
+  assert.match(doors.p0, /^door \d: the way out$/);
+  assert.match(doors.p1, /^door \d: a dead end$/);
+  assert.equal(doors.p2, 'never picked a door');
+  const math = await why('math', ['p0', 'p1'], async (s) => { await answer(s, 'p0', [0]); });
+  assert.deepEqual(math, { p0: '1 wrong try, then out of time', p1: 'never opened the lock' });
+  assert.equal((await why('scramble', ['p0'], async (s, d) => { await answer(s, 'p0', d.word); })).p0, 'spelled it right');
+  const s2 = await why('memory', ['p0', 'p1'], async (s, d) => { await tick(s); await answer(s, 'p0', d.targetIndex); await answer(s, 'p1', (d.targetIndex + 1) % 6); });
+  assert.match(s2.p0, /^found /);
+  assert.match(s2.p1, /^picked .+, not /);
+  const spin = await why('spin', ['p0', 'p1'], async (s) => { await rolling(NEVER, () => tick(s)); await answer(s, 'p0'); await rolling(0, () => tick(s)); });
+  assert.deepEqual(spin, { p0: 'out with $200', p1: 'still digging when the dead woke' });
+  assert.deepEqual(new Set(Object.values(await why('hotpotato', ['p0', 'p1'], async () => {}))), new Set(['had the coffin when it opened', 'didn’t have the coffin']));
 });
 
 // ─── Screens ────────────────────────────────────────────────────────────────

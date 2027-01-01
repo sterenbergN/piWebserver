@@ -36,6 +36,11 @@ const GATE_EARLY_GRACE_MS = 150;
  * the tap reached us (Wi-Fi is slow, phone clocks drift). Believed only within this much of ours.
  */
 const GATE_CLOCK_SLACK_MS = 1500;
+/**
+ * Once everyone down there has finished, the room gets this long to see it before the results.
+ * They used to cut in on the last tap, so a quick player's game was over before anyone had read it.
+ */
+export const CRYPT_HOLD_MS = 3000;
 /** Calling who makes it out of the Crypt: open from the start until this long after the title card. */
 const CALL_SECONDS = 5;
 const CALL_GRACE_MS = 400;
@@ -236,7 +241,7 @@ export const triviaDeathLogic = {
         }
         state.playerData[playerId] = { ...state.playerData[playerId], answered: true };
         settle(state, playerId);
-        if (killingFloorAllDone(state)) resolveKillingFloor(state);
+        if (killingFloorAllDone(state)) closeCrypt(state);
         break;
       }
 
@@ -244,7 +249,7 @@ export const triviaDeathLogic = {
         if (state.phase !== 'KILLING_FLOOR' || state.gameData.killingFloorMiniGame !== 'spin') return;
         // The timer's action carries its deadline; Skip doesn't, and ends the dig there and then.
         if (action.deadline === undefined) resolveKillingFloor(state);
-        else digGrave(state);
+        else if (!state.hostData?.closing) digGrave(state);
         break;
 
       case 'COFFIN_KNOCK':
@@ -332,7 +337,7 @@ export const triviaDeathLogic = {
           }
           return;
         }
-        if (killingFloorAllDone(state) || (gd.killingFloorMiniGame === 'spin' && graveEmpty(state))) resolveKillingFloor(state);
+        if (killingFloorAllDone(state) || (gd.killingFloorMiniGame === 'spin' && graveEmpty(state))) closeCrypt(state);
         break;
       }
       case 'FINAL_ESCAPE':
@@ -430,7 +435,7 @@ function climbOut(state: GameState, pid: string) {
   data.out = { ...data.out, [pid]: GRAVE_GOLD[data.scoop] };
   state.hostData = { ...state.hostData, grave: graveView(data) };
   settle(state, pid);
-  if (graveEmpty(state)) resolveKillingFloor(state);
+  if (graveEmpty(state)) closeCrypt(state);
 }
 
 const graveEmpty = (state: GameState) =>
@@ -863,6 +868,23 @@ function askSeance(state: GameState) {
   }
 }
 
+/**
+ * Everyone down there has done what they can: hold on the finished game for a moment, then the
+ * results. Under the gate that waits for the drop too, so someone who jumped early is seen to.
+ */
+function closeCrypt(state: GameState) {
+  if (state.hostData?.closing) return;
+  const now = Date.now();
+  const drop = state.gameData.killingFloorMiniGame === 'reaction' ? (Number(state.hostData?.revealAt) || 0) + 1000 : 0;
+  const { timerStart: _s, timerDuration: _d, tickAt: _t, tickMs: _m, ...rest } = state.hostData;
+  state.hostData = {
+    ...rest,
+    closing: true,
+    autoAdvanceAt: Math.max(now + CRYPT_HOLD_MS, drop),
+    autoAdvanceAction: 'FORCE_KILLING_FLOOR_RESOLVE',
+  };
+}
+
 /** Skulls that open the lock, for the reveal when nobody found any. */
 function lockSolution(numbers: number[], target: number): number[] {
   for (let mask = 1; mask < 1 << numbers.length; mask++) {
@@ -870,6 +892,58 @@ function lockSolution(numbers: number[], target: number): number[] {
     if (opensLock(numbers, target, picked)) return picked;
   }
   return [];
+}
+
+const dollars = (n: number) => `$${n.toLocaleString('en-US')}`;
+
+/** Why one of them lived or died, in a few words that fit under their face on the TV and after "you" on their phone. */
+function whyFate(state: GameState, pid: string, floor: string[], dying: Set<string>): string {
+  const gd = state.gameData;
+  const data = gd.killingFloorData;
+  const answer = gd.killingFloorAnswers[pid];
+  const dies = dying.has(pid);
+  const solo = floor.length === 1;
+  switch (gd.killingFloorMiniGame as MiniGame) {
+    case 'spin':
+      if (dies) return 'still digging when the dead woke';
+      return `out with ${dollars(data.out[pid] ?? 0)}`;
+    case 'math':
+    case 'scramble': {
+      const lock = gd.killingFloorMiniGame === 'math';
+      if (!dies) return lock ? 'opened the lock' : 'spelled it right';
+      const misses = Number(state.playerData[pid]?.misses) || 0;
+      const tries = misses ? `${misses} wrong ${misses === 1 ? 'try' : 'tries'}, then` : '';
+      return tries ? `${tries} out of time` : lock ? 'never opened the lock' : 'never spelled it';
+    }
+    case 'password':
+      if (answer === undefined) return 'never picked a door';
+      return dies ? `door ${answer}: a dead end` : `door ${answer}: the way out`;
+    case 'memory':
+      if (answer === undefined) return 'never picked a tile';
+      return dies ? `picked ${data.grid[answer]}, not ${data.target}` : `found ${data.target}`;
+    case 'hotpotato':
+      return dies ? 'had the coffin when it opened' : 'didn’t have the coffin';
+    case 'reaction': {
+      const t = answer as GateTap | undefined;
+      if (!t) return 'never jumped';
+      if (t.early) return 'jumped too early';
+      const ms = Math.max(0, t.at - (Number(state.hostData?.revealAt) || 0));
+      const time = `${(ms / 1000).toFixed(2)} s`;
+      if (solo) return dies ? `${time}: over the 1 second limit` : `${time}: in time`;
+      if (dies) return `${time}: the slowest`;
+      // The slowest only dies when nobody broke the rules, which is the part nobody could tell.
+      const times = floor.map((p) => gd.killingFloorAnswers[p] as GateTap | undefined).filter((x): x is GateTap => Boolean(x) && !x!.early);
+      const slowest = times.length > 1 && t.at === Math.max(...times.map((x) => x.at));
+      return slowest ? `${time}: slowest, but someone else fell` : time;
+    }
+    case 'auction': {
+      const bid = Number(gd.auctionBids[pid]) || 0;
+      if (solo) return dies ? `paid ${dollars(bid)}: not enough` : `paid ${dollars(bid)}: enough`;
+      const lowest = Math.min(...floor.map((p) => Number(gd.auctionBids[p]) || 0));
+      if (floor.every((p) => (Number(gd.auctionBids[p]) || 0) === lowest)) return dies ? `all paid ${dollars(bid)}: the ferryman picked` : `all paid ${dollars(bid)}: not picked`;
+      return dies ? `paid ${dollars(bid)}: the smallest fare` : `paid ${dollars(bid)}`;
+    }
+  }
 }
 
 function resolveKillingFloor(state: GameState) {
@@ -933,6 +1007,8 @@ function resolveKillingFloor(state: GameState) {
       else for (const pid of atLowest) dying.add(pid);
     }
   }
+
+  const why = Object.fromEntries(floor.map((pid) => [pid, whyFate(state, pid, floor, dying)]));
 
   // What the phones' headers go on showing until the TV has told the story.
   const statusBefore: Record<string, PlayerStatus> = { ...gd.playerStatuses };
@@ -1006,6 +1082,8 @@ function resolveKillingFloor(state: GameState) {
     nobodyBreathing,
     revealExtras,
     answer: revealAnswer,
+    why,
+    how: (solo && SOLO_HOW[miniGame]) || MINI_GAME_HOW[miniGame],
     solo,
     ...(miniGame === 'auction' && solo ? { reserve: data.reserves?.[floor[0]] ?? 0 } : {}),
     ...(miniGame === 'password' ? { doors: { ...answers }, doorRow: data.doors } : {}),

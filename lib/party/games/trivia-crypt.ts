@@ -26,7 +26,7 @@ export const MINI_GAME_HOW: Record<MiniGame, string> = {
   memory:    'Remember where each symbol is. The spirits will ask for one.',
   hotpotato: 'Keep the coffin for cash at every knock, or shove it at someone. It will open on somebody.',
   scramble:  'Put the letters on the tombstone back in order.',
-  reaction:  'Tap when the gate DROPS. Too early or slowest gets flattened, and bats don’t count.',
+  reaction:  'Tap when the gate DROPS, not for a bat. Jump early and you’re flattened. If nobody does, the slowest is.',
   auction:   'Pay the ferryman. The smallest fare is left behind, and every fare is spent.',
 };
 

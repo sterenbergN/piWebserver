@@ -105,7 +105,7 @@ test('Trivia Death: the Falling Gate with 2–3 — early taps and no-shows die,
   await act(s, 'p1');
   await new Promise((r) => setTimeout(r, 5));
   await act(s, 'p0');
-  assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
+  await resolve(s);
   assert.deepEqual(s.hostData.dead, ['p0']);
 
   // One jumps the gun: only they die.
@@ -115,6 +115,7 @@ test('Trivia Death: the Falling Gate with 2–3 — early taps and no-shows die,
   await act(s, 'p0');
   revealIn(s, -100);
   await act(s, 'p1');
+  await resolve(s);
   assert.deepEqual(s.hostData.dead, ['p0'], 'a tap before the green is not a win');
 
   // Three: two tap in time, one never does — only the no-show dies.
@@ -144,6 +145,7 @@ test('Trivia Death: the Ferryman’s Fare — alone you beat a secret price; a f
     s.gameData.money.p0 = 1000;
     await floorWith(s, 'auction', ['p0']);
     await act(s, 'p0', 1000 * bidShare);
+    await resolve(s);
     assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
     assert.equal(s.hostData.dead.includes('p0'), !lives, `bid ${1000 * bidShare}`);
     assert.ok(s.hostData.reserve >= 200 && s.hostData.reserve <= 600, 'the price is 20–60% of their cash');
@@ -153,11 +155,13 @@ test('Trivia Death: the Ferryman’s Fare — alone you beat a secret price; a f
   await floorWith(s, 'auction', ['p0', 'p1']);
   await act(s, 'p0', 100);
   await act(s, 'p1', 200);
+  await resolve(s);
   assert.deepEqual(s.hostData.dead, ['p0']);
   for (let i = 0; i < 20; i++) {
     s = await started(4);
     await floorWith(s, 'auction', ['p0', 'p1', 'p2']);
     for (const p of ['p0', 'p1', 'p2']) await act(s, p, 0);
+    await resolve(s);
     assert.equal(s.hostData.dead.length, 1, 'all bidding nothing doesn\'t get everyone off');
   }
   // Three: everyone tied at the bottom dies.
@@ -166,6 +170,7 @@ test('Trivia Death: the Ferryman’s Fare — alone you beat a secret price; a f
   await act(s, 'p0', 0);
   await act(s, 'p1', 0);
   await act(s, 'p2', 300);
+  await resolve(s);
   assert.deepEqual(s.hostData.dead.sort(), ['p0', 'p1']);
   assert.equal(s.gameData.money.p2, 200, 'bids are spent');
 });
@@ -234,6 +239,7 @@ test('Trivia Death: someone who left is never sent to the Crypt, and nobody wait
   await act(s, 'p0', s.gameData.killingFloorData.word);
   markLeft(s, 'p1');
   await logic.onPlayerLeft(s, 'p1');
+  await resolve(s);
   assert.equal(s.phase, 'KILLING_FLOOR_RESULTS');
   assert.deepEqual(s.hostData.killingFloorPlayers, ['p0']);
   assert.deepEqual(s.hostData.dead, []);

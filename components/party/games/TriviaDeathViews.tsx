@@ -274,6 +274,7 @@ function CryptProp({ state, h, gate }: { state: any; h: any; gate: 'wait' | 'bat
   switch (h.miniGame) {
     case 'spin': {
       const g = h.grave || {};
+      if (h.closing) return <div className="cry-answer">The grave is empty</div>;
       return (
         <TickRing h={h} pausedAt={pausedAt} className="grave">
           <div className="cry-pit">
@@ -399,7 +400,7 @@ function Crypt({ state, h, secondsLeft, pct }: { state: any; h: any; secondsLeft
         <div className="trv-head-side"><div className="cry-place">The Crypt</div></div>
         <div className="cry-title">
           <div className="host-phase-title">{h.miniGameName}</div>
-          <div className="cry-how">{h.miniGameSubtitle}</div>
+          {h.closing ? <div className="cry-how closing" role="status">That’s everyone. Let’s see who made it…</div> : <div className="cry-how">{h.miniGameSubtitle}</div>}
         </div>
         <div className="trv-head-side right"><TimerDisc secondsLeft={secondsLeft} pct={pct} /></div>
       </header>
@@ -460,14 +461,7 @@ function CryptReveal({ state, h }: { state: any; h: any }) {
   });
   const beatOf = (pid: string) => (survived.includes(pid) ? beats.saved[survived.indexOf(pid)] : beats.dead[dead.indexOf(pid)]);
   const done = step >= beats.verdict;
-  const detail = (pid: string) => {
-    const a = h.answer?.[pid];
-    if (h.miniGame === 'auction') return `paid ${money(a ?? 0)}`;
-    if (h.miniGame === 'reaction') return a === 'early' ? 'too early!' : typeof a === 'number' ? `${(a / 1000).toFixed(2)} s` : 'never moved';
-    if (h.miniGame === 'spin') { const g = h.answer?.out?.[pid]; return g === undefined ? 'still digging' : `out with ${money(g)}`; }
-    if (h.miniGame === 'password') return h.doors?.[pid] ? `door ${h.doors[pid]}` : 'no door';
-    return null;
-  };
+  const detail = (pid: string): string | undefined => h.why?.[pid];
   const look = (pid: string): SoulState => {
     if (step < beatOf(pid)) return { badge: <span className="kf-pending">…</span> };
     const isDead = dead.includes(pid);
@@ -479,7 +473,8 @@ function CryptReveal({ state, h }: { state: any; h: any }) {
       <header className="cry-head">
         <div className="cry-title wide">
           <div className="host-phase-title">{!done ? `${h.miniGameName || 'The Crypt'}: who lives?` : dead.length > 0 ? 'The Crypt keeps what it’s given' : 'Everyone got out. This time.'}</div>
-          <Reveal step={step} at={beats.verdict} effect="fade" className="cry-how">“{h.flavor}”</Reveal>
+          {/* The rule they played by stays up until the verdict, to read each fate against. */}
+          {done ? <div className="cry-how">“{h.flavor}”</div> : <div className="cry-how">{h.how}</div>}
         </div>
       </header>
       <AtRisk state={state} h={h} look={look} />
