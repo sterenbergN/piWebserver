@@ -101,7 +101,7 @@ export interface GameState {
   settings?: {
     packs?: string[];
     phonesOnly?: boolean;
-    /** Number of rounds configured for multi-round games like Quip Clash (1–3). */
+    /** Number of rounds configured for multi-round games (ROUND_PICKER in catalog.ts has the choices). */
     rounds?: number;
     /** The way of playing picked in the lobby, for games with more than one (MODE_PICKER in catalog.ts). Cleared when the room switches game. */
     mode?: string;

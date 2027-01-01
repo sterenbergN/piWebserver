@@ -11,6 +11,7 @@ import {
   DEFAULT_TELEPHONE_PROMPTS,
   DEFAULT_WAVELENGTH_SPECTRUMS,
 } from './default-game-content';
+import { isFaceTask } from './faker-categories';
 
 const DATA_DIR = path.join(process.cwd(), '.data');
 const PROMPTS_FILE = path.join(DATA_DIR, 'party-prompts.json');
@@ -247,7 +248,7 @@ function cleanBluffFacts(value: unknown): BluffFact[] {
 function cleanLists(input: any): PromptLists {
   return {
     quipClash: cleanList(input?.quipClash),
-    theFaker: cleanList(input?.theFaker),
+    theFaker: cleanList(input?.theFaker).filter((t) => !isFaceTask(t)),
     bracketBattles: cleanList(input?.bracketBattles),
     triviaQuestions: cleanTrivia(input?.triviaQuestions),
     spyfallLocations: cleanLocations(input?.spyfallLocations),
@@ -314,9 +315,11 @@ export async function getPrompts(): Promise<PromptsData> {
   // Back-fill lists (and the themed packs) missing from older installs; a pack
   // saved before a list existed gets it empty, so the game falls back to Classic.
   const lists = Object.fromEntries(PROMPT_LIST_KEYS.map((k) => [k, parsed?.[k] ?? DEFAULT_PROMPTS[k]])) as unknown as PromptLists;
+  // Lists saved while The Faker still asked for expressions.
+  const noFaces = <T extends PromptLists>(l: T): T => ({ ...l, theFaker: l.theFaker.filter((t) => !isFaceTask(t)) });
   return {
-    ...lists,
-    packs: (parsed?.packs ?? BUILT_IN_PACKS).map((pk) => ({ ...emptyLists(), ...pk })),
+    ...noFaces(lists),
+    packs: (parsed?.packs ?? BUILT_IN_PACKS).map((pk) => noFaces({ ...emptyLists(), ...pk })),
   };
 }
 

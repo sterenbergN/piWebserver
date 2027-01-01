@@ -33,7 +33,7 @@ export const GAME_CATALOG: GameInfo[] = [
   { id: 'bracket-battles', name: 'Bracket Battles', emoji: '🏆', color: 'cyan', category: 'comedy', blurb: 'Your wildest answers fight it out, tournament-style.', minPlayers: 3, maxPlayers: 16 },
   { id: 'debate-duel', name: 'Debate Duel', emoji: '🎤', color: 'red', category: 'comedy', blurb: 'Argue the room’s own hot takes out loud. Then someone switches a word.', minPlayers: 3, maxPlayers: 8 },
   { id: 'emoji-telephone', name: 'Emoji Telephone', emoji: '🔗', color: 'green', category: 'comedy', blurb: 'Phrase to emoji to phrase to emoji. Then watch it all go wrong.', minPlayers: 3, maxPlayers: 12 },
-  { id: 'the-faker', name: 'The Faker', emoji: '🕵️', color: 'red', category: 'deception', blurb: 'Everyone gets a task but the Faker. Nobody’s knocked out: spot them in the freeze.', minPlayers: 3, maxPlayers: 8 },
+  { id: 'the-faker', name: 'The Faker', emoji: '🕵️', color: 'red', category: 'deception', blurb: 'Everyone gets a task but the Faker. Nobody’s knocked out: spot them in the freeze, then vote.', minPlayers: 3, maxPlayers: 8 },
   { id: 'spyfall', name: 'Out of Place', emoji: '🕵️‍♀️', color: 'red', category: 'deception', blurb: 'One spy doesn’t know the place. Question everyone, then accuse by name.', minPlayers: 3, maxPlayers: 12 },
   { id: 'bluff-clash', name: 'Bluff Clash', emoji: '🤥', color: 'yellow', category: 'deception', blurb: 'Write believable fakes for bizarre facts and fool friends.', minPlayers: 3, maxPlayers: 16 },
   { id: 'trivia-death', name: 'Trivia Death', emoji: '💀', color: 'purple-lt', category: 'minds', blurb: 'Answer right or go down to the Crypt. Die, and haunt your way back.', minPlayers: 3, maxPlayers: 8 },
@@ -50,7 +50,8 @@ export const GAME_CATALOG: GameInfo[] = [
 export const ROUND_PICKER: Partial<Record<GameType, { options: number[]; fallback: number }>> = {
   'quip-clash': { options: [1, 2, 3, 4, 5], fallback: 3 },
   'bluff-clash': { options: [1, 2, 3, 4, 5], fallback: 4 },
-  'the-faker': { options: [1, 2, 3, 4, 5], fallback: 3 },
+  // A round is one task and a vote, with a new Faker each time.
+  'the-faker': { options: [3, 4, 5, 6, 8], fallback: 5 },
   'herd-mentality': { options: [3, 4, 5], fallback: 5 },
   'debate-duel': { options: [1, 2, 3], fallback: 1 },
 };

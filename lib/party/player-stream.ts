@@ -56,7 +56,7 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
       break;
     case 'the-faker':
       // The category is public (the Faker sees it too); the task text only once it's been done.
-      for (const k of ['taskNumber', 'tasksPerRound', 'category', 'categoryEmoji']) {
+      for (const k of ['category', 'categoryEmoji']) {
         if (hd[k] !== undefined) out[k] = hd[k];
       }
       if (phase === 'ACTION') {
@@ -64,9 +64,8 @@ export function sanitizePublicData(state: GameState, playerId: string): Record<s
         out.freezeUntil = hd.freezeUntil;
       } else if (phase === 'DISCUSSION' || phase === 'VOTING') {
         out.task = hd.task;
-        out.tasksSoFar = hd.tasksSoFar;
       } else if (phase === 'RESULTS') {
-        for (const k of ['fakerCaught', 'voided', 'fakerId', 'task', 'tasks', 'votesOnFaker', 'eligibleCount', 'isGameOver', 'revealMs']) {
+        for (const k of ['fakerCaught', 'voided', 'fakerId', 'task', 'votesOnFaker', 'eligibleCount', 'isGameOver', 'revealMs']) {
           if (hd[k] !== undefined) out[k] = hd[k];
         }
       } else if (phase === 'FINAL_RESULTS') {

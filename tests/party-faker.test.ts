@@ -5,6 +5,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { makeState, markLeft, useTempDataDir } from './party-helpers';
 import type { GameState } from '../lib/party/types';
 import { DEFAULT_FAKER_TASKS } from '../lib/party/default-game-content';
+import * as categories from '../lib/party/faker-categories';
+import * as importer from '../lib/party/import-prompt';
 
 let faker: typeof import('../lib/party/games/the-faker');
 let prompts: typeof import('../lib/party/prompts');
@@ -28,7 +30,7 @@ const act = (state: GameState, pid: string, action: any) => faker.fakerLogic.pro
 /** Play the current round's tasks through to the vote. */
 async function toVoting(state: GameState) {
   for (let guard = 0; state.phase !== 'VOTING' && guard < 20; guard++) {
-    const next = state.phase === 'TASK_DELIVERY' ? 'PROCEED_TO_ACTION' : state.phase === 'ACTION' ? 'PROCEED_TO_DISCUSSION' : 'NEXT_FAKER_TASK';
+    const next = state.phase === 'TASK_DELIVERY' ? 'PROCEED_TO_ACTION' : state.phase === 'ACTION' ? 'PROCEED_TO_DISCUSSION' : 'PROCEED_TO_VOTING';
     await act(state, 'host', { type: next });
   }
   assert.equal(state.phase, 'VOTING');
@@ -84,14 +86,15 @@ test('nobody is knocked out: a 3-player game plays every configured round with e
   }
 });
 
-test('a round is several tasks with the same Faker; the TV shows the category, and the task only after the freeze', async () => {
+test('every task gets its own vote, and the next round a new Faker; the TV shows the task only after the freeze', async () => {
   const state = makeState('the-faker', 4);
   await faker.fakerLogic.onStart(state);
-  const fakerId = state.gameData.fakerId;
   const seen: string[] = [];
-  for (let i = 0; i < faker.TASKS_PER_ROUND; i++) {
+  const fakers: string[] = [];
+  for (let round = 1; round <= 4; round++) {
     assert.equal(state.phase, 'TASK_DELIVERY');
-    assert.equal(state.gameData.fakerId, fakerId, 'same Faker all round');
+    assert.equal(state.hostData.round, round);
+    const fakerId = state.gameData.fakerId;
     const innocent = state.playerOrder.find((p) => p !== fakerId)!;
     const task = state.playerData[innocent].prompt as string;
     assert.ok(task);
@@ -101,13 +104,44 @@ test('a round is several tasks with the same Faker; the TV shows the category, a
     await act(state, 'host', { type: 'PROCEED_TO_ACTION' });
     assert.ok(!JSON.stringify(state.hostData).includes(task));
     await act(state, 'host', { type: 'PROCEED_TO_DISCUSSION' });
-    assert.equal(state.phase, 'DISCUSSION');
     assert.equal(state.hostData.task, task, 'after the freeze the TV shows the task');
+    await act(state, 'host', { type: state.hostData.autoAdvanceAction });
+    assert.equal(state.phase, 'VOTING', 'one task, then the vote');
+    await act(state, 'host', { type: 'FORCE_FAKER_RESULTS' });
     seen.push(task);
-    await act(state, 'host', { type: 'NEXT_FAKER_TASK' });
+    fakers.push(fakerId);
+    await act(state, 'host', { type: state.hostData.autoAdvanceAction });
   }
-  assert.equal(state.phase, 'VOTING', 'the vote comes after the last task');
-  assert.equal(new Set(seen).size, faker.TASKS_PER_ROUND);
+  assert.equal(new Set(seen).size, 4, 'a new task each round');
+  assert.equal(new Set(fakers).size, 4, 'and a new Faker');
+});
+
+test('no expressions: saved and pasted ones are skipped, pointing at a poker face is not', async () => {
+  const faces = ['[Make a face] Make a face that shows how you feel about Mondays.', 'Make a face like you smelled something bad.', '[Act it out] Show your surprised expression.', '[Facial expression] Look bored.'];
+  const fine = ['[Point at someone] Point to the person with the best poker face.', 'Point to whoever would make the best face on a stamp.', '[Act it out] Pretend to wash your face.', '[Hands up] Raise your hand if you can whistle.'];
+  for (const t of DEFAULT_FAKER_TASKS) assert.equal(categories.isFaceTask(t), false, t);
+  // As the site has them saved from before.
+  const before = await prompts.getPrompts();
+  await prompts.savePrompts({ ...before, theFaker: [...faces, ...fine], packs: [{ ...before, id: 'p', name: 'P', emoji: '🎲', theFaker: [...faces, fine[3]] }] });
+  const drawn = await prompts.getRandomPrompts('the-faker', 8, ['classic', 'p'], {});
+  assert.deepEqual([...new Set(drawn)].sort(), [...fine].sort());
+  assert.deepEqual(importer.parseImport('theFaker', [...faces, ...fine].join('\n')), fine);
+  assert.doesNotMatch(importer.IMPORT_SPECS.theFaker.entry, /face/i);
+  await prompts.savePrompts(before);
+});
+
+test('the lobby offers up to eight rounds, and the game plays what was picked', async () => {
+  const engine = await import('../lib/party/engine');
+  const { ROUND_PICKER } = await import('../lib/party/catalog');
+  const { roomCode, hostId } = await engine.createRoom('the-faker');
+  for (const rounds of ROUND_PICKER['the-faker']!.options) {
+    assert.equal((await engine.processAction(roomCode, hostId, { type: 'SET_QUIP_ROUNDS', rounds })).success, true, `${rounds} rounds`);
+    const state = makeState('the-faker', 4);
+    state.settings = { rounds: (await engine.getGameState(roomCode))!.settings!.rounds };
+    await faker.fakerLogic.onStart(state);
+    assert.equal(state.gameData.totalRounds, rounds);
+  }
+  assert.equal((await engine.processAction(roomCode, hostId, { type: 'SET_QUIP_ROUNDS', rounds: 9 })).success, false);
 });
 
 test('task categories come from a tag or, for older untagged tasks, from the wording', () => {
@@ -116,7 +150,6 @@ test('task categories come from a tag or, for older untagged tasks, from the wor
   assert.equal(faker.parseFakerTask('Raise your hand if you have a tattoo.').category, 'Hands up');
   assert.equal(faker.parseFakerTask('Point to the person who is the worst driver.').category, 'Point at someone');
   assert.equal(faker.parseFakerTask('Show on your fingers how many siblings you have.').category, 'Hold up fingers');
-  assert.equal(faker.parseFakerTask('Make a face that shows how you feel about Mondays.').category, 'Make a face');
   assert.equal(faker.parseFakerTask('Give a thumbs up like you agree in a meeting').category, 'Thumbs up or down');
   assert.equal(faker.parseFakerTask('Pretend to brush your teeth').category, 'Act it out');
   for (const t of DEFAULT_FAKER_TASKS) assert.ok(faker.FAKER_CATEGORIES[faker.parseFakerTask(t).category], t);
@@ -166,7 +199,7 @@ test('the phone results show your own result', async () => {
   const html = renderToStaticMarkup(createElement(views.FakerPhone, { state: payload, pd: payload.data, hd: { ...payload.publicData, revealMs: 0 }, me: payload.me, sendAction: async () => true }));
   assert.ok(payload.data.message.includes('You caught the Faker'));
   assert.ok(html.includes('You caught the Faker'), 'your own result is on your phone');
-  assert.ok(payload.publicData.tasks.length === faker.TASKS_PER_ROUND, 'and the round recap');
+  assert.ok(payload.publicData.task && html.includes(payload.publicData.task), 'and the task');
 });
 
 test('a refreshed phone keeps its vote locked in', async () => {
@@ -221,5 +254,6 @@ test('the final screen gets the round recap', async () => {
   assert.equal(state.phase, 'FINAL_RESULTS');
   assert.equal(state.hostData.roundHistory.length, 1);
   const html = renderToStaticMarkup(createElement(views.FakerHost, { state: { ...state, done: {} }, pct: 100 }));
+  assert.ok(html.includes(state.hostData.roundHistory[0].task.text), 'with its task');
   assert.ok(html.includes('The rounds') && html.includes(state.players[state.gameData.fakerId].name));
 });

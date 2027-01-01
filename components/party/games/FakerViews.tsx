@@ -69,21 +69,16 @@ function CategoryChip({ emoji, category, big }: { emoji?: string; category?: str
 
 function roundLabel(hd: any) {
   if (!hd?.round) return '';
-  const parts = [`Round ${hd.round}${hd.totalRounds ? ` of ${hd.totalRounds}` : ''}`];
-  if (hd.taskNumber && hd.tasksPerRound) parts.push(`Task ${hd.taskNumber} of ${hd.tasksPerRound}`);
-  return parts.join(' · ');
+  return `Round ${hd.round}${hd.totalRounds ? ` of ${hd.totalRounds}` : ''}`;
 }
 
-function TaskList({ tasks, size = 1 }: { tasks?: { category: string; emoji: string; text: string }[]; size?: number }) {
-  if (!tasks?.length) return null;
+/** The round's task, once it's been done. */
+function TaskCard({ hd }: { hd: any }) {
+  if (!hd.task) return null;
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: `${0.4 * size}rem`, width: '100%', maxWidth: 900 }}>
-      {tasks.map((t, i) => (
-        <div key={i} className="party-card" style={{ maxWidth: 'none', padding: `${0.45 * size}rem ${0.9 * size}rem`, display: 'flex', gap: '0.6rem', alignItems: 'baseline', textAlign: 'left', fontSize: `${1.05 * size}rem` }}>
-          <span style={{ flexShrink: 0 }}>{t.emoji}</span>
-          <span style={{ fontWeight: 800 }}>{t.text}</span>
-        </div>
-      ))}
+    <div className="party-card" style={{ maxWidth: 900, padding: '0.6rem 1.25rem', display: 'flex', gap: '0.6rem', alignItems: 'baseline', justifyContent: 'center', textAlign: 'left', fontSize: '1.4rem' }}>
+      <span style={{ flexShrink: 0 }}>{hd.categoryEmoji}</span>
+      <span style={{ fontWeight: 800 }}>{hd.task}</span>
     </div>
   );
 }
@@ -215,12 +210,6 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
           </div>
           <p className="host-faker-sub">{hd.subMessage}</p>
           <div className="host-timer-bar-wrap" style={{ maxWidth: '400px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
-          {hd.tasksSoFar?.length > 1 && (
-            <div style={{ marginTop: '1.25rem', width: '100%', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.4rem' }}>
-              <div className="text-muted" style={{ fontWeight: 800, fontSize: '0.9rem', textTransform: 'uppercase' }}>Earlier this round</div>
-              <TaskList tasks={hd.tasksSoFar.slice(0, -1)} size={0.9} />
-            </div>
-          )}
         </div>
       )}
       {state.phase === 'VOTING' && (
@@ -230,14 +219,14 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
           <p className="host-faker-sub">Who is The Faker? Vote on your phones.</p>
           <div className="host-timer-bar-wrap" style={{ maxWidth: '400px' }}><div className="host-timer-bar" style={{ width: `${pct}%` }} /></div>
           <PlayerStatusGrid players={seated} done={state.done} style={{ margin: '1rem 0' }} />
-          <TaskList tasks={hd.tasksSoFar} size={0.9} />
+          <TaskCard hd={hd} />
         </div>
       )}
       {state.phase === 'RESULTS' && hd.voided && (
         <div className="host-faker-results phase-enter center-stack">
           <div className="host-faker-result-heading escaped">🏃 The Faker fled!</div>
           <div style={{ fontSize: '1.5rem', marginBottom: '1rem' }}>{state.players[hd.fakerId]?.name} left the game. No points this round.</div>
-          <TaskList tasks={hd.tasks} />
+          <TaskCard hd={hd} />
         </div>
       )}
       {state.phase === 'RESULTS' && !hd.voided && <FakerReveal state={state} hd={hd} />}
@@ -254,7 +243,7 @@ export function FakerHost({ state, pct }: { state: any; pct: number }) {
                   <span style={{ fontWeight: 900, flexShrink: 0 }}>{p?.avatar} {p?.name || '?'}</span>
                   <span style={{ fontWeight: 800, color: r.fakerCaught ? 'var(--party-green)' : 'var(--party-red)', flexShrink: 0 }}>{verdict}</span>
                   <span className="text-muted" style={{ fontSize: '0.85rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {(r.tasks || []).map((t: any) => t.emoji).join(' ')}
+                    {r.task?.emoji} {r.task?.text}
                   </span>
                 </div>
               );
@@ -333,7 +322,7 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
   // A new screen starts fresh.
   useEffect(() => {
     setVoted(false);
-  }, [state?.phase, state?.data?.phase, state?.data?.round, state?.data?.taskNumber]);
+  }, [state?.phase, state?.data?.phase, state?.data?.round]);
 
   const submitOnce = async (action: any) => {
     setVoted(true);
@@ -416,12 +405,10 @@ export function FakerPhone({ state, pd, hd, me, sendAction }: { state: any; pd: 
               {state.players[hd.fakerId]?.avatar} {state.players[hd.fakerId]?.name}
             </div>
           </div>
-          {hd.tasks?.length > 0 && (
-            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'left' }}>
-              <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800, textAlign: 'center' }}>This round’s tasks</div>
-              {hd.tasks.map((t: any, i: number) => (
-                <div key={i} style={{ fontSize: '0.95rem', fontWeight: 800, marginTop: '0.35rem' }}>{t.emoji} {t.text}</div>
-              ))}
+          {hd.task && (
+            <div className="party-card" style={{ width: '100%', padding: '1rem', textAlign: 'center' }}>
+              <div style={{ fontSize: '0.75rem', textTransform: 'uppercase', color: 'var(--party-text-muted)', fontWeight: 800 }}>The task</div>
+              <div style={{ fontSize: '0.95rem', fontWeight: 800, marginTop: '0.35rem' }}>{hd.categoryEmoji} {hd.task}</div>
             </div>
           )}
         </div>

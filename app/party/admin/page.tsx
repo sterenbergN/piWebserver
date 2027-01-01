@@ -132,7 +132,7 @@ export default function AdminPage() {
       // Pack ids can be normalized on save; fall back to Classic if ours changed.
       if (!data.prompts.packs?.some((pk: { id: string }) => pk.id === activePack)) setActivePack('classic');
       setDirty(false);
-      toast.show(before > after ? `✅ Saved — removed ${before - after} blank/duplicate entr${before - after === 1 ? 'y' : 'ies'}` : '✅ All changes saved!');
+      toast.show(before > after ? `✅ Saved — removed ${before - after} blank, duplicate or unusable entr${before - after === 1 ? 'y' : 'ies'}` : '✅ All changes saved!');
     } catch (err) {
       toast.show(`⚠️ ${err instanceof Error ? err.message : 'Save failed'}`);
     } finally {

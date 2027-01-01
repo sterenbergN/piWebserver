@@ -18,7 +18,7 @@ import { kartClashLogic } from './games/kart-clash';
 import { addHeckle, debateDuelLogic } from './games/debate-duel';
 import { clueCrewLogic } from './games/clue-crew';
 import { getKartSimulation, revokeKartPlayer, setKartPaused, stopKartSimulation } from './kart-physics';
-import { GAME_CATALOG, GAME_INFO, MODE_PICKER, gameMode } from './catalog';
+import { GAME_CATALOG, GAME_INFO, MODE_PICKER, ROUND_PICKER, gameMode } from './catalog';
 import { MAX_AUDIENCE, activeAudienceVote, recordAudienceVote } from './audience';
 import { computeAwards } from './awards';
 import { AVATARS, PLAYER_COLORS, isAvatar, isReaction } from './avatars';
@@ -1115,7 +1115,8 @@ export async function processAction(roomCode: string, actorKey: string, rawActio
       }
       case 'SET_QUIP_ROUNDS': {
         const rounds = Math.round(Number(action.rounds));
-        if (!Number.isFinite(rounds) || rounds < 1 || rounds > 5) return { success: false, error: 'Rounds must be 1–5' };
+        const most = Math.max(5, ...(ROUND_PICKER[state.gameType]?.options ?? []));
+        if (!Number.isFinite(rounds) || rounds < 1 || rounds > most) return { success: false, error: `Rounds must be 1–${most}` };
         state.gameData = { ...(state.gameData || {}), targetRounds: rounds };
         state.settings = { ...(state.settings || {}), rounds };
         break;

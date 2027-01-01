@@ -54,17 +54,17 @@ export const DEFAULT_FAKER_TASKS: string[] = [
   '[Hold up fingers] Hold up how many hours of sleep you got last night.',
   '[Hold up fingers] Rate pineapple on pizza from 0 to 10 on your fingers.',
   '[Hold up fingers] Hold up how many countries you have visited (max 10).',
-  '[Make a face] Make a face that shows how you feel about spicy food.',
-  '[Make a face] Make a face that shows how you feel about your boss.',
-  '[Make a face] Make a face that shows how you feel about waking up early.',
-  '[Make a face] Make a face that shows how you feel about Mondays.',
-  '[Make a face] Make the face you make when you step on a LEGO.',
-  '[Make a face] Make a face that shows how you feel about camping.',
+  '[Hold up fingers] Rate camping from 0 to 10 on your fingers.',
+  '[Hold up fingers] Hold up how many alarms it takes to get you out of bed.',
   '[Thumbs up or down] Thumbs up or down: cereal is a soup.',
   '[Thumbs up or down] Thumbs up or down: you would go to space if offered a seat.',
   '[Thumbs up or down] Thumbs up or down: socks with sandals.',
   '[Thumbs up or down] Thumbs up or down: you have texted the wrong person something embarrassing.',
   '[Thumbs up or down] Thumbs up or down: a hot dog is a sandwich.',
+  '[Thumbs up or down] Thumbs up or down: really spicy food.',
+  '[Thumbs up or down] Thumbs up or down: waking up before 7.',
+  '[Thumbs up or down] Thumbs up or down: karaoke in front of strangers.',
+  '[Point at someone] Point to the person who would last longest without their phone.',
 ];
 
 export const DEFAULT_HERD_PROMPTS: string[] = [

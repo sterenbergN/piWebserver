@@ -37,7 +37,7 @@ async function toVoting(n: number) {
   state.playerOrder.forEach((pid, i) => { state.players[pid].avatar = AVATARS[i]; });
   await faker.fakerLogic.onStart(state);
   for (let guard = 0; state.phase !== 'VOTING' && guard < 20; guard++) {
-    const next = state.phase === 'TASK_DELIVERY' ? 'PROCEED_TO_ACTION' : state.phase === 'ACTION' ? 'PROCEED_TO_DISCUSSION' : 'NEXT_FAKER_TASK';
+    const next = state.phase === 'TASK_DELIVERY' ? 'PROCEED_TO_ACTION' : state.phase === 'ACTION' ? 'PROCEED_TO_DISCUSSION' : 'PROCEED_TO_VOTING';
     await act(state, 'host', { type: next });
   }
   assert.equal(state.phase, 'VOTING');

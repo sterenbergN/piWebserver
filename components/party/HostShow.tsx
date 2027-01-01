@@ -172,11 +172,9 @@ export function onPhase(state: HostState, prevPhase: string): Cue {
       };
     }
     case 'the-faker:TASK_DELIVERY':
-      // The next task of the same round: same Faker, so no round card.
-      if (prevPhase === 'DISCUSSION') {
-        return { card: { title: `Task ${h.taskNumber || ''} of ${h.tasksPerRound || ''}`, subtitle: h.category ? `${h.categoryEmoji || ''} ${h.category}` : undefined }, sfx: 'whoosh', say: line(['Same Faker. New task. Check your phones.', 'Another task. The Faker is still among you.']) };
-      }
-      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: h.category ? `${h.categoryEmoji || ''} ${h.category}` : 'Secret tasks incoming' }, sfx: 'whoosh', say: 'Everyone has a secret task. Except one of you. Don’t say it out loud!' };
+      return { card: intro || { title: `Round ${h.round || ''}`, subtitle: h.category ? `${h.categoryEmoji || ''} ${h.category}` : 'Secret tasks incoming' }, sfx: 'whoosh', say: Number(h.round) > 1
+        ? line(['New task, new Faker. Check your phones.', 'Everyone has a new secret task. Except one of you.'])
+        : 'Everyone has a secret task. Except one of you. Don’t say it out loud!' };
     case 'the-faker:ACTION':
       return { sfx: 'slam', say: 'Three. Two. One. Go! And freeze!' };
     case 'the-faker:DISCUSSION':

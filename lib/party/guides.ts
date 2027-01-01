@@ -42,12 +42,12 @@ export const GAME_GUIDES: Record<GameType, GameGuide> = {
     emoji: '🕵️',
     tagline: 'Spot the physical impostor',
     players: '3–8 Players',
-    rounds: '3 Rounds (set 1–5 in the lobby) · 3 tasks each',
+    rounds: '5 Rounds (set 3–8 in the lobby) · a new Faker each round',
     goal: 'Catch the one player who didn’t get the secret task. Nobody is knocked out: everyone plays every round.',
     steps: [
       'Everyone sees the task’s type (✋ Hands up, 👉 Point at someone, 🖐️ Hold up fingers…). Press and hold your phone to read the task; The Faker only learns they’re faking.',
       'On "3-2-1 GO!", everyone does it at once and freezes. Then the TV shows the task and you have 30 seconds to argue about who was off.',
-      'The same Faker plays 3 tasks in a row. After the last one, everyone votes for The Faker.',
+      'Then everyone votes for The Faker. Every round has a new task, a new Faker and its own vote.',
     ],
     scoring: [
       '+1,000 pts to each player who votes for The Faker',
@@ -312,7 +312,7 @@ export const RULE_CARDS: Record<GameType, [RuleCard, RuleCard, RuleCard]> = {
   'the-faker': [
     { big: 'Everyone gets a secret task. Except the Faker.', small: 'Press and hold your phone to read it.' },
     { big: 'Three, two, one, go! Do it, then freeze.', small: 'Then argue about who looked lost.' },
-    { big: 'After three tasks, vote for the Faker', small: 'Catch them for +1,000. Faker: blend in.' },
+    { big: 'Then vote for the Faker, every round', small: 'Catch them for +1,000. Faker: blend in.' },
   ],
   'trivia-death': [
     { big: 'Answer wrong and you go down to the Crypt', small: 'Lose the mini-game there and you’re a ghost.' },

@@ -1,7 +1,7 @@
 import type { BluffFact, PromptLists, SpyfallLocation, TriviaQuestion, WavelengthSpectrum } from './prompts';
 import type { GameType } from './types';
 import { GAME_INFO } from './catalog';
-import { FAKER_CATEGORIES } from './faker-categories';
+import { FAKER_CATEGORIES, isFaceTask } from './faker-categories';
 
 // The party admin's bulk import: a prompt to give an AI (copy it, or Generate when
 // the site has one connected) and the reader for the lines that come back. Both
@@ -37,12 +37,13 @@ export const IMPORT_SPECS: Record<ImportKey, ListSpec> = {
   },
   theFaker: {
     gameType: 'the-faker',
-    game: 'everyone gets the same secret task to do at the same moment, except one player, the Faker, who only sees the task’s category and has to blend in. After a few tasks everyone votes on who was faking.',
+    game: 'everyone gets the same secret task to do at the same moment, except one player, the Faker, who only sees the task’s category and has to blend in. Then everyone sees the task, argues and votes on who was faking.',
     entry: `a task everyone does at once, tagged with its category in square brackets. The category must be one of: ${Object.keys(FAKER_CATEGORIES).join(', ')}`,
     rules: [
       'People’s answers must differ, so the Faker can blend in: "Raise your hand if you have a tattoo" works, "Touch your nose" does not (everyone does the same thing, so the Faker is obvious).',
-      'Hands up: a yes/no about yourself. Point at someone: a "most likely to" about the people in the room. Hold up fingers: a number from 0 to 10. Make a face: how you feel about something. Thumbs up or down: your opinion of something.',
+      'Hands up: a yes/no about yourself. Point at someone: a "most likely to" about the people in the room. Hold up fingers: a number from 0 to 10. Thumbs up or down: your opinion of something.',
       'Use Act it out rarely, and only when everyone would act it differently ("Act out your morning routine").',
+      'No facial expressions ("Make a face that shows…"): the game skips them, since nobody can compare them.',
       'Nothing anyone would be embarrassed to answer honestly in a mixed group.',
     ],
     format: '[Category] Task',
@@ -253,6 +254,8 @@ export function parseImport<K extends ImportKey>(key: K, text: string): PromptLi
       }
       return out as PromptLists[K];
     }
+    case 'theFaker':
+      return replyLines(text, true).filter((t) => !isFaceTask(t)) as PromptLists[K];
     default:
       return replyLines(text, true) as PromptLists[K];
   }

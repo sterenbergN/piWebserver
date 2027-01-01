@@ -3,19 +3,19 @@ import { isPresent, waitingFor } from '../presence';
 import { getRandomPrompts } from '../prompts';
 import { closeAudienceVote, openAudienceVote } from '../audience';
 import { bumpStat } from '../awards';
+import { ROUND_PICKER } from '../catalog';
 import { FAKER_CATEGORIES } from '../faker-categories';
 import { fakerReveal, revealSeconds } from '../reveal-timelines';
 
 // The Faker: everyone but one player gets a secret task (raise your hand if…, point at…).
 // Every task has a category that everyone sees, the Faker included, so the Faker knows
-// what kind of move to bluff. One Faker plays a few tasks in a row; after each freeze the
-// TV shows the task and the room talks it over, then everyone votes. Nobody is knocked
-// out: every player plays every round, and the round count set in the lobby is the real one.
+// what kind of move to bluff. A round is one task: after the freeze the TV shows it, the room
+// talks it over and votes, and the next round has a new Faker. Nobody is knocked out: every
+// player plays every round, and the round count set in the lobby is the real one.
 
-/** Rounds when the room hasn't set any (settings.rounds, 1–5). Each round has its own Faker. */
-export const DEFAULT_ROUNDS = 3;
-/** Tasks the same Faker plays before the vote. */
-export const TASKS_PER_ROUND = 3;
+const ROUNDS = ROUND_PICKER['the-faker']!;
+/** Rounds when the room hasn't set any. Each round has its own task, Faker and vote. */
+export const DEFAULT_ROUNDS = ROUNDS.fallback;
 /** Time to press and hold the phone to read the task. */
 const DELIVERY_TIME = 10;
 /** The 3-2-1 before GO, the same on the TV and on the phones (both count to `goAt`). */
@@ -58,29 +58,26 @@ function inferCategory(text: string): string {
   if (/\b(raise|put up|hands? up)\b/.test(t) && /\bhands?\b/.test(t)) return 'Hands up';
   if (/\bpoint\b/.test(t)) return 'Point at someone';
   if (/\bfingers?\b|\bnumber of\b|\bhow many\b/.test(t)) return 'Hold up fingers';
-  if (/\bface\b|\bexpression\b/.test(t)) return 'Make a face';
   return 'Act it out';
 }
 
-/** Rounds for this game: the lobby's setting (1–5) or the default. */
+/** Rounds for this game: the lobby's setting or the default. */
 function roundCount(state: GameState): number {
   const r = Math.round(Number(state.settings?.rounds));
-  return Number.isFinite(r) && r >= 1 && r <= 5 ? r : DEFAULT_ROUNDS;
+  return Number.isFinite(r) && r >= 1 && r <= Math.max(...ROUNDS.options) ? r : DEFAULT_ROUNDS;
 }
 
 const inRound = (state: GameState): string[] =>
   ((state.gameData.activePlayers as string[]) || []).filter((pid) => state.players[pid] && !state.players[pid].left);
 
-const roundTasks = (state: GameState): FakerTask[] => ((state.gameData.tasks as string[]) || []).map(parseFakerTask);
+const roundTask = (state: GameState): FakerTask => parseFakerTask(state.gameData.task);
 
 /** What every screen shows during a round: where we are and the current task's category. */
 function common(state: GameState) {
-  const task = roundTasks(state)[state.gameData.taskIndex] || parseFakerTask('');
+  const task = roundTask(state);
   return {
     round: state.gameData.round,
     totalRounds: state.gameData.totalRounds,
-    taskNumber: state.gameData.taskIndex + 1,
-    tasksPerRound: (state.gameData.tasks as string[]).length,
     category: task.category,
     categoryEmoji: task.emoji,
   };
@@ -95,8 +92,7 @@ export const fakerLogic = {
       roundHistory: [] as any[],
       activePlayers: [...state.playerOrder],
       fakerId: null,
-      tasks: [] as string[],
-      taskIndex: 0,
+      task: '',
       votes: {},
     };
     await startNewFakerRound(state);
@@ -114,18 +110,7 @@ export const fakerLogic = {
         startDiscussion(state);
         break;
 
-      case 'NEXT_FAKER_TASK':
-        if (state.phase !== 'DISCUSSION') return;
-        if (state.gameData.taskIndex + 1 < (state.gameData.tasks as string[]).length) {
-          state.gameData.taskIndex++;
-          startTask(state);
-        } else {
-          startVoting(state);
-        }
-        break;
-
       case 'PROCEED_TO_VOTING':
-        // The host skipping the rest of the round's tasks straight to the vote.
         if (state.phase !== 'ACTION' && state.phase !== 'DISCUSSION') return;
         startVoting(state);
         break;
@@ -197,15 +182,14 @@ async function startNewFakerRound(state: GameState) {
   const candidates = freshPool.length > 0 ? freshPool : nonRepeatPool.length > 0 ? nonRepeatPool : pool;
   state.gameData.fakerId = candidates[Math.floor(Math.random() * candidates.length)];
 
-  state.gameData.tasks = await getRandomPrompts('the-faker', TASKS_PER_ROUND, state.settings?.packs, state);
-  state.gameData.taskIndex = 0;
+  [state.gameData.task] = await getRandomPrompts('the-faker', 1, state.settings?.packs, state);
   state.gameData.votes = {};
   startTask(state);
 }
 
 function startTask(state: GameState) {
   const fakerId = state.gameData.fakerId;
-  const task = roundTasks(state)[state.gameData.taskIndex];
+  const task = roundTask(state);
   state.phase = 'TASK_DELIVERY';
   // The TV shows the category only: the task itself is a secret until after the freeze.
   state.hostData = {
@@ -251,21 +235,15 @@ function startAction(state: GameState) {
 
 function startDiscussion(state: GameState) {
   state.phase = 'DISCUSSION';
-  const tasks = roundTasks(state);
-  const task = tasks[state.gameData.taskIndex];
-  const last = state.gameData.taskIndex + 1 >= tasks.length;
   state.hostData = {
     ...common(state),
     message: 'Who was faking it?',
-    subMessage: last ? 'Talk it over. The vote is next!' : 'Talk it over. Another task is coming.',
-    task: task.text,
-    // Every task so far this round, now that they've all been done.
-    tasksSoFar: tasks.slice(0, state.gameData.taskIndex + 1),
-    lastTask: last,
+    subMessage: 'Talk it over. The vote is next!',
+    task: roundTask(state).text,
     timerStart: Date.now(),
     timerDuration: DISCUSSION_TIME,
     autoAdvanceAt: Date.now() + DISCUSSION_TIME * 1000,
-    autoAdvanceAction: 'NEXT_FAKER_TASK',
+    autoAdvanceAction: 'PROCEED_TO_VOTING',
   };
   for (const pid of inRound(state)) {
     state.playerData[pid] = { ...state.playerData[pid], phase: 'DISCUSSION' };
@@ -276,12 +254,11 @@ function startVoting(state: GameState) {
   state.phase = 'VOTING';
   state.gameData.votes = {};
   const players = inRound(state);
-  const tasks = roundTasks(state);
   state.hostData = {
     ...common(state),
     message: 'Time to vote!',
     subMessage: 'Who is The Faker? Vote on your phones!',
-    tasksSoFar: tasks.slice(0, state.gameData.taskIndex + 1),
+    task: roundTask(state).text,
     timerStart: Date.now(),
     timerDuration: VOTING_TIME,
     autoAdvanceAt: Date.now() + VOTING_TIME * 1000,
@@ -350,14 +327,13 @@ function calculateFakerRoundResult(state: GameState) {
     if (target !== fakerId) bumpStat(state, 'suspected', target);
   }
 
-  const tasks = roundTasks(state).slice(0, state.gameData.taskIndex + 1);
   state.gameData.roundHistory.push({
     round: state.gameData.round,
     fakerId,
     fakerCaught,
     votesOnFaker,
     eligible: eligible.length,
-    tasks,
+    task: roundTask(state),
   });
 
   const isGameOver = state.gameData.round >= state.gameData.totalRounds;
@@ -366,11 +342,9 @@ function calculateFakerRoundResult(state: GameState) {
   const reveal = fakerReveal(Object.values(voters).reduce((n, ids) => n + ids.length, 0));
   const resultsTime = revealSeconds(reveal.timeline);
   state.hostData = {
-    round: state.gameData.round,
-    totalRounds: state.gameData.totalRounds,
+    ...common(state),
     fakerId,
-    tasks,
-    task: tasks[tasks.length - 1]?.text,
+    task: roundTask(state).text,
     fakerCaught,
     votesOnFaker,
     eligibleCount: eligible.length,
@@ -412,15 +386,13 @@ function voidFakerRound(state: GameState) {
   state.phase = 'RESULTS';
   closeAudienceVote(state, `faker-${state.gameData.round}`);
   const fakerId = state.gameData.fakerId;
-  const tasks = roundTasks(state).slice(0, state.gameData.taskIndex + 1);
-  state.gameData.roundHistory.push({ round: state.gameData.round, fakerId, voided: true, tasks });
+  state.gameData.roundHistory.push({ round: state.gameData.round, fakerId, voided: true, task: roundTask(state) });
   const isGameOver = state.gameData.round >= state.gameData.totalRounds;
   state.hostData = {
-    round: state.gameData.round,
-    totalRounds: state.gameData.totalRounds,
+    ...common(state),
     voided: true,
     fakerId,
-    tasks,
+    task: roundTask(state).text,
     isGameOver,
     timerStart: Date.now(),
     timerDuration: 8,
