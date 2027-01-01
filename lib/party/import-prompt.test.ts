@@ -1,6 +1,8 @@
 import test from 'node:test';
 import { strict as assert } from 'node:assert';
-import { buildImportPrompt, checkImport, clampCount, describeExisting, IMPORT_SPECS, parseImport } from './import-prompt';
+import {
+  buildImportPrompt, buildPackPrompt, checkImport, checkPackImport, clampCount, clampPackCount, describeExisting, IMPORT_SPECS, PACK_KEYS, parseImport, parsePackImport,
+} from './import-prompt';
 import type { PromptLists } from './prompts';
 
 const lists: PromptLists = {
@@ -111,4 +113,50 @@ test('trivia lines with a blank or repeated choice are skipped', () => {
     'Blank one? | Paris |  | Rome | Oslo | 0',
     'Fine? | Paris | Lyon | Rome | Oslo | 0',
   ].join('\n')).map((q) => q.question), ['Fine?']);
+});
+
+// ─── A whole pack in one reply ───────────────────────────────────────────────
+
+/** A reply that does as it was told: each heading from the prompt, then that list's examples. */
+async function packReply(head = (name: string) => `=== ${name} ===`) {
+  const { GAME_INFO } = await import('./catalog');
+  return PACK_KEYS.map((k) => [head(GAME_INFO[IMPORT_SPECS[k].gameType].name), ...IMPORT_SPECS[k].examples].join('\n')).join('\n\n');
+}
+
+test('one prompt covers every list of a pack, and its reply fills every list', async () => {
+  const { PROMPT_LIST_KEYS, normalizePrompts } = await import('./prompts');
+  assert.deepEqual([...PACK_KEYS].sort(), [...PROMPT_LIST_KEYS].sort(), 'a new list has to be in the pack prompt');
+  const prompt = buildPackPrompt({ theme: 'Pirates', count: 8, lists });
+  assert.match(prompt, /Theme: Pirates/);
+  for (const k of PACK_KEYS) {
+    for (const rule of IMPORT_SPECS[k].rules) assert.ok(prompt.includes(rule), k);
+    for (const e of describeExisting(k, lists)) assert.ok(prompt.includes(`- ${e}`), e);
+  }
+  assert.match(prompt, /Quip Clash, 8 entries/);
+  assert.match(prompt, /Clue Crew, 25 entries/, 'a board takes 25 words');
+
+  const reply = await packReply();
+  for (const line of reply.split('\n').filter((l) => l.startsWith('==='))) assert.ok(prompt.includes(line), line);
+  const found = parsePackImport(reply);
+  for (const k of PACK_KEYS) assert.deepEqual(found[k], parseImport(k, IMPORT_SPECS[k].examples.join('\n')), k);
+  const saved = normalizePrompts(found);
+  for (const k of PACK_KEYS) assert.equal(saved[k].length, IMPORT_SPECS[k].examples.length, `${k} survives a save`);
+});
+
+test('a pack reply is read the way AIs really write one', async () => {
+  const tidy = parsePackImport(await packReply());
+  assert.deepEqual(parsePackImport(await packReply((n) => `---\n## ${n}`)), tidy);
+  assert.deepEqual(parsePackImport(`Here’s your pack!\n\n${await packReply((n) => `**${n} (12 entries):**\n`)}`), tidy);
+  // The note under each heading in the prompt, copied along with it.
+  assert.deepEqual(parsePackImport(await packReply((n) => `=== ${n} ===\n(12 lines: Prompt)`)), tidy);
+  // Cut off and continued underneath, starting the last list again.
+  assert.deepEqual(parsePackImport('=== Clue Crew ===\nAnchor\n=== Mind Meter ===\nHot | Cold\n\n=== Clue Crew ===\nBat'), {
+    clueCrewWords: ['Anchor', 'Bat'], wavelengthSpectrums: [{ left: 'Hot', right: 'Cold' }],
+  });
+  // Pasted in one list's own box, only that list's part is taken.
+  assert.deepEqual(parseImport('clueCrewWords', await packReply()), IMPORT_SPECS.clueCrewWords.examples);
+  assert.equal(checkPackImport(await packReply()), null);
+  assert.match(checkPackImport('A bad name for a boat') || '', /=== Quip Clash ===/);
+  assert.ok(checkPackImport('=== Trivia Death ===\nno bars here'));
+  assert.deepEqual([clampPackCount(1), clampPackCount(99), clampPackCount('x')], [5, 25, 12]);
 });

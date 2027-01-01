@@ -5,7 +5,8 @@ import { FAKER_CATEGORIES, isFaceTask } from './faker-categories';
 
 // The party admin's bulk import: a prompt to give an AI (copy it, or Generate when
 // the site has one connected) and the reader for the lines that come back. Both
-// use the import box's own line formats, so a reply pastes straight in.
+// use the import box's own line formats, so a reply pastes straight in. A whole pack is the same
+// thing ten times over in one reply: each game's lines under its own "=== Name ===" heading.
 
 export type ImportKey = keyof PromptLists;
 
@@ -210,7 +211,8 @@ export function buildImportPrompt(key: ImportKey, opts: ImportPromptOptions = {}
 function replyLines(text: string, plain: boolean): string[] {
   return text.split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('```'))
+    // Code fences, and the "---" an AI likes to put between parts.
+    .filter((l) => l && !l.startsWith('```') && !/^[-*_=–—]{2,}$/.test(l))
     // "1. ", "2) ", "- ", "* ", "• " in front of a line.
     .map((l) => l.replace(/^(?:\d{1,3}[.)]\s+|[-*•]\s+)/, ''))
     // A plain prompt list has no other way to tell "Here are 25 prompts:" from a prompt.
@@ -222,8 +224,13 @@ function replyLines(text: string, plain: boolean): string[] {
 const cells = (line: string) => line.split('|').map((p) => p.trim());
 const commaList = (text: string) => text.split(',').map((r) => r.trim()).filter(Boolean);
 
-/** Reads import text in the list's line format. Lines that don't fit are skipped. */
+/** Reads import text in the list's line format. Lines that don't fit are skipped. Of a whole-pack reply, only this list's part. */
 export function parseImport<K extends ImportKey>(key: K, text: string): PromptLists[K] {
+  const parts = packParts(text);
+  return parseLines(key, parts ? parts[key] ?? '' : text);
+}
+
+function parseLines<K extends ImportKey>(key: K, text: string): PromptLists[K] {
   switch (key) {
     case 'spyfallLocations': {
       // Emoji | Name | role, role, …   (the emoji is optional)
@@ -265,4 +272,86 @@ export function parseImport<K extends ImportKey>(key: K, text: string): PromptLi
 export function checkImport(key: ImportKey, text: string): string | null {
   if (parseImport(key, text).length) return null;
   return `No lines in the "${IMPORT_SPECS[key].format}" format.`;
+}
+
+// ── A whole pack in one reply ─────────────────────────────────────────────────
+
+export const PACK_KEYS = Object.keys(IMPORT_SPECS) as ImportKey[];
+/** Entries per game. Ten lists of 25 are about as much as an AI writes well in one reply. */
+export const PACK_COUNT = { min: 5, max: 25, default: 12 };
+export function clampPackCount(n: unknown): number {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v)) return PACK_COUNT.default;
+  return Math.min(PACK_COUNT.max, Math.max(PACK_COUNT.min, v));
+}
+/** A Clue Crew board takes 25 words, so fewer would be topped up with off-theme ones. */
+const packCount = (key: ImportKey, count: number) => (key === 'clueCrewWords' ? Math.max(25, count) : count);
+
+const gameName = (key: ImportKey) => GAME_INFO[IMPORT_SPECS[key].gameType].name;
+const heading = (key: ImportKey) => `=== ${gameName(key)} ===`;
+const letters = (s: string) => s.replace(/\([^)]*\)/g, '').toLowerCase().replace(/[^a-z]/g, '');
+
+/** The text under each game's heading, or null when it has no headings. Takes "## Quip Clash" and "**Quip Clash (12)**" too. */
+function packParts(text: string): Partial<Record<ImportKey, string>> | null {
+  const parts: Partial<Record<ImportKey, string>> = {};
+  let current: ImportKey | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    const found = line.includes('|') ? undefined : PACK_KEYS.find((k) => letters(line) === letters(gameName(k)));
+    if (found) {
+      current = found;
+      parts[found] ??= '';
+    } else if (current && !/^\s*\(\d+ lines: /.test(line)) parts[current] += `${line}\n`;
+  }
+  return current ? parts : null;
+}
+
+/** One prompt for every list of a pack. `lists` is what the pack holds already, so none of it comes back. */
+export function buildPackPrompt({ theme, count, lists }: { theme?: string; count?: number; lists?: PromptLists } = {}): string {
+  const each = clampPackCount(count ?? PACK_COUNT.default);
+  const about = theme?.trim();
+  const lines = [
+    `Write a pack of content for ${PACK_KEYS.length} party games played in a room with friends, on a TV and phones. Each game has its own list, described below.`,
+    about ? `Theme: ${about}. Every entry in every list should fit it.` : 'Any topic is fine; mix them up.',
+    'Keep everything fun, clear to read aloud, and suitable for a mixed group unless the theme says otherwise. Don\'t use the same idea in two lists.',
+  ];
+  PACK_KEYS.forEach((key, i) => {
+    const spec = IMPORT_SPECS[key];
+    const existing = lists ? [...new Set(describeExisting(key, lists).map((e) => e.trim()).filter(Boolean))] : [];
+    lines.push(
+      '',
+      `LIST ${i + 1} of ${PACK_KEYS.length}: ${gameName(key)}, ${packCount(key, each)} entries`,
+      `The game: ${spec.game}`,
+      `Each entry is ${spec.entry}.`,
+      ...spec.rules.map((r) => `• ${r}`),
+      `Line format: ${spec.format}`,
+      ...spec.examples.map((e) => `Example: ${e}`),
+      ...(existing.length ? ['Already in the list. Don\'t repeat these or write close variations:', ...existing.map((e) => `- ${e}`)] : []),
+    );
+  });
+  lines.push(
+    '',
+    'Reply with all the lists in one message, in this order. Put each list under its heading, written exactly as here, with one entry per line in that list\'s format:',
+    '',
+    ...PACK_KEYS.flatMap((key) => [heading(key), `(${packCount(key, each)} lines: ${IMPORT_SPECS[key].format})`]),
+    '',
+    'Write every list in full. No numbering, bullets, code blocks, comments or other headings.',
+  );
+  return lines.join('\n');
+}
+
+/** Every list found in a whole-pack reply. Lists that are missing or have no usable lines are left out. */
+export function parsePackImport(text: string): Partial<PromptLists> {
+  const parts = packParts(text);
+  const out: Partial<Record<ImportKey, unknown[]>> = {};
+  for (const key of PACK_KEYS) {
+    const items = parts?.[key] ? parseLines(key, parts[key]) : [];
+    if (items.length) out[key] = items;
+  }
+  return out as Partial<PromptLists>;
+}
+
+/** For Generate: a message when a reply has nothing for any game, null when it does. */
+export function checkPackImport(text: string): string | null {
+  if (Object.keys(parsePackImport(text)).length) return null;
+  return packParts(text) ? 'No lines under the headings in the formats asked for.' : `No game headings in it, like "${heading('quipClash')}".`;
 }

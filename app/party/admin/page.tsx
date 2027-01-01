@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation';
 import type { BluffFact, PromptLists, PromptsData, SpyfallLocation, TriviaQuestion, WavelengthSpectrum } from '@/lib/party/prompts';
 import { buildImportPrompt, checkImport, clampCount, describeExisting, IMPORT_COUNT, parseImport } from '@/lib/party/import-prompt';
 import GenerateReply from '@/components/ai/GenerateReply';
+import PackImport from '@/components/party/PackImport';
 import { useSitePopup } from '@/components/SitePopup';
 import Modal from '@/components/ui/Modal';
 import { useToast } from '@/components/ui/toast';
@@ -33,6 +34,7 @@ const ColorMap: Record<GameKey, string> = {
 // and joining with ", " round-trips what's typed; the server trims on save.
 const splitList = (text: string) => text.split(/,\s?/);
 const joinList = (items: string[]) => items.join(', ');
+const NEW_PACK = 'New Pack';
 const matches = (filter: string, ...texts: string[]) => !filter || texts.some(t => t.toLowerCase().includes(filter.toLowerCase()));
 
 export default function AdminPage() {
@@ -54,6 +56,7 @@ export default function AdminPage() {
   const [aiTheme, setAiTheme] = useState('');
   const [aiCount, setAiCount] = useState(IMPORT_COUNT.default);
   const [copied, setCopied] = useState('');
+  const [fillPack, setFillPack] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [filter, setFilter] = useState('');
 
@@ -73,7 +76,7 @@ export default function AdminPage() {
   };
   const addPack = () => {
     const id = `pack-${Date.now().toString(36)}`;
-    setPrompts(p => ({ ...p, packs: [...(p.packs || []), { id, name: 'New Pack', emoji: '🎲', ...EMPTY_LISTS }] }));
+    setPrompts(p => ({ ...p, packs: [...(p.packs || []), { id, name: NEW_PACK, emoji: '🎲', ...EMPTY_LISTS }] }));
     setActivePack(id);
     setDirty(true);
   };
@@ -144,9 +147,19 @@ export default function AdminPage() {
     if (!dirty || await confirm({ title: 'Leave without saving?', message: 'Your changes since the last save are lost.', confirmLabel: 'Leave', cancelLabel: 'Stay', danger: true })) router.push('/party');
   };
 
+  // A pack's name is usually its theme, once it has one.
+  const packTheme = pack && pack.name !== NEW_PACK ? pack.name : '';
+  const addPackLists = (found: Partial<PromptLists>) => {
+    const added = ALL_KEYS.reduce((n, k) => n + (found[k]?.length ?? 0), 0);
+    edit(p => ({ ...p, ...Object.fromEntries(ALL_KEYS.filter(k => found[k]).map(k => [k, [...(p[k] as unknown[]), ...(found[k] as unknown[])]])) }));
+    setFillPack(false);
+    setFilter('');
+    toast.show(`📦 Added ${added} entries to “${pack?.name || 'Classic'}”. Remember to save.`);
+  };
+
   const openImport = (k: GameKey) => {
     setShowImport(k);
-    setAiTheme(pack?.name || '');
+    setAiTheme(packTheme);
     setCopied('');
   };
 
@@ -203,6 +216,8 @@ export default function AdminPage() {
   return (
     <div className="party-root" style={{ minHeight: '100vh', background: 'var(--party-bg)', position: 'relative' }}>
       {popup}
+
+      {fillPack && <PackImport packName={pack?.name || 'Classic'} theme={packTheme} lists={lists} onAdd={addPackLists} onClose={() => setFillPack(false)} />}
 
       {/* IMPORT MODAL */}
       {showImport && (
@@ -293,6 +308,8 @@ export default function AdminPage() {
             <button onClick={deletePack} className="party-btn party-btn-outline party-btn-inline" style={{ color: 'var(--party-red)', borderColor: 'var(--party-red)' }}>Delete pack</button>
           </div>
         )}
+
+        <button onClick={() => setFillPack(true)} className="party-btn party-btn-outline party-btn-inline" style={{ padding: '0.55rem 1rem', marginBottom: '1rem' }}>✨ Fill the whole pack with AI</button>
 
         <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="🔍 Filter prompts and questions…" className="party-input"
           style={{ width: '100%', marginBottom: '1.5rem' }} />

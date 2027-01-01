@@ -1353,6 +1353,9 @@
 .admin-textarea:focus { border-color: var(--party-purple-lt); outline: none; }
 .admin-file-label { display: block; border: 2px dashed rgba(255,255,255,0.2); border-radius: 12px; padding: 2rem; text-align: center; cursor: pointer; margin-bottom: 1rem; transition: border 0.2s; }
 .admin-file-label:hover { border-color: var(--party-purple-lt); background: rgba(168,85,247,0.05); }
+.admin-pack-found { list-style: none; margin: 0.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 0.3rem 1rem; }
+.admin-pack-found li { display: flex; justify-content: space-between; gap: 0.5rem; }
+.admin-pack-found .none { color: var(--party-text-muted); }
 .admin-ai-box { border: 1px solid rgba(168,85,247,0.35); background: rgba(168,85,247,0.08); border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1rem; }
 
 .player-mash-btn { width: 200px; height: 200px; border-radius: 50%; background: var(--party-red); border: 10px solid #fff; font-size: 3rem; font-family: var(--party-font-display); font-weight: 900; color: #fff; box-shadow: 0 10px 0 #991b1b, inset 0 10px 20px rgba(255,255,255,0.5); cursor: pointer; transition: transform 0.05s; display: flex; align-items: center; justify-content: center; user-select: none; margin: 2rem auto; }
