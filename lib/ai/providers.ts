@@ -15,7 +15,10 @@ export class AiError extends Error {
   }
 }
 
-export type GenerateRequest = { apiKey: string; model: string; prompt: string; attachments?: AiAttachment[]; signal?: AbortSignal; timeoutMs: number };
+export type GenerateRequest = { apiKey: string; model: string; prompt: string; attachments?: AiAttachment[]; signal?: AbortSignal; timeoutMs: number;
+  /** A small question someone is waiting on: think briefly and answer. Left out, the model thinks as much as it likes. */
+  quick?: boolean;
+};
 export type CheckRequest = { apiKey: string; model: string; timeoutMs: number };
 
 export type Provider = {
@@ -44,6 +47,21 @@ export const SYSTEM_PROMPT_WITH_FILES = [
 ].join(' ');
 
 export const systemPromptFor = (attachments?: AiAttachment[]) => (attachments?.length ? SYSTEM_PROMPT_WITH_FILES : SYSTEM_PROMPT);
+
+/**
+ * The setting that makes each model think less, for `quick` asks, or nothing for a model that
+ * would turn the request down for carrying it (Claude before 4.6, bar Opus 4.5; Gemini before 3).
+ */
+export function claudeQuickConfig(model: string): { output_config?: { effort: 'low' } } {
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(model);
+  if (!m) return {};
+  const version = Number(m[2]) + Number(m[3] ?? 0) / 100;
+  return version >= 4.06 || (m[1] === 'opus' && version === 4.05) ? { output_config: { effort: 'low' } } : {};
+}
+export function geminiQuickConfig(model: string): { thinkingConfig?: { thinkingLevel: 'LOW' } } {
+  const m = /^(?:models\/)?gemini-(\d+)/.exec(model);
+  return m && Number(m[1]) >= 3 ? { thinkingConfig: { thinkingLevel: 'LOW' } } : {};
+}
 
 type AnthropicBlock =
   | { type: 'text'; text: string }
@@ -88,7 +106,7 @@ function anthropicError(error: unknown): AiError {
 }
 
 const anthropic: Provider = {
-  async generate({ apiKey, model, prompt, attachments, signal, timeoutMs }) {
+  async generate({ apiKey, model, prompt, attachments, signal, timeoutMs, quick }) {
     const client = new Anthropic({ apiKey, maxRetries: 1, timeout: timeoutMs });
     try {
       // Streamed, so a long reply (a whole practice test) doesn't hit the HTTP timeout.
@@ -98,6 +116,7 @@ const anthropic: Provider = {
         max_tokens: 32000,
         betas: ['server-side-fallback-2026-07-01'],
         fallbacks: 'default',
+        ...(quick ? claudeQuickConfig(model) : {}),
         system: systemPromptFor(attachments),
         messages: [{ role: 'user', content: anthropicContent(prompt, attachments) }],
       }, { signal, timeout: timeoutMs }).finalMessage();
@@ -190,7 +209,7 @@ export function readGeminiReply(reply: GeminiReply): string {
 }
 
 const gemini: Provider = {
-  async generate({ apiKey, model, prompt, attachments, signal, timeoutMs }) {
+  async generate({ apiKey, model, prompt, attachments, signal, timeoutMs, quick }) {
     const signals = [AbortSignal.timeout(timeoutMs), ...(signal ? [signal] : [])];
     const res = await geminiFetch(`${geminiBase()}/v1beta/models/${geminiModel(model)}:generateContent`, {
       method: 'POST',
@@ -199,7 +218,7 @@ const gemini: Provider = {
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: systemPromptFor(attachments) }] },
         contents: [{ role: 'user', parts: geminiParts(prompt, attachments) }],
-        generationConfig: { maxOutputTokens: 32000 },
+        generationConfig: { maxOutputTokens: 32000, ...(quick ? geminiQuickConfig(model) : {}) },
       }),
     });
     const reply = (await res.json().catch(() => null)) as GeminiReply | null;

@@ -5,7 +5,7 @@ import os from 'os';
 import path from 'path';
 import { createAiJobs } from './jobs';
 import { AttachmentError, base64Bytes, cleanAttachments, MAX_ATTACHMENT_BYTES, unsupportedReason } from './attachments';
-import { AiError, anthropicContent, geminiError, geminiParts, providerFor, readGeminiReply, SYSTEM_PROMPT, SYSTEM_PROMPT_WITH_FILES, systemPromptFor, type Provider } from './providers';
+import { AiError, anthropicContent, claudeQuickConfig, geminiError, geminiParts, geminiQuickConfig, providerFor, readGeminiReply, SYSTEM_PROMPT, SYSTEM_PROMPT_WITH_FILES, systemPromptFor, type Provider } from './providers';
 import { currentCatalog, modelForTask, savedCatalog } from './catalog';
 import { resolveChoice } from './providers-list';
 import { stripCodeFence } from './reply';
@@ -261,6 +261,38 @@ test('Gemini: the key goes in a header, never the address, and thinking is left 
     assert.equal(headers['x-goog-api-key'], 'AIza-secret');
     assert.ok(body.systemInstruction);
     assert.equal(body.contents?.[0].parts[0].text, 'Plan a week');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
+test('a quick ask tells the model to think less, but only a model that takes the setting', () => {
+  for (const id of ['claude-opus-5-6', 'claude-opus-4-5', 'claude-sonnet-4-6', 'claude-haiku-5-5', 'claude-opus-6', 'claude-sonnet-5-20260601']) assert.deepEqual(claudeQuickConfig(id), { output_config: { effort: 'low' } }, id);
+  for (const id of ['claude-haiku-4-5', 'claude-sonnet-4-5', 'claude-sonnet-4-20250514', 'claude-3-5-haiku-latest', 'something-else']) assert.deepEqual(claudeQuickConfig(id), {}, id);
+  for (const id of ['gemini-3.8-flash', 'gemini-3-flash-preview', 'models/gemini-4-pro']) assert.deepEqual(geminiQuickConfig(id), { thinkingConfig: { thinkingLevel: 'LOW' } }, id);
+  for (const id of ['gemini-2.5-flash', 'gemini-flash-latest']) assert.deepEqual(geminiQuickConfig(id), {}, id);
+});
+
+test('Claude: a quick ask sends low effort; any other ask is left at the model’s own', async () => {
+  const realFetch = globalThis.fetch;
+  const bodies: Record<string, unknown>[] = [];
+  const events = [
+    { type: 'message_start', message: { id: 'm', type: 'message', role: 'assistant', model: 'claude-opus-5-6', content: [], stop_reason: null, stop_sequence: null, usage: { input_tokens: 1, output_tokens: 0 } } },
+    { type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } },
+    { type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text: 'OCEAN' } },
+    { type: 'content_block_stop', index: 0 },
+    { type: 'message_delta', delta: { stop_reason: 'end_turn', stop_sequence: null }, usage: { output_tokens: 1 } },
+    { type: 'message_stop' },
+  ];
+  globalThis.fetch = (async (_input: unknown, init: RequestInit) => {
+    bodies.push(JSON.parse(String(init.body)));
+    return new Response(events.map((e) => `event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`).join(''), { status: 200, headers: { 'content-type': 'text/event-stream' } });
+  }) as typeof fetch;
+  try {
+    const ask = { apiKey: 'sk-ant-test', model: 'claude-opus-5-6', prompt: 'One word', timeoutMs: 5000 };
+    assert.equal(await providerFor('anthropic').generate({ ...ask, quick: true }), 'OCEAN');
+    assert.equal(await providerFor('anthropic').generate(ask), 'OCEAN');
+    assert.deepEqual(bodies.map((b) => b.output_config), [{ effort: 'low' }, undefined]);
   } finally {
     globalThis.fetch = realFetch;
   }

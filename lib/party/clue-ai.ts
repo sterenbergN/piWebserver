@@ -78,7 +78,8 @@ export function readAiClue(reply: string, board: ClueBoard): AiClue | null {
 
 // Plenty for a long night of games; past it the AI sits out until the hour is up.
 const limiter = createLimiter({ max: 80, windowMs: 60 * 60_000 });
-const TIMEOUT_MS = 90_000;
+// Nobody waits for it (it's shown when it lands, or at the end), so a slow one is let finish.
+const TIMEOUT_MS = 180_000;
 
 /** The real thing: the owner's own AI key, or the site's if they may share it. Loaded lazily so tests never touch it. */
 const siteRunner: ClueAiRunner = async (prompt, owner) => {
@@ -91,7 +92,8 @@ const siteRunner: ClueAiRunner = async (prompt, owner) => {
   if (!conn) return null;
   const provider = providerFor(conn.provider);
   const model = modelForTask(conn, await currentCatalog(conn, provider), 'party').id;
-  return provider.generate({ apiKey: conn.apiKey, model, prompt, timeoutMs: TIMEOUT_MS });
+  // One word needs little thought: left to think as long as it liked, it ran past the limit.
+  return provider.generate({ apiKey: conn.apiKey, model, prompt, timeoutMs: TIMEOUT_MS, quick: true });
 };
 
 let runner: ClueAiRunner = siteRunner;

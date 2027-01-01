@@ -146,6 +146,26 @@ test('an AI clue that breaks the rules files no "could not be read" ticket; an u
   }
 });
 
+test('the room’s AI is asked for a quick clue, so it doesn’t think past the time limit', async () => {
+  const { applyAiPatch, defaultAiSettings, saveAiSettings } = await import('../lib/ai/settings');
+  await saveAiSettings(applyAiPatch(defaultAiSettings(), { provider: 'gemini', apiKey: 'AIza-test', model: 'gemini-3.8-flash' }));
+  const realFetch = globalThis.fetch;
+  const asked: any[] = [];
+  globalThis.fetch = (async (input: unknown, init?: RequestInit) => {
+    if (!String(input).includes(':generateContent')) return new Response(JSON.stringify({ models: [] }), { status: 200 });
+    asked.push(JSON.parse(String(init?.body)));
+    return new Response(JSON.stringify({ candidates: [{ finishReason: 'STOP', content: { parts: [{ text: '{"clue": "OCEAN", "count": 2, "words": ["Whale", "Ship"]}' }] } }] }), { status: 200 });
+  }) as typeof fetch;
+  try {
+    const clue = await ai.askAiForClue({ ours: ['Whale', 'Ship'], theirs: ['Bank'], blanks: ['Owl'], trap: 'Shark', used: [] }, { key: 'quick-owner', who: { userId: null, isAdmin: true } });
+    assert.deepEqual(clue, { clue: 'OCEAN', count: 2, words: ['Whale', 'Ship'] });
+    assert.equal(asked.length, 1);
+    assert.deepEqual(asked[0].generationConfig.thinkingConfig, { thinkingLevel: 'LOW' });
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+});
+
 test('a team with no guessers left passes straight away instead of waiting out the clock', async () => {
   const state = await begun(4);
   const t = turn(state);
